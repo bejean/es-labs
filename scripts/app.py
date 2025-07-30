@@ -1,5 +1,4 @@
 from flask import Flask, render_template, request, jsonify
-from nlp_ner import NlpNerFactory
 import traceback
 
 app = Flask(__name__)
@@ -67,20 +66,34 @@ def get_sub_options(process_type, main_option):
     sub_options = config.get('sub_options', {}).get(main_option, [])
     return jsonify(sub_options)
 
+# Cache for loaded NLP models to avoid reloading
+_nlp_cache = {}
+
 def process_ner(ner_mode, ner_model, text):
     """
     Process text with NER using the specified mode and model
     """
     try:
-        # Build NER processor based on mode
-        if ner_mode == 'spacy':
-            nlp = NlpNerFactory.build("spacy", model=ner_model)
-        elif ner_mode == 'transformers':
-            nlp = NlpNerFactory.build("transformers", model=ner_model)
-        elif ner_mode == 'flair':
-            nlp = NlpNerFactory.build("flair", model=ner_model)
+        # Lazy import - only load when needed
+        from nlp_ner import NlpNerFactory
+        
+        # Check cache first
+        cache_key = f"{ner_mode}_{ner_model}"
+        if cache_key not in _nlp_cache:
+            print(f"Loading NER model: {ner_mode} - {ner_model}")
+            # Build NER processor based on mode
+            if ner_mode == 'spacy':
+                _nlp_cache[cache_key] = NlpNerFactory.build("spacy", model=ner_model)
+            elif ner_mode == 'transformers':
+                _nlp_cache[cache_key] = NlpNerFactory.build("transformers", model=ner_model)
+            elif ner_mode == 'flair':
+                _nlp_cache[cache_key] = NlpNerFactory.build("flair", model=ner_model)
+            else:
+                raise ValueError(f"Unsupported NER mode: {ner_mode}")
         else:
-            raise ValueError(f"Unsupported NER mode: {ner_mode}")
+            print(f"Using cached NER model: {ner_mode} - {ner_model}")
+        
+        nlp = _nlp_cache[cache_key]
         
         # Extract entities
         entities = nlp.get_entities(text)
@@ -98,6 +111,18 @@ def process_ner(ner_mode, ner_model, text):
         
     except Exception as e:
         raise Exception(f"NER Processing failed: {str(e)}")
+
+def clear_nlp_cache():
+    """Clear the NLP model cache to free memory"""
+    global _nlp_cache
+    _nlp_cache.clear()
+    print("NLP model cache cleared")
+
+@app.route('/clear_cache', methods=['POST'])
+def clear_cache():
+    """API endpoint to clear the NLP cache"""
+    clear_nlp_cache()
+    return jsonify({"status": "success", "message": "Cache cleared successfully"})
 
 @app.route('/', methods=['GET', 'POST'])
 @app.route('/<process_type>', methods=['GET', 'POST'])
