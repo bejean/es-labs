@@ -46,6 +46,30 @@
             border-radius: 5px;
             box-shadow: 0 0 10px rgba(0,0,0,0.1);
         }
+        .tab-menu {
+            display: flex;
+            background-color: #f1f1f1;
+            border-radius: 5px 5px 0 0;
+            margin: -20px -20px 20px -20px;
+            overflow: hidden;
+        }
+        .tab-button {
+            flex: 1;
+            padding: 15px 20px;
+            background-color: #e0e0e0;
+            border: none;
+            cursor: pointer;
+            font-size: 16px;
+            font-weight: bold;
+            transition: background-color 0.3s;
+        }
+        .tab-button:hover {
+            background-color: #d0d0d0;
+        }
+        .tab-button.active {
+            background-color: #4CAF50;
+            color: white;
+        }
         #sub_option_group {
             display: none;
             animation: fadeIn 0.3s;
@@ -58,8 +82,15 @@
 </head>
 <body>
     <div class="form-container">
-        <h1>Dynamic Form</h1>
-        <form method="POST" id="mainForm">
+        <div class="tab-menu">
+            <button type="button" class="tab-button {% if process_type == 'ner' %}active{% endif %}" 
+                    onclick="switchTab('ner')">NER Processing</button>
+            <button type="button" class="tab-button {% if process_type == 'keyword' %}active{% endif %}" 
+                    onclick="switchTab('keyword')">Keyword Extraction</button>
+        </div>
+        
+        <h1 id="form-title">{{ process_types[process_type].title }}</h1>
+        <form method="POST" id="mainForm" action="/{{ process_type }}">
             <div class="form-group">
                 <label for="text_input">Enter your text:</label>
                 <input type="text" id="text_input" name="text_input" value="{{ text_value }}" required>
@@ -98,6 +129,59 @@
     </div>
 
     <script>
+        // Current process type
+        let currentProcessType = '{{ process_type }}';
+        
+        // Function to switch tabs
+        function switchTab(processType) {
+            if (processType === currentProcessType) return;
+            
+            // Update current process type
+            currentProcessType = processType;
+            
+            // Update tab buttons
+            document.querySelectorAll('.tab-button').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            event.target.classList.add('active');
+            
+            // Update form action and title
+            document.getElementById('mainForm').action = '/' + processType;
+            
+            // Clear form and reload options
+            document.getElementById('text_input').value = '';
+            document.getElementById('main_option').selectedIndex = 0;
+            document.getElementById('sub_option_group').style.display = 'none';
+            
+            // Load new options for the selected process type
+            loadMainOptions(processType);
+        }
+        
+        // Function to load main options for a process type
+        async function loadMainOptions(processType) {
+            try {
+                const response = await fetch('/get_process_config/' + processType);
+                const config = await response.json();
+                
+                // Update form title
+                document.getElementById('form-title').textContent = config.title;
+                
+                // Update main options
+                const mainSelect = document.getElementById('main_option');
+                mainSelect.innerHTML = '<option value="" disabled selected>Choose a category</option>';
+                
+                config.main_options.forEach(option => {
+                    const optionElement = document.createElement('option');
+                    optionElement.value = option.value;
+                    optionElement.textContent = option.label;
+                    mainSelect.appendChild(optionElement);
+                });
+                
+            } catch (error) {
+                console.error('Error loading main options:', error);
+            }
+        }
+        
         // Function to load sub-options based on main selection
         async function loadSubOptions() {
             const mainSelect = document.getElementById('main_option');
@@ -117,7 +201,7 @@
                 subOptionGroup.style.display = 'block';
                 
                 // Fetch sub-options from the server
-                const response = await fetch(`/get_sub_options/${selectedValue}`);
+                const response = await fetch(`/get_sub_options/${currentProcessType}/${selectedValue}`);
                 const options = await response.json();
                 
                 // Update the sub-options

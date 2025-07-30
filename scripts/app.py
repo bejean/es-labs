@@ -51,6 +51,11 @@ PROCESSING_OPTIONS = {
     }
 }
 
+@app.route('/get_process_config/<process_type>')
+def get_process_config(process_type):
+    config = PROCESSING_OPTIONS.get(process_type, {})
+    return jsonify(config)
+
 @app.route('/get_sub_options/<process_type>/<main_option>')
 def get_sub_options(process_type, main_option):
     config = PROCESSING_OPTIONS.get(process_type, {})
