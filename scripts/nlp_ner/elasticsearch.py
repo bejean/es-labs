@@ -1,7 +1,7 @@
 import requests
 from requests.auth import HTTPBasicAuth
 
-from .base_nlpner import BaseNlpNer
+from .base_nlp_ner import BaseNlpNer
 
 class Elasticsearch(BaseNlpNer):
     def __init__(self, es_url, login, model, score_threshold):

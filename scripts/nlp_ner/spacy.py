@@ -1,5 +1,5 @@
 import spacy
-from .base_nlpner import BaseNlpNer
+from .base_nlp_ner import BaseNlpNer
 
 class Spacy(BaseNlpNer):
     def __init__(self, model):

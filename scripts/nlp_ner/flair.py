@@ -1,6 +1,6 @@
 from flair.data import Sentence
 from flair.models import SequenceTagger
-from .base_nlpner import BaseNlpNer
+from .base_nlp_ner import BaseNlpNer
 
 # https://github.com/flairNLP/flair
 # https://github.com/flairNLP/flair/issues/2299

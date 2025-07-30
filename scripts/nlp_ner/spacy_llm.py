@@ -1,5 +1,5 @@
 from spacy_llm.util import assemble
-from .base_nlpner import BaseNlpNer
+from .base_nlp_ner import BaseNlpNer
 
 class SpacyLlm(BaseNlpNer):
     def __init__(self, config_file):

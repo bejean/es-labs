@@ -2,7 +2,7 @@ from transformers import AutoTokenizer, AutoModelForTokenClassification
 from transformers import pipeline
 from transformers.pipelines import AggregationStrategy
 
-from .base_nlpner import BaseNlpNer
+from .base_nlp_ner import BaseNlpNer
 
 class Transformers(BaseNlpNer):
     def __init__(self, model, score_threshold):
