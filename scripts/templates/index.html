@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dynamic Form</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 600px;
+            margin: 0 auto;
+            padding: 20px;
+            line-height: 1.6;
+        }
+        .form-group {
+            margin-bottom: 15px;
+        }
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+        }
+        input[type="text"], select {
+            width: 100%;
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            box-sizing: border-box;
+            margin-bottom: 10px;
+        }
+        button {
+            background-color: #4CAF50;
+            color: white;
+            padding: 10px 15px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            margin-top: 10px;
+        }
+        button:hover {
+            background-color: #45a049;
+        }
+        .form-container {
+            background-color: #f9f9f9;
+            padding: 20px;
+            border-radius: 5px;
+            box-shadow: 0 0 10px rgba(0,0,0,0.1);
+        }
+        #sub_option_group {
+            display: none;
+            animation: fadeIn 0.3s;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+    </style>
+</head>
+<body>
+    <div class="form-container">
+        <h1>Dynamic Form</h1>
+        <form method="POST" id="mainForm">
+            <div class="form-group">
+                <label for="text_input">Enter your text:</label>
+                <input type="text" id="text_input" name="text_input" value="{{ text_value }}" required>
+            </div>
+            
+            <div class="form-group">
+                <label for="main_option">Select a category:</label>
+                <select id="main_option" name="main_option" required onchange="loadSubOptions()">
+                    <option value="" disabled {% if not selected_main %}selected{% endif %}>Choose a category</option>
+                    {% for option in options %}
+                        <option value="{{ option.value }}" {% if selected_main == option.value %}selected{% endif %}>
+                            {{ option.label }}
+                        </option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div id="sub_option_group" class="form-group">
+                <label for="sub_option">Select an item:</label>
+                <select id="sub_option" name="sub_option" required>
+                    <option value="" disabled {% if not selected_sub %}selected{% endif %}>Select an item</option>
+                </select>
+            </div>
+            
+            <button type="submit">Submit</button>
+        </form>
+        
+        {% if request.method == 'POST' %}
+        <div class="result" style="margin-top: 20px; padding: 15px; background-color: #e8f5e9; border-radius: 4px;">
+            <h3>Submitted Data:</h3>
+            <p><strong>Text:</strong> {{ text_value }}</p>
+            <p><strong>Category:</strong> {{ selected_main }}</p>
+            <p><strong>Selected Item:</strong> {{ selected_sub }}</p>
+        </div>
+        {% endif %}
+    </div>
+
+    <script>
+        // Function to load sub-options based on main selection
+        async function loadSubOptions() {
+            const mainSelect = document.getElementById('main_option');
+            const subSelect = document.getElementById('sub_option');
+            const subOptionGroup = document.getElementById('sub_option_group');
+            
+            const selectedValue = mainSelect.value;
+            
+            if (!selectedValue) {
+                subOptionGroup.style.display = 'none';
+                return;
+            }
+            
+            try {
+                // Show loading state
+                subSelect.innerHTML = '<option value="" disabled selected>Loading options...</option>';
+                subOptionGroup.style.display = 'block';
+                
+                // Fetch sub-options from the server
+                const response = await fetch(`/get_sub_options/${selectedValue}`);
+                const options = await response.json();
+                
+                // Update the sub-options
+                subSelect.innerHTML = '<option value="" disabled selected>Select an item</option>';
+                options.forEach(option => {
+                    const optionElement = document.createElement('option');
+                    optionElement.value = option.value;
+                    optionElement.textContent = option.label;
+                    
+                    // Preserve the selected value on form submission
+                    if ('{{ selected_sub }}' === option.value) {
+                        optionElement.selected = true;
+                    }
+                    
+                    subSelect.appendChild(optionElement);
+                });
+                
+            } catch (error) {
+                console.error('Error loading sub-options:', error);
+                subSelect.innerHTML = '<option value="" disabled selected>Error loading options</option>';
+            }
+        }
+        
+        // Load sub-options when the page loads (in case of form submission)
+        document.addEventListener('DOMContentLoaded', function() {
+            const mainSelect = document.getElementById('main_option');
+            if (mainSelect.value) {
+                loadSubOptions();
+            }
+        });
+    </script>
+</body>
+</html>

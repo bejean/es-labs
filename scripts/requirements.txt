@@ -5,3 +5,5 @@ wheel
 spacy[cuda11x]
 spacy-llm
 flair
+Flask==2.3.3
+Werkzeug==2.3.7
