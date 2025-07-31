@@ -34,22 +34,27 @@ PROCESSING_OPTIONS = {
     'keyword': {
         'title': 'Keyword Extraction',
         'main_options': [
-            {'value': 'method1', 'label': 'TF-IDF'},
-            {'value': 'method2', 'label': 'YAKE!'},
-            {'value': 'method3', 'label': 'KeyBERT'},
+            {'value': 'keybert', 'label': 'KeyBERT'},
+            {'value': 'textrank', 'label': 'TextRank'},
+            {'value': 'spacy', 'label': 'spaCy POS'},
         ],
         'sub_options': {
-            'method1': [
-                {'value': 'tfidf_basic', 'label': 'Basic TF-IDF'},
-                {'value': 'tfidf_ngram', 'label': 'N-gram TF-IDF'},
+            'keybert': [
+                {'value': 'distilbert-base-nli-mean-tokens', 'label': 'DistilBERT (default)'},
+                {'value': 'sentence-transformers/all-MiniLM-L6-v2', 'label': 'MiniLM-L6-v2'},
+                {'value': 'paraphrase-MiniLM-L3-v2', 'label': 'Paraphrase MiniLM-L3'},
             ],
-            'method2': [
-                {'value': 'yake_basic', 'label': 'Basic YAKE!'},
-                {'value': 'yake_custom', 'label': 'Custom YAKE!'},
+            'textrank': [
+                {'value': 'en_core_web_sm', 'label': 'English Small (en_core_web_sm)'},
+                {'value': 'en_core_web_md', 'label': 'English Medium (en_core_web_md)'},
+                {'value': 'fr_core_news_sm', 'label': 'French Small (fr_core_news_sm)'},
+                {'value': 'fr_core_news_md', 'label': 'French Medium (fr_core_news_md)'},
             ],
-            'method3': [
-                {'value': 'keybert_basic', 'label': 'Basic KeyBERT'},
-                {'value': 'keybert_mmr', 'label': 'KeyBERT with MMR'},
+            'spacy': [
+                {'value': 'en_core_web_sm', 'label': 'English Small (en_core_web_sm)'},
+                {'value': 'en_core_web_md', 'label': 'English Medium (en_core_web_md)'},
+                {'value': 'fr_core_news_sm', 'label': 'French Small (fr_core_news_sm)'},
+                {'value': 'fr_core_news_md', 'label': 'French Medium (fr_core_news_md)'},
             ]
         }
     }
@@ -112,6 +117,45 @@ def process_ner(ner_mode, ner_model, text):
     except Exception as e:
         raise Exception(f"NER Processing failed: {str(e)}")
 
+def process_keywords(keywords_mode, keywords_model, text, score_threshold=None):
+    """
+    Process text with keyword extraction using the specified mode and model
+    """
+    try:
+        # Lazy import - only load when needed
+        from nlp_keywords import NlpKeywordsFactory
+        
+        # Check cache first
+        cache_key = f"kw_{keywords_mode}_{keywords_model}"
+        if cache_key not in _nlp_cache:
+            print(f"Loading keywords model: {keywords_mode} - {keywords_model}")
+            # Build keywords processor based on mode
+            kwargs = {"model": keywords_model}
+            if score_threshold is not None:
+                kwargs["score_threshold"] = score_threshold
+            _nlp_cache[cache_key] = NlpKeywordsFactory.build(keywords_mode, **kwargs)
+        else:
+            print(f"Using cached keywords model: {keywords_mode} - {keywords_model}")
+        
+        nlp = _nlp_cache[cache_key]
+        
+        # Extract keywords
+        keywords = nlp.get_keywords(text)
+        
+        # Format results for display
+        result = {
+            'mode': keywords_mode,
+            'model': keywords_model,
+            'text': text,
+            'keywords': keywords,
+            'total_keywords': len(keywords) if keywords else 0
+        }
+        
+        return result
+        
+    except Exception as e:
+        raise Exception(f"Keywords Processing failed: {str(e)}")
+
 def clear_nlp_cache():
     """Clear the NLP model cache to free memory"""
     global _nlp_cache
@@ -144,7 +188,7 @@ def index(process_type='ner'):
         print(f"Selected main option: {main_option}")
         print(f"Selected sub-option: {sub_option}")
 
-        # Process NER if the process type is 'ner'
+        # Process based on the process type
         results = None
         error_message = None
         
@@ -154,6 +198,21 @@ def index(process_type='ner'):
             except Exception as e:
                 error_message = f"Error processing NER: {str(e)}"
                 print(f"NER Error: {e}")
+                traceback.print_exc()
+        
+        elif process_type == 'keyword' and text_input.strip():
+            try:
+                # Get optional score threshold from form
+                score_threshold = request.form.get('score_threshold')
+                if score_threshold:
+                    score_threshold = float(score_threshold)
+                else:
+                    score_threshold = None
+                
+                results = process_keywords(main_option, sub_option, text_input, score_threshold)
+            except Exception as e:
+                error_message = f"Error processing Keywords: {str(e)}"
+                print(f"Keywords Error: {e}")
                 traceback.print_exc()
         
         return render_template('index.html',

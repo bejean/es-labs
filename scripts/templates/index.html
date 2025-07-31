@@ -188,6 +188,7 @@
         
         {% if results %}
         <div class="results-container">
+            {% if results.entities %}
             <h3>NER Results</h3>
             
             <div class="stats">
@@ -211,6 +212,30 @@
                 {% endfor %}
             {% else %}
                 <p>No entities found in the text.</p>
+            {% endif %}
+            
+            {% elif results.keywords %}
+            <h3>Keyword Extraction Results</h3>
+            
+            <div class="stats">
+                <p><strong>Model:</strong> {{ results.mode }} - {{ results.model }}</p>
+                <p><strong>Total Keywords Found:</strong> {{ results.total_keywords }}</p>
+                <!--<p><strong>Text Processed:</strong> "{{ results.text }}"</p> -->
+            </div>
+            
+            {% if results.keywords %}
+                <div class="entity-group">
+                    <div class="entity-type">Keywords ({{ results.keywords|length }})</div>
+                    <div class="entity-list">
+                        {% for keyword in results.keywords %}
+                            <span class="entity-tag">{{ keyword }}</span>
+                        {% endfor %}
+                    </div>
+                </div>
+            {% else %}
+                <p>No keywords found in the text.</p>
+            {% endif %}
+            
             {% endif %}
         </div>
         {% endif %}

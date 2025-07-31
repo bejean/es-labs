@@ -7,3 +7,6 @@ spacy-llm
 flair
 Flask==2.3.3
 Werkzeug==2.3.7
+keybert
+pytextrank
+scikit-learn
