@@ -142,13 +142,17 @@ def process_keywords(keywords_mode, keywords_model, text, score_threshold=None):
         # Extract keywords
         keywords = nlp.get_keywords(text)
         
+        # Check for warning message (KeyBERT specific)
+        warning_message = getattr(nlp, 'warning_message', None)
+        
         # Format results for display
         result = {
             'mode': keywords_mode,
             'model': keywords_model,
             'text': text,
             'keywords': keywords,
-            'total_keywords': len(keywords) if keywords else 0
+            'total_keywords': len(keywords) if keywords else 0,
+            'warning_message': warning_message
         }
         
         return result

@@ -7,6 +7,7 @@ class Keybert(BaseNlpKeywords):
     def __init__(self, model, score_threshold):
         super().__init__()
         self.model = model
+        self.warning_message = None
         if score_threshold is None:
             self.score_threshold = 0.0
         else:
@@ -17,9 +18,12 @@ class Keybert(BaseNlpKeywords):
             # Try to use the specified model
             hf_model = pipeline("feature-extraction", model=self.model)
             kw_model = KeyBERT(model=hf_model)
+            self.warning_message = None  # Clear any previous warning
         except Exception as e:
             print(f"Failed to load model {self.model}: {e}")
             print("Using default KeyBERT model instead")
+            # Store the warning message for display
+            self.warning_message = f"Failed to load model '{self.model}': {str(e)}. Using default KeyBERT model instead."
             # Fallback to default KeyBERT model
             kw_model = KeyBERT()
         
