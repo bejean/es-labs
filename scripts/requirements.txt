@@ -1,17 +1,19 @@
 # Core dependencies
-setuptools 
-wheel
+setuptools>=65.0.0
+wheel>=0.38.0
+Cython>=0.29.0
 
 # Web framework
 Flask==2.3.3
 Werkzeug==2.3.7
 
-# NLP Libraries
-spacy[cuda11x]>=3.4.0
+# NLP Libraries - Fixed versions to avoid build issues
+spacy>=3.4.0,<3.8.0
 spacy-llm>=0.4.0
-transformers>=4.20.0
-flair>=0.12.0
-torch>=1.12.0
+transformers>=4.20.0,<5.0.0
+flair>=0.12.0,<0.14.0
+torch>=1.12.0,<3.0.0
+thinc>=8.1.0,<8.3.0
 
 # Keyword extraction
 keybert>=0.6.0
@@ -28,6 +30,13 @@ elasticsearch>=8.0.0
 # HTTP requests and utilities  
 requests>=2.28.0
 urllib3>=1.26.0
+
+# FastAPI and REST API dependencies
+fastapi>=0.104.0,<0.110.0
+uvicorn[standard]>=0.24.0,<0.30.0
+python-multipart>=0.0.6
+python-jose[cryptography]>=3.3.0
+passlib[bcrypt]>=1.7.4
 
 # Development and testing (optional)
 # pytest>=7.0.0

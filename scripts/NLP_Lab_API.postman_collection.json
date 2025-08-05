@@ -1,0 +1,858 @@
+{
+	"info": {
+		"_postman_id": "nlp-lab-api-collection",
+		"name": "ElasticStack NLP Lab REST API",
+		"description": "Complete Postman collection for the ElasticStack NLP Lab REST API with authentication, CRUD operations, file handling, and NLP processing endpoints.",
+		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+		"_exporter_id": "nlp-lab-api"
+	},
+	"item": [
+		{
+			"name": "Authentication",
+			"item": [
+				{
+					"name": "Login - Get JWT Token",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"if (pm.response.code === 200) {",
+									"    const response = pm.response.json();",
+									"    if (response.success && response.data.access_token) {",
+									"        pm.environment.set('jwt_token', response.data.access_token);",
+									"        pm.test('Token saved to environment', function () {",
+									"            pm.expect(pm.environment.get('jwt_token')).to.not.be.undefined;",
+									"        });",
+									"    }",
+									"}",
+									"",
+									"pm.test('Status code is 200', function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"",
+									"pm.test('Response has success field', function () {",
+									"    pm.expect(pm.response.json()).to.have.property('success', true);",
+									"});",
+									"",
+									"pm.test('Response contains access token', function () {",
+									"    pm.expect(pm.response.json().data).to.have.property('access_token');",
+									"});"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"username\": \"{{default_username}}\",\n    \"password\": \"{{default_password}}\"\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/auth/token",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"auth",
+								"token"
+							]
+						},
+						"description": "Authenticate with the API and receive a JWT token. The token is automatically saved to the environment variable 'jwt_token' for use in subsequent requests."
+					},
+					"response": []
+				},
+				{
+					"name": "Get Current User Info",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{jwt_token}}"
+							}
+						],
+						"url": {
+							"raw": "{{base_url}}/api/auth/me",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"auth",
+								"me"
+							]
+						},
+						"description": "Get information about the currently authenticated user."
+					},
+					"response": []
+				}
+			],
+			"description": "Authentication endpoints for JWT token management"
+		},
+		{
+			"name": "Health & Status",
+			"item": [
+				{
+					"name": "Health Check",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/health",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"health"
+							]
+						},
+						"description": "Check the health and status of the API server. No authentication required."
+					},
+					"response": []
+				}
+			],
+			"description": "Health check and status endpoints"
+		},
+		{
+			"name": "Items Management",
+			"item": [
+				{
+					"name": "List Items (Basic)",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{jwt_token}}"
+							}
+						],
+						"url": {
+							"raw": "{{base_url}}/api/items",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"items"
+							]
+						},
+						"description": "Get a basic list of items with default pagination (page=1, page_size=10)."
+					},
+					"response": []
+				},
+				{
+					"name": "List Items (With Filters)",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{jwt_token}}"
+							}
+						],
+						"url": {
+							"raw": "{{base_url}}/api/items?page=1&page_size=5&category=general&status=active&search=sample",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"items"
+							],
+							"query": [
+								{
+									"key": "page",
+									"value": "1",
+									"description": "Page number (default: 1)"
+								},
+								{
+									"key": "page_size",
+									"value": "5",
+									"description": "Items per page (max: 100)"
+								},
+								{
+									"key": "category",
+									"value": "general",
+									"description": "Filter by category (general, nlp, elasticsearch, crawling)"
+								},
+								{
+									"key": "status",
+									"value": "active",
+									"description": "Filter by status (active, inactive, pending)"
+								},
+								{
+									"key": "search",
+									"value": "sample",
+									"description": "Search in name and description"
+								}
+							]
+						},
+						"description": "Get a filtered and paginated list of items with various query parameters."
+					},
+					"response": []
+				},
+				{
+					"name": "Get Single Item",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{jwt_token}}"
+							}
+						],
+						"url": {
+							"raw": "{{base_url}}/api/items/{{item_id}}",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"items",
+								"{{item_id}}"
+							]
+						},
+						"description": "Get details of a specific item by its ID."
+					},
+					"response": []
+				},
+				{
+					"name": "Create Item",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"if (pm.response.code === 201) {",
+									"    const response = pm.response.json();",
+									"    if (response.success && response.data.id) {",
+									"        pm.environment.set('created_item_id', response.data.id);",
+									"    }",
+									"}",
+									"",
+									"pm.test('Status code is 201', function () {",
+									"    pm.response.to.have.status(201);",
+									"});",
+									"",
+									"pm.test('Item created successfully', function () {",
+									"    pm.expect(pm.response.json()).to.have.property('success', true);",
+									"});"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{jwt_token}}"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"name\": \"Postman Test Item\",\n    \"description\": \"This item was created via Postman collection for testing purposes\",\n    \"category\": \"nlp\",\n    \"status\": \"active\",\n    \"tags\": [\"postman\", \"test\", \"api\", \"demo\"],\n    \"metadata\": {\n        \"created_by\": \"postman\",\n        \"test_collection\": true,\n        \"priority\": \"high\",\n        \"environment\": \"development\"\n    }\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/items",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"items"
+							]
+						},
+						"description": "Create a new item with comprehensive data. The created item ID is saved to environment variable 'created_item_id'."
+					},
+					"response": []
+				},
+				{
+					"name": "Update Item",
+					"request": {
+						"method": "PUT",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{jwt_token}}"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"name\": \"Updated Postman Test Item\",\n    \"description\": \"This item has been updated via Postman collection\",\n    \"status\": \"inactive\",\n    \"tags\": [\"postman\", \"updated\", \"modified\"],\n    \"metadata\": {\n        \"updated_by\": \"postman\",\n        \"last_modified\": \"via_api\",\n        \"priority\": \"medium\"\n    }\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/items/{{created_item_id}}",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"items",
+								"{{created_item_id}}"
+							]
+						},
+						"description": "Update an existing item. Uses the item ID from the create request if available, or you can manually set the item_id environment variable."
+					},
+					"response": []
+				},
+				{
+					"name": "Delete Item",
+					"request": {
+						"method": "DELETE",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{jwt_token}}"
+							}
+						],
+						"url": {
+							"raw": "{{base_url}}/api/items/{{created_item_id}}",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"items",
+								"{{created_item_id}}"
+							]
+						},
+						"description": "Delete an item by its ID. Uses the created item ID from previous requests."
+					},
+					"response": []
+				}
+			],
+			"description": "CRUD operations for items management"
+		},
+		{
+			"name": "File Management",
+			"item": [
+				{
+					"name": "Upload File",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"if (pm.response.code === 200) {",
+									"    const response = pm.response.json();",
+									"    if (response.success && response.data.id) {",
+									"        pm.environment.set('uploaded_file_id', response.data.id);",
+									"    }",
+									"}",
+									"",
+									"pm.test('File uploaded successfully', function () {",
+									"    pm.response.to.have.status(200);",
+									"    pm.expect(pm.response.json()).to.have.property('success', true);",
+									"});"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{jwt_token}}"
+							}
+						],
+						"body": {
+							"mode": "formdata",
+							"formdata": [
+								{
+									"key": "file",
+									"type": "file",
+									"src": "/path/to/your/file.txt",
+									"description": "Select a file to upload"
+								},
+								{
+									"key": "description",
+									"value": "Sample file uploaded via Postman collection",
+									"type": "text",
+									"description": "Optional file description"
+								}
+							]
+						},
+						"url": {
+							"raw": "{{base_url}}/api/upload",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"upload"
+							]
+						},
+						"description": "Upload a file to the server. Select a file using the file picker and add an optional description. The uploaded file ID is saved to 'uploaded_file_id' environment variable."
+					},
+					"response": []
+				},
+				{
+					"name": "List Uploaded Files",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{jwt_token}}"
+							}
+						],
+						"url": {
+							"raw": "{{base_url}}/api/files",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"files"
+							]
+						},
+						"description": "Get a list of all uploaded files with their metadata."
+					},
+					"response": []
+				},
+				{
+					"name": "Download File",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{jwt_token}}"
+							}
+						],
+						"url": {
+							"raw": "{{base_url}}/api/download/{{uploaded_file_id}}",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"download",
+								"{{uploaded_file_id}}"
+							]
+						},
+						"description": "Download a file by its ID. Returns the file as an octet-stream. Uses the file ID from the upload request."
+					},
+					"response": []
+				}
+			],
+			"description": "File upload, download, and management endpoints"
+		},
+		{
+			"name": "NLP Processing",
+			"item": [
+				{
+					"name": "Named Entity Recognition (SpaCy)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{jwt_token}}"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"text\": \"Apple Inc. was founded by Steve Jobs in Cupertino, California in 1976. The company is now headquartered in the Apple Park campus.\",\n    \"mode\": \"spacy\",\n    \"model\": \"fr_core_news_lg\"\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/nlp/ner",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"nlp",
+								"ner"
+							]
+						},
+						"description": "Process text using SpaCy Named Entity Recognition to identify organizations, persons, locations, and other entities."
+					},
+					"response": []
+				},
+				{
+					"name": "Named Entity Recognition (Transformers)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{jwt_token}}"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"text\": \"Emmanuel Macron est le président de la France. Il vit à l'Élysée à Paris depuis 2017.\",\n    \"mode\": \"transformers\",\n    \"model\": \"Jean-Baptiste/camembert-ner\"\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/nlp/ner",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"nlp",
+								"ner"
+							]
+						},
+						"description": "Process French text using Transformers-based NER model (CamemBERT) for entity recognition."
+					},
+					"response": []
+				},
+				{
+					"name": "Named Entity Recognition (Flair)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{jwt_token}}"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"text\": \"Microsoft Corporation was founded by Bill Gates and Paul Allen in Seattle, Washington. The company is now led by Satya Nadella.\",\n    \"mode\": \"flair\",\n    \"model\": \"flair/ner-english\"\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/nlp/ner",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"nlp",
+								"ner"
+							]
+						},
+						"description": "Process English text using Flair NER model for entity recognition."
+					},
+					"response": []
+				},
+				{
+					"name": "Keyword Extraction (KeyBERT)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{jwt_token}}"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"text\": \"Machine learning and artificial intelligence are revolutionizing the technology industry. Deep learning algorithms powered by neural networks are enabling breakthrough innovations in computer vision, natural language processing, and autonomous systems. These advanced technologies are transforming businesses across multiple sectors.\",\n    \"mode\": \"keybert\",\n    \"model\": \"distilbert-base-nli-mean-tokens\",\n    \"score_threshold\": 0.3\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/nlp/keywords",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"nlp",
+								"keywords"
+							]
+						},
+						"description": "Extract keywords from text using KeyBERT with a DistilBERT model and score threshold filtering."
+					},
+					"response": []
+				},
+				{
+					"name": "Keyword Extraction (TextRank)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{jwt_token}}"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"text\": \"Data science combines statistical analysis, programming skills, and domain expertise to extract meaningful insights from large datasets. Python and R are popular programming languages for data analysis, while tools like Jupyter notebooks facilitate interactive data exploration and visualization.\",\n    \"mode\": \"textrank\",\n    \"model\": \"en_core_web_md\"\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/nlp/keywords",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"nlp",
+								"keywords"
+							]
+						},
+						"description": "Extract keywords using TextRank algorithm with SpaCy English medium model."
+					},
+					"response": []
+				},
+				{
+					"name": "Keyword Extraction (SpaCy POS)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{jwt_token}}"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"text\": \"L'intelligence artificielle et l'apprentissage automatique transforment l'industrie technologique. Les algorithmes d'apprentissage profond alimentés par des réseaux de neurones permettent des innovations révolutionnaires dans la vision par ordinateur et le traitement du langage naturel.\",\n    \"mode\": \"spacy\",\n    \"model\": \"fr_core_news_md\"\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/nlp/keywords",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"nlp",
+								"keywords"
+							]
+						},
+						"description": "Extract keywords from French text using SpaCy POS tagging approach."
+					},
+					"response": []
+				},
+				{
+					"name": "Get NER Configuration",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{jwt_token}}"
+							}
+						],
+						"url": {
+							"raw": "{{base_url}}/api/nlp/config/ner",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"nlp",
+								"config",
+								"ner"
+							]
+						},
+						"description": "Get available NER processing modes and models configuration."
+					},
+					"response": []
+				},
+				{
+					"name": "Get Keyword Extraction Configuration",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{jwt_token}}"
+							}
+						],
+						"url": {
+							"raw": "{{base_url}}/api/nlp/config/keyword",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"nlp",
+								"config",
+								"keyword"
+							]
+						},
+						"description": "Get available keyword extraction modes and models configuration."
+					},
+					"response": []
+				}
+			],
+			"description": "Natural Language Processing endpoints for NER and keyword extraction"
+		},
+		{
+			"name": "Error Handling Examples",
+			"item": [
+				{
+					"name": "Unauthorized Request (No Token)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/items",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"items"
+							]
+						},
+						"description": "Example of an unauthorized request without authentication token. Should return 401 status code."
+					},
+					"response": []
+				},
+				{
+					"name": "Invalid Item ID (404)",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{jwt_token}}"
+							}
+						],
+						"url": {
+							"raw": "{{base_url}}/api/items/99999",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"items",
+								"99999"
+							]
+						},
+						"description": "Example of requesting a non-existent item. Should return 404 status code."
+					},
+					"response": []
+				},
+				{
+					"name": "Validation Error (422)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{jwt_token}}"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"name\": \"\",\n    \"description\": \"This item has an empty name which should cause a validation error\",\n    \"category\": \"invalid_category\",\n    \"status\": \"invalid_status\"\n}"
+						},
+						"url": {
+							"raw": "{{base_url}}/api/items",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"items"
+							]
+						},
+						"description": "Example of a request with validation errors. Should return 422 status code with detailed validation error information."
+					},
+					"response": []
+				}
+			],
+			"description": "Examples of different error scenarios and responses"
+		}
+	],
+	"event": [
+		{
+			"listen": "prerequest",
+			"script": {
+				"type": "text/javascript",
+				"exec": [
+					"// Auto-refresh JWT token if it's about to expire",
+					"const token = pm.environment.get('jwt_token');",
+					"if (token) {",
+					"    try {",
+					"        const payload = JSON.parse(atob(token.split('.')[1]));",
+					"        const now = Math.floor(Date.now() / 1000);",
+					"        const expiry = payload.exp;",
+					"        ",
+					"        // If token expires in less than 5 minutes, refresh it",
+					"        if (expiry - now < 300) {",
+					"            console.log('Token is about to expire, consider refreshing...');",
+					"        }",
+					"    } catch (e) {",
+					"        console.log('Could not parse JWT token');",
+					"    }",
+					"}"
+				]
+			}
+		},
+		{
+			"listen": "test",
+			"script": {
+				"type": "text/javascript",
+				"exec": [
+					"// Global test to check response format",
+					"pm.test('Response time is less than 5000ms', function () {",
+					"    pm.expect(pm.response.responseTime).to.be.below(5000);",
+					"});",
+					"",
+					"pm.test('Response has JSON content-type', function () {",
+					"    if (pm.response.headers.get('Content-Type')) {",
+					"        pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json');",
+					"    }",
+					"});",
+					"",
+					"// Log response for debugging",
+					"if (pm.response.code >= 400) {",
+					"    console.log('Error Response:', pm.response.json());",
+					"}"
+				]
+			}
+		}
+	],
+	"variable": [
+		{
+			"key": "collection_version",
+			"value": "1.0.0",
+			"type": "string"
+		}
+	]
+}

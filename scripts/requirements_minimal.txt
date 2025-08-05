@@ -1,0 +1,22 @@
+# Minimal requirements for REST API only (without NLP)
+setuptools>=65.0.0
+wheel>=0.38.0
+
+# Web frameworks
+Flask==2.3.3
+Werkzeug==2.3.7
+
+# FastAPI and REST API dependencies
+fastapi>=0.104.0,<0.110.0
+uvicorn[standard]>=0.24.0,<0.30.0
+python-multipart>=0.0.6
+python-jose[cryptography]>=3.3.0
+passlib[bcrypt]>=1.7.4
+
+# Data processing
+numpy>=1.21.0
+pandas>=1.4.0
+
+# HTTP requests and utilities
+requests>=2.28.0
+urllib3>=1.26.0
