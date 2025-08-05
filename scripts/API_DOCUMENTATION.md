@@ -1,12 +1,29 @@
-# ElasticStack NLP Lab REST API Guide
+# ElasticStack NLP Lab REST API - Complete Documentation
 
-A comprehensive REST API built with FastAPI demonstrating modern web service best practices with NLP and Elasticsearch functionality.
+A comprehensive REST API built with FastAPI demonstrating modern web service best practices with NLP and Elasticsearch functionality. This document provides complete documentation for developers, testers, and system integrators.
+
+## 📋 Table of Contents
+
+- [Quick Start](#-quick-start)
+- [Project Architecture](#-project-architecture)
+- [Authentication](#-authentication)
+- [API Endpoints](#-api-endpoints)
+- [Error Handling](#-error-handling)
+- [Client Examples](#-client-examples)
+- [Testing & Tools](#-testing--tools)
+- [Deployment](#-production-deployment)
+- [Security](#-security-considerations)
 
 ## 🚀 Quick Start
 
-### Start the API Server
+### Prerequisites
 ```bash
 cd scripts/
+pip install -r requirements.txt
+```
+
+### Start the API Server
+```bash
 python rest_api.py
 ```
 
@@ -21,6 +38,64 @@ python rest_api.py
 Username: admin
 Password: admin123
 ```
+
+### Installation Troubleshooting
+
+If you encounter build issues with `thinc`, use the provided installation script:
+
+```bash
+./install_requirements.sh
+```
+
+Or install step by step:
+```bash
+# Install build dependencies
+pip install --upgrade pip setuptools wheel Cython
+pip install numpy scipy
+
+# Install thinc separately
+pip install "thinc>=8.1.0,<8.3.0" --no-build-isolation
+
+# Install remaining requirements
+pip install -r requirements.txt
+```
+
+For minimal testing without NLP features:
+```bash
+pip install -r requirements_minimal.txt
+```
+
+## 🏗️ Project Architecture
+
+### Core Components
+
+**FastAPI Application** (`rest_api.py`)
+- Modern async web framework
+- Automatic OpenAPI documentation
+- Built-in validation and serialization
+
+**Data Models** (`models.py`)
+- Pydantic models for request/response validation
+- Type-safe data structures
+- Comprehensive validation rules
+
+**Features Implemented:**
+- ✅ **JWT Authentication**: Secure token-based auth
+- ✅ **CRUD Operations**: Complete Create, Read, Update, Delete
+- ✅ **File Handling**: Upload/download with proper content types
+- ✅ **NLP Integration**: Named Entity Recognition and Keyword Extraction
+- ✅ **Error Handling**: Structured error responses
+- ✅ **Pagination**: Efficient data pagination
+- ✅ **CORS Support**: Cross-origin resource sharing
+- ✅ **Logging**: Structured logging throughout
+
+### Integration with Existing Flask App
+
+The REST API seamlessly integrates with the existing Flask NLP application:
+- **Reuses NLP Functions**: Leverages existing `process_ner` and `process_keywords`
+- **Shared Configuration**: Accesses `PROCESSING_OPTIONS` from Flask app
+- **Model Caching**: Benefits from existing model caching system
+- **Parallel Operation**: Can run alongside Flask web interface
 
 ## 🔐 Authentication
 
@@ -65,9 +140,11 @@ curl -H "Authorization: Bearer YOUR_TOKEN" \
   http://localhost:8000/api/auth/me
 ```
 
-## 📊 Health & Status
+## 📊 API Endpoints
 
-### Health Check
+### Health & Status
+
+#### Health Check
 **Endpoint:** `GET /api/health`
 
 ```bash
@@ -86,9 +163,9 @@ curl http://localhost:8000/api/health
 }
 ```
 
-## 📝 Items Management (CRUD Operations)
+### Items Management (CRUD Operations)
 
-### List Items with Pagination
+#### List Items with Pagination
 **Endpoint:** `GET /api/items`
 
 **Query Parameters:**
@@ -138,7 +215,7 @@ curl -H "Authorization: Bearer YOUR_TOKEN" \
 }
 ```
 
-### Get Single Item
+#### Get Single Item
 **Endpoint:** `GET /api/items/{item_id}`
 
 ```bash
@@ -146,7 +223,7 @@ curl -H "Authorization: Bearer YOUR_TOKEN" \
   http://localhost:8000/api/items/1
 ```
 
-### Create New Item
+#### Create New Item
 **Endpoint:** `POST /api/items`
 
 ```bash
@@ -166,30 +243,7 @@ curl -X POST "http://localhost:8000/api/items" \
   }'
 ```
 
-**Response:**
-```json
-{
-  "success": true,
-  "message": "Item 11 created successfully",
-  "timestamp": "2025-01-05T10:30:00Z",
-  "data": {
-    "id": 11,
-    "name": "My New Item",
-    "description": "A comprehensive item for testing API functionality",
-    "category": "nlp",
-    "status": "active",
-    "tags": ["new", "test", "api"],
-    "metadata": {
-      "priority": "high",
-      "department": "research"
-    },
-    "created_at": "2025-01-05T10:30:00Z",
-    "updated_at": "2025-01-05T10:30:00Z"
-  }
-}
-```
-
-### Update Item
+#### Update Item
 **Endpoint:** `PUT /api/items/{item_id}`
 
 ```bash
@@ -203,7 +257,7 @@ curl -X PUT "http://localhost:8000/api/items/1" \
   }'
 ```
 
-### Delete Item
+#### Delete Item
 **Endpoint:** `DELETE /api/items/{item_id}`
 
 ```bash
@@ -211,18 +265,9 @@ curl -X DELETE "http://localhost:8000/api/items/1" \
   -H "Authorization: Bearer YOUR_TOKEN"
 ```
 
-**Response:**
-```json
-{
-  "success": true,
-  "message": "Item 1 'Sample Item 1' deleted successfully",
-  "timestamp": "2025-01-05T10:30:00Z"
-}
-```
+### File Management
 
-## 📁 File Management
-
-### Upload File
+#### Upload File
 **Endpoint:** `POST /api/upload`
 
 ```bash
@@ -256,7 +301,7 @@ curl -X POST "http://localhost:8000/api/upload" \
 }
 ```
 
-### Download File
+#### Download File
 **Endpoint:** `GET /api/download/{file_id}`
 
 ```bash
@@ -270,7 +315,7 @@ curl -I -H "Authorization: Bearer YOUR_TOKEN" \
   "http://localhost:8000/api/download/1"
 ```
 
-### List Uploaded Files
+#### List Uploaded Files
 **Endpoint:** `GET /api/files`
 
 ```bash
@@ -278,24 +323,9 @@ curl -H "Authorization: Bearer YOUR_TOKEN" \
   http://localhost:8000/api/files
 ```
 
-**Response:**
-```json
-[
-  {
-    "id": 1,
-    "filename": "document.pdf",
-    "content_type": "application/pdf",
-    "size": 1048576,
-    "description": "Important project document",
-    "upload_date": "2025-01-05T10:30:00Z",
-    "download_count": 3
-  }
-]
-```
+### NLP Processing
 
-## 🧠 NLP Processing
-
-### Named Entity Recognition (NER)
+#### Named Entity Recognition (NER)
 **Endpoint:** `POST /api/nlp/ner`
 
 ```bash
@@ -335,7 +365,7 @@ curl -X POST "http://localhost:8000/api/nlp/ner" \
 }
 ```
 
-### Keyword Extraction
+#### Keyword Extraction
 **Endpoint:** `POST /api/nlp/keywords`
 
 ```bash
@@ -355,29 +385,7 @@ curl -X POST "http://localhost:8000/api/nlp/keywords" \
 - **TextRank**: `en_core_web_sm`, `fr_core_news_sm`, `fr_core_news_md`
 - **SpaCy POS**: `en_core_web_sm`, `fr_core_news_sm`, `fr_core_news_md`
 
-**Response:**
-```json
-{
-  "success": true,
-  "message": "Keyword extraction completed successfully",
-  "timestamp": "2025-01-05T10:30:00Z",
-  "data": {
-    "mode": "keybert",
-    "model": "distilbert-base-nli-mean-tokens",
-    "text": "Machine learning and artificial intelligence...",
-    "keywords": [
-      ["machine learning", 0.85],
-      ["artificial intelligence", 0.82],
-      ["technology industry", 0.67],
-      ["innovative solutions", 0.45]
-    ],
-    "total_keywords": 4,
-    "warning_message": null
-  }
-}
-```
-
-### Get NLP Configuration
+#### Get NLP Configuration
 **Endpoint:** `GET /api/nlp/config/{process_type}`
 
 ```bash
@@ -440,9 +448,9 @@ All errors follow a consistent structure:
 }
 ```
 
-## 📋 Request/Response Examples
+### Data Structure & Validation
 
-### Item Data Structure
+#### Item Data Structure
 
 ```json
 {
@@ -461,7 +469,7 @@ All errors follow a consistent structure:
 }
 ```
 
-### Validation Rules
+#### Validation Rules
 
 | Field | Type | Required | Constraints |
 |-------|------|----------|-------------|
@@ -472,7 +480,9 @@ All errors follow a consistent structure:
 | tags | array | ❌ | max 10 tags |
 | metadata | object | ❌ | any key-value pairs |
 
-## 🐍 Python Client Example
+## 🐍 Client Examples
+
+### Python Client Library
 
 ```python
 import requests
@@ -619,43 +629,297 @@ if __name__ == "__main__":
         print("❌ Authentication failed")
 ```
 
-## 🔧 Configuration & Environment
+### JavaScript/Node.js Client Example
 
-### Environment Variables
-- `SECRET_KEY`: JWT secret key (change in production)
-- `ACCESS_TOKEN_EXPIRE_MINUTES`: Token expiration time (default: 30)
+```javascript
+const axios = require('axios');
 
-### Security Considerations
-1. **Change default credentials** in production
-2. **Use HTTPS** in production environments
-3. **Set strong SECRET_KEY** for JWT signing
-4. **Implement rate limiting** for production use
-5. **Validate file uploads** (type, size limits)
+class NLPLabAPIClient {
+    constructor(baseUrl = 'http://localhost:8000') {
+        this.baseUrl = baseUrl;
+        this.token = null;
+    }
 
-## 📖 Interactive Documentation
+    async authenticate(username = 'admin', password = 'admin123') {
+        try {
+            const response = await axios.post(`${this.baseUrl}/api/auth/token`, {
+                username,
+                password
+            });
+            
+            if (response.data.success) {
+                this.token = response.data.data.access_token;
+                return true;
+            }
+            return false;
+        } catch (error) {
+            console.error('Authentication failed:', error.message);
+            return false;
+        }
+    }
+
+    getHeaders() {
+        if (!this.token) {
+            throw new Error('Not authenticated. Call authenticate() first.');
+        }
+        return {
+            'Authorization': `Bearer ${this.token}`,
+            'Content-Type': 'application/json'
+        };
+    }
+
+    async getItems(page = 1, pageSize = 10, filters = {}) {
+        const params = { page, page_size: pageSize, ...filters };
+        const response = await axios.get(`${this.baseUrl}/api/items`, {
+            params,
+            headers: this.getHeaders()
+        });
+        return response.data;
+    }
+
+    async createItem(itemData) {
+        const response = await axios.post(`${this.baseUrl}/api/items`, itemData, {
+            headers: this.getHeaders()
+        });
+        return response.data;
+    }
+
+    async processNER(text, mode = 'spacy', model = 'fr_core_news_lg') {
+        const response = await axios.post(`${this.baseUrl}/api/nlp/ner`, {
+            text,
+            mode,
+            model
+        }, {
+            headers: this.getHeaders()
+        });
+        return response.data;
+    }
+}
+
+// Usage
+(async () => {
+    const client = new NLPLabAPIClient();
+    
+    if (await client.authenticate()) {
+        console.log('✅ Authentication successful');
+        
+        const items = await client.getItems();
+        console.log(`📝 Found ${items.data.length} items`);
+        
+        const nerResult = await client.processNER(
+            'Apple Inc. was founded by Steve Jobs in California.'
+        );
+        console.log(`🧠 NER found ${nerResult.data.total_entities} entities`);
+    }
+})();
+```
+
+## 🧪 Testing & Tools
+
+### Postman Collection
+
+Complete Postman collection available with:
+- **Automated Authentication**: Token management
+- **Environment Variables**: Configurable URLs and credentials
+- **Full Endpoint Coverage**: All API endpoints with examples
+- **Error Testing**: Common error scenarios
+
+**Files:**
+- `NLP_Lab_API.postman_collection.json`
+- `NLP_Lab_API.postman_environment.json`
+- `POSTMAN_SETUP.md`
+
+**Setup:**
+1. Import both JSON files into Postman
+2. Select "NLP Lab API Environment"
+3. Run "Login - Get JWT Token" request
+4. Test any endpoint with automatic authentication
+
+### Interactive Documentation
 
 Visit http://localhost:8000/docs for:
 - 🎯 **Try It Out**: Test endpoints directly in browser
 - 📝 **Schema Explorer**: View all request/response models
 - 🔍 **Search**: Find endpoints quickly
-- 📋 **Export**: Download API specification
+- 📋 **Export**: Download OpenAPI specification
+
+### Manual Testing Examples
+
+```bash
+# Test complete workflow
+# 1. Health check
+curl http://localhost:8000/api/health
+
+# 2. Authenticate
+TOKEN=$(curl -s -X POST "http://localhost:8000/api/auth/token" \
+  -H "Content-Type: application/json" \
+  -d '{"username": "admin", "password": "admin123"}' | \
+  python -c "import sys, json; print(json.load(sys.stdin)['data']['access_token'])")
+
+# 3. Create item
+curl -X POST "http://localhost:8000/api/items" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Test Item", "category": "nlp"}'
+
+# 4. List items
+curl -H "Authorization: Bearer $TOKEN" \
+  "http://localhost:8000/api/items"
+
+# 5. Process NLP
+curl -X POST "http://localhost:8000/api/nlp/ner" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"text": "Paris is in France", "mode": "spacy", "model": "fr_core_news_lg"}'
+```
 
 ## 🚀 Production Deployment
 
+### Docker Deployment
+
 ```bash
-# Install production dependencies
+# Build Docker image
+docker build -t nlp-lab-api .
+
+# Run container
+docker run -d \
+  --name nlp-lab-api \
+  -p 8000:8000 \
+  -e SECRET_KEY="your-production-secret-key" \
+  nlp-lab-api
+```
+
+### Gunicorn Deployment
+
+```bash
+# Install production server
 pip install gunicorn
 
-# Run with Gunicorn
-gunicorn rest_api:app -w 4 -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:8000
-
-# Or with Docker
-docker build -t nlp-lab-api .
-docker run -p 8000:8000 nlp-lab-api
+# Run with multiple workers
+gunicorn rest_api:app \
+  -w 4 \
+  -k uvicorn.workers.UvicornWorker \
+  --bind 0.0.0.0:8000 \
+  --access-logfile - \
+  --error-logfile -
 ```
+
+### Environment Configuration
+
+```bash
+# Production environment variables
+export SECRET_KEY="your-very-secure-secret-key-here"
+export ACCESS_TOKEN_EXPIRE_MINUTES=30
+export ALLOWED_HOSTS="your-domain.com,api.your-domain.com"
+```
+
+### Nginx Reverse Proxy
+
+```nginx
+server {
+    listen 80;
+    server_name your-api-domain.com;
+
+    location / {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+## 🔒 Security Considerations
+
+### Authentication & Authorization
+1. **Change Default Credentials**: Update `fake_users_db` in production
+2. **Strong JWT Secret**: Replace `SECRET_KEY` with secure random key
+3. **Token Expiration**: Configure appropriate token lifetime
+4. **HTTPS Only**: Use HTTPS in production environments
+
+### Input Validation
+- **Pydantic Models**: Comprehensive input validation
+- **File Upload**: Implement file type and size restrictions
+- **SQL Injection**: Not applicable (no direct SQL usage)
+- **XSS Prevention**: JSON responses are inherently safe
+
+### Rate Limiting & DDoS Protection
+```python
+# Example rate limiting middleware (add to production)
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.util import get_remote_address
+
+limiter = Limiter(key_func=get_remote_address)
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+# Apply to endpoints
+@limiter.limit("5/minute")
+@app.post("/api/auth/token")
+async def login(request: Request, token_request: TokenRequest):
+    # ... existing code
+```
+
+### Monitoring & Logging
+- **Structured Logging**: JSON logs for production
+- **Request Tracking**: Correlation IDs for request tracing
+- **Error Monitoring**: Integration with error tracking services
+- **Performance Metrics**: Response time and resource monitoring
+
+## 🔧 Configuration & Environment
+
+### Environment Variables
+```bash
+SECRET_KEY=your-jwt-secret-key-change-in-production
+ACCESS_TOKEN_EXPIRE_MINUTES=30
+API_TITLE="ElasticStack NLP Lab REST API"
+API_VERSION="1.0.0"
+CORS_ORIGINS=["http://localhost:3000", "https://your-frontend.com"]
+```
+
+### Development vs Production
+```python
+# Development
+DEBUG = True
+RELOAD = True
+LOG_LEVEL = "debug"
+
+# Production
+DEBUG = False
+RELOAD = False
+LOG_LEVEL = "info"
+WORKERS = 4
+```
+
+## 📚 Additional Resources
+
+### OpenAPI Specification
+- **Download**: http://localhost:8000/openapi.json
+- **Format**: OpenAPI 3.0 compatible
+- **Usage**: Import into any OpenAPI-compatible tool
+
+### Related Documentation
+- **Flask Web Interface**: `app.py` - Traditional web interface
+- **NLP Processing**: `nlp_ner/` and `nlp_keywords/` modules
+- **Model Factory**: `factory.py` - NLP model management
+- **Elasticsearch Integration**: `elasticsearch_indexer.py`
+
+### External Resources
+- **FastAPI Documentation**: https://fastapi.tiangolo.com/
+- **Pydantic Models**: https://pydantic-docs.helpmanual.io/
+- **JWT Authentication**: https://jwt.io/
+- **OpenAPI Specification**: https://swagger.io/specification/
 
 ---
 
-**🎉 Happy API Testing!**
+**🎉 Complete API Documentation**
 
-For issues or questions, refer to the interactive documentation at `/docs` or check the server logs.
+This comprehensive documentation covers all aspects of the ElasticStack NLP Lab REST API. For questions, issues, or contributions, refer to the interactive documentation at `/docs` or the project repository.
+
+**Next Steps:**
+1. ✅ Start the API server
+2. ✅ Import Postman collection
+3. ✅ Run authentication
+4. ✅ Test endpoints
+5. ✅ Integrate with your applications
