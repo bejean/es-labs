@@ -3,6 +3,9 @@ import argparse
 import json
 import os
 import time
+import sys
+sys.path.append('..')
+import config  # This sets up the paths
 from nlp_keywords import NlpKeywordsFactory
 
 

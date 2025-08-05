@@ -80,6 +80,9 @@ def process_ner(ner_mode, ner_model, text):
     """
     try:
         # Lazy import - only load when needed
+        import sys
+        sys.path.append('..')
+        import config  # This sets up the paths
         from nlp_ner import NlpNerFactory
         
         # Check cache first
@@ -123,6 +126,9 @@ def process_keywords(keywords_mode, keywords_model, text, score_threshold=None):
     """
     try:
         # Lazy import - only load when needed
+        import sys
+        sys.path.append('..')
+        import config  # This sets up the paths
         from nlp_keywords import NlpKeywordsFactory
         
         # Check cache first

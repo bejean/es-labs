@@ -409,6 +409,9 @@ async def process_ner(request: NERRequest, current_user: User = Depends(get_curr
     """Process text with Named Entity Recognition"""
     try:
         # Import NLP processing functions from existing app
+        import sys
+        sys.path.append('..')
+        import config  # This sets up the paths
         from app import process_ner
         
         result = process_ner(request.mode, request.model, request.text)
@@ -427,6 +430,9 @@ async def process_keywords(request: KeywordRequest, current_user: User = Depends
     """Process text with keyword extraction"""
     try:
         # Import keyword processing functions from existing app
+        import sys
+        sys.path.append('..')
+        import config  # This sets up the paths
         from app import process_keywords
         
         result = process_keywords(
@@ -449,6 +455,9 @@ async def process_keywords(request: KeywordRequest, current_user: User = Depends
 async def get_nlp_config(process_type: str, current_user: User = Depends(get_current_user)):
     """Get available NLP processing configurations"""
     try:
+        import sys
+        sys.path.append('..')
+        import config  # This sets up the paths
         from app import PROCESSING_OPTIONS
         
         config = PROCESSING_OPTIONS.get(process_type, {})

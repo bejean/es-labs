@@ -18,13 +18,28 @@ A comprehensive REST API built with FastAPI demonstrating modern web service bes
 
 ### Prerequisites
 ```bash
-cd scripts/
+# From the project root directory
+cd rest_api/
 pip install -r requirements.txt
 ```
 
 ### Start the API Server
+
+**Option 1: From project root (recommended)**
 ```bash
-python rest_api.py
+python start_rest_api.py
+```
+
+**Option 2: From rest_api directory**
+```bash
+cd rest_api/
+python start_api.py
+```
+
+**Option 3: Direct execution (advanced)**
+```bash
+cd rest_api/
+python -c "import sys; sys.path.append('..'); import config; from rest_api import app; import uvicorn; uvicorn.run(app, host='0.0.0.0', port=8000)"
 ```
 
 **Server will be available at:**
@@ -44,7 +59,8 @@ Password: admin123
 If you encounter build issues with `thinc`, use the provided installation script:
 
 ```bash
-./install_requirements.sh
+# From the project root directory
+scripts/install_requirements.sh
 ```
 
 Or install step by step:

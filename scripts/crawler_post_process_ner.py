@@ -4,6 +4,9 @@ import json
 import os
 import time
 import requests
+import sys
+sys.path.append('..')
+import config  # This sets up the paths
 from nlp_ner import NlpNerFactory
 import urllib3
 
