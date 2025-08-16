@@ -1,5 +1,6 @@
 from keybert import KeyBERT
 from transformers.pipelines import pipeline, AutoTokenizer
+from transformers import AutoModel
 
 from .base_nlp_keywords import BaseNlpKeywords
 
@@ -16,7 +17,11 @@ class Keybert(BaseNlpKeywords):
     def get_keywords(self, text):
         try:
             # Try to use the specified model
-            hf_model = pipeline("feature-extraction", model=self.model)
+            model = SentenceTransformer('all-MiniLM-L6-v2')
+            embeddings = model.encode(text, convert_to_tensor=True)
+
+            #model = AutoModel.from_pretrained(self.model, token = "***REMOVED***")
+            #hf_model = pipeline("feature-extraction", model=model)
             kw_model = KeyBERT(model=hf_model)
             self.warning_message = None  # Clear any previous warning
         except Exception as e:
