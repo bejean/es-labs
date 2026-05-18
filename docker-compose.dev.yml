@@ -1,0 +1,31 @@
+services:
+  rest_api:
+    build:
+      target: dev
+    environment:
+      - FLASK_ENV=development
+      - FLASK_DEBUG=1
+    volumes:
+      - ./:/app
+    command: >
+      uvicorn rest_api.rest_api:app
+      --host 0.0.0.0
+      --port 8000
+      --reload
+      --reload-dir /app
+
+  web_app:
+    build:
+      target: dev
+    environment:
+      - FLASK_ENV=development
+      - FLASK_DEBUG=1
+    volumes:
+      - ./:/app
+    command: python start_web_app.py
+
+  runner:
+    build:
+      target: dev
+    volumes:
+      - ./:/app

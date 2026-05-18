@@ -1,5 +1,5 @@
 data/
-illustrations/
+docs/illustrations/
 ca.crt
 scripts/nlp_ner/__pycache__/
 
@@ -12,3 +12,8 @@ local-cached/
 tests/ner_quality.csv
 
 __pycache__/
+
+.env
+.env.local
+
+elastic-start-local.0.9.0/

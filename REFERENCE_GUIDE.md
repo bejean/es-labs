@@ -1,0 +1,176 @@
+# Reference Guide
+
+Detailed reference for running the ElasticStack NLP Lab on Docker and triggering its pipelines.
+
+## 1. Docker stack lifecycle
+
+All commands assume you have copied `.env.example` to `.env` and set at least `ES_PASSWORD` and `KIBANA_PASSWORD`.
+
+### 1.1 Make targets
+
+`make help` lists every available target. The most common ones:
+
+| Target | Action |
+|---|---|
+| `make build-dev` | Build the dev image (base → deps → dev) |
+| `make build-prod` | Build the prod image (base → deps → prod, code baked in) |
+| `make up-dev` | Start ES, Kibana, REST API and Web App in dev mode |
+| `make up-prod` | Same in prod mode (workers + healthchecks) |
+| `make down` | Stop and remove containers (volumes preserved) |
+| `make logs` | Follow logs for all services |
+| `make ps` | Show service status |
+| `make shell-api` | Open a bash session inside `rest_api` |
+| `make shell-web` | Open a bash session inside `web_app` |
+| `make clean` | Stop containers **and delete volumes** (loses model cache + ES data) |
+
+### 1.2 Dev vs. prod
+
+| Aspect | Dev | Prod |
+|---|---|---|
+| Build target | `dev` | `prod` |
+| Code source | Bind-mounted (`./:/app`), live edits | Copied into the image (`COPY . /app`) |
+| REST API server | `uvicorn ... --reload` | `uvicorn ... --workers 2` |
+| Web app server | `python start_web_app.py` (Flask debug) | `gunicorn --workers 2 ...` |
+| Healthchecks | Disabled | Enabled on ES, Kibana, API, Web |
+| Restart policy | No | `unless-stopped` |
+
+### 1.3 Health verification
+
+```bash
+curl http://localhost:8000/api/health
+curl http://localhost:5000/
+curl -u elastic:$ES_PASSWORD http://localhost:9200
+curl http://localhost:5601
+```
+
+### 1.4 Persistent volumes
+
+| Volume | Purpose |
+|---|---|
+| `es-data` | Elasticsearch indices |
+| `kibana-data` | Kibana settings |
+| `hf-cache` | HuggingFace models (Transformers, KeyBERT, sentence-transformers) |
+| `flair-cache` | Flair models |
+| `spacy-cache` | SpaCy data |
+
+First run is slow because models are downloaded into these volumes. Subsequent runs are instant. Use `make clean` to wipe them.
+
+---
+
+## 2. Pipelines — functional description
+
+### 2.1 NER (Named Entity Recognition)
+
+Backends, all built through `modules/nlp_ner/factory.py`:
+
+- **SpaCy** — `fr_core_news_sm` / `md` / `lg`
+- **Transformers** — e.g. `Jean-Baptiste/camembert-ner`
+- **Flair** — `flair/ner-french`, `flair/ner-english`, etc.
+- **SpaCy-LLM** — driven by a `.cfg` config file
+- **Elasticsearch** — for models deployed in an ES cluster
+
+Common filtering rules applied by `base_nlp_ner.py`:
+- Drop entities with only special characters
+- Require at least one alphabetic character
+- Standardise labels to `ORG`, `PER`, `LOC`
+- Case-insensitive deduplication
+
+Docker commands:
+
+```bash
+make ner-spacy INPUT=./data MODEL=fr_core_news_lg
+make ner-transformers INPUT=./data MODEL=Jean-Baptiste/camembert-ner
+make ner-flair INPUT=./data MODEL=flair/ner-french
+```
+
+Override `INPUT` / `MODEL` on the command line. Outputs are written next to the input directory (mounted in the runner container at `/app/data`).
+
+### 2.2 Keywords extraction
+
+Backends, all built through `modules/nlp_keywords/factory.py`:
+
+- **KeyBERT** — transformer embeddings (default `all-MiniLM-L6-v2`)
+- **KeyLLM** — LLM-driven extraction with **automatic KeyBERT fallback** when the LLM is unavailable
+- **TextRank** — graph-based ranking on top of a SpaCy parse
+- **SpaCy** — pure POS-based extraction
+
+Docker commands:
+
+```bash
+make keywords-keybert INPUT=./data MODEL=distilbert-base-nli-mean-tokens
+make keywords-textrank INPUT=./data MODEL=fr_core_news_sm
+```
+
+### 2.3 Elasticsearch indexer
+
+`scripts/elasticsearch_indexer.py` ingests processed JSON files into an index. Index name, ingest pipeline, host and credentials are all configurable.
+
+```bash
+make index INPUT=./data INDEX=my_index ES_PASSWORD=$$(grep ES_PASSWORD .env | cut -d= -f2)
+```
+
+Inside the Docker network, the indexer talks to `http://elasticsearch:9200`. Override with `ES_HOST=...` if needed.
+
+### 2.4 Crawling
+
+The Elastic Open Crawler is launched by `crawler/crawl.sh`. The script itself runs `docker run`, so the `make crawl` target executes it on the host (no docker-in-docker):
+
+```bash
+make crawl CONFIG=crawler/config/example.yml OUTPUT=./data/output
+```
+
+---
+
+## 3. APIs and web interface
+
+### 3.1 REST API (FastAPI)
+
+- URL: http://localhost:8000
+- Interactive docs: http://localhost:8000/docs
+- Default credentials: `admin` / `admin123`
+
+Quick smoke test:
+
+```bash
+curl http://localhost:8000/api/health
+curl -X POST http://localhost:8000/api/auth/token \
+     -H "Content-Type: application/json" \
+     -d '{"username": "admin", "password": "admin123"}'
+```
+
+Full endpoint reference: [`rest_api/API_DOCUMENTATION.md`](rest_api/API_DOCUMENTATION.md).
+
+### 3.2 Sample Web App (Flask)
+
+- URL: http://localhost:5000
+- Pick a NER or Keywords backend, then a model, then submit text
+- Models are lazy-loaded and cached in memory inside the container
+
+---
+
+## 4. Tests and quality
+
+```bash
+make test-keywords                          # scripts/test_keybert_keyllm.py
+```
+
+NER quality comparison is available in `scripts/ner_extraction_quality.py` and `tests/ner/`. Run it inside the runner container if you need it:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm runner \
+    python scripts/ner_extraction_quality.py --help
+```
+
+---
+
+## 5. Troubleshooting
+
+**First launch is slow.** Models (HF, Flair, SpaCy) are downloaded into the cache volumes on first use. Subsequent calls are instant.
+
+**Container OOM-killed when loading large models.** Increase the memory allocated to Docker (8 GB or more recommended for `*_lg` SpaCy / large Transformers).
+
+**Elasticsearch refuses connections.** Check that `ES_PASSWORD` in `.env` matches what's in the container env, and that the ES healthcheck passes (`make ps`). Wait ~30 s on first launch.
+
+**`make crawl` fails with "cannot connect to Docker daemon".** The crawler shell script calls `docker run` directly; make sure your user can talk to the Docker daemon on the host.
+
+**Hot-reload not picking up changes.** Check that the dev compose file is in use (`make ps` should show `labs-rest-api`); the bind mount `./:/app` makes the project source available inside the container.

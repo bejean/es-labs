@@ -1,0 +1,155 @@
+services:
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.0.3
+    container_name: ${PROJECT_NAME}-elasticsearch
+    environment:
+      - discovery.type=single-node
+      - ELASTIC_PASSWORD=${ES_PASSWORD:-changeme}
+      - xpack.security.enabled=true
+      - xpack.security.http.ssl.enabled=false
+      - xpack.license.self_generated.type=trial
+      - xpack.ml.use_auto_machine_memory_percent=true
+      - ES_JAVA_OPTS=-Xms1g -Xmx1g
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+    volumes:
+      - es-data:/usr/share/elasticsearch/data
+    ports:
+      - "9200:9200"
+    networks:
+      - labs-net
+    healthcheck:
+      test:
+        - "CMD-SHELL"
+        - "curl --output /dev/null --silent --head --fail -u elastic:${ES_PASSWORD:-changeme} http://localhost:9200"
+      interval: 10s
+      timeout: 10s
+      retries: 30
+
+  kibana_settings:
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.0.3
+    container_name: ${PROJECT_NAME}-kibana-settings
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    restart: "no"
+    networks:
+      - labs-net
+    command: >
+      bash -c '
+        echo "Setting kibana_system password";
+        start_time=$$(date +%s);
+        timeout=60;
+        until curl -s -u "elastic:${ES_PASSWORD:-changeme}" -X POST http://elasticsearch:9200/_security/user/kibana_system/_password -d "{\"password\":\"${KIBANA_PASSWORD:-changeme}\"}" -H "Content-Type: application/json" | grep -q "^{}"; do
+          if [ $$(($$(date +%s) - $$start_time)) -ge $$timeout ]; then
+            echo "Error: Elasticsearch timeout";
+            exit 1;
+          fi;
+          sleep 2;
+        done;
+      '
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:9.0.3
+    container_name: ${PROJECT_NAME}-kibana
+    depends_on:
+      kibana_settings:
+        condition: service_completed_successfully
+    environment:
+      - SERVER_NAME=kibana
+      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+      - ELASTICSEARCH_USERNAME=kibana_system
+      - ELASTICSEARCH_PASSWORD=${KIBANA_PASSWORD:-changeme}
+    volumes:
+      - kibana-data:/usr/share/kibana/data
+    ports:
+      - "5601:5601"
+    networks:
+      - labs-net
+
+  rest_api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: elasticstack-labs:latest
+    container_name: ${PROJECT_NAME}-rest-api
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - ES_HOST=${ES_HOST:-http://elasticsearch:9200}
+      - ES_PASSWORD=${ES_PASSWORD:-changeme}
+    volumes:
+      - hf-cache:/cache/hf
+      - flair-cache:/cache/flair
+      - spacy-cache:/cache/spacy
+    ports:
+      - "8000:8000"
+    networks:
+      - labs-net
+
+  web_app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: elasticstack-labs:latest
+    container_name: ${PROJECT_NAME}-web-app
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - ES_HOST=${ES_HOST:-http://elasticsearch:9200}
+      - ES_PASSWORD=${ES_PASSWORD:-changeme}
+    volumes:
+      - hf-cache:/cache/hf
+      - flair-cache:/cache/flair
+      - spacy-cache:/cache/spacy
+    ports:
+      - "5000:5000"
+    networks:
+      - labs-net
+
+  runner:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: elasticstack-labs:latest
+    container_name: ${PROJECT_NAME}-runner
+    profiles: ["runner"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - ES_HOST=${ES_HOST:-http://elasticsearch:9200}
+      - ES_PASSWORD=${ES_PASSWORD:-changeme}
+    volumes:
+      - hf-cache:/cache/hf
+      - flair-cache:/cache/flair
+      - spacy-cache:/cache/spacy
+      - ./data:/app/data
+    networks:
+      - labs-net
+
+volumes:
+  es-data:
+    name: ${PROJECT_NAME}-es-data
+  kibana-data:
+    name: ${PROJECT_NAME}-kibana-data
+  hf-cache:
+    name: ${PROJECT_NAME}-hf-cache
+  flair-cache:
+    name: ${PROJECT_NAME}-flair-cache
+  spacy-cache:
+    name: ${PROJECT_NAME}-spacy-cache
+
+networks:
+  labs-net:
+    driver: bridge

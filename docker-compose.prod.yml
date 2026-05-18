@@ -1,0 +1,50 @@
+services:
+  elasticsearch:
+    restart: unless-stopped
+
+  kibana:
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - "CMD-SHELL"
+        - "curl -s -I http://localhost:5601 | grep -q 'HTTP/1.1 302 Found'"
+      interval: 10s
+      timeout: 10s
+      retries: 30
+
+  rest_api:
+    build:
+      target: prod
+    restart: unless-stopped
+    command: >
+      uvicorn rest_api.rest_api:app
+      --host 0.0.0.0
+      --port 8000
+      --workers 2
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  web_app:
+    build:
+      target: prod
+    restart: unless-stopped
+    command: >
+      gunicorn
+      --workers 2
+      --bind 0.0.0.0:5000
+      --chdir /app/sample_web_app
+      app:app
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  runner:
+    build:
+      target: prod
