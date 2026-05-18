@@ -87,7 +87,7 @@ if __name__ == "__main__":
     parser.add_argument("--password", required=True, type=str,
                         help="ES password")
     parser.add_argument('--pipeline', required=False, type=str,
-                        help="Ingest pipelin")
+                        help="Ingest pipeline")
     parser.add_argument("--bulk_size", required=False, default=10, type=int,
                         help="ES bulk size")
     parser.add_argument("--max_doc", required=False, default=0, type=str,
