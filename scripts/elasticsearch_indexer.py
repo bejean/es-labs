@@ -19,15 +19,18 @@ def generate_bulk_actions(docs, index_name, pipeline):
         yield action
 
 # --- Main Processing
-def main(directory, index_name, pipeline, es_host, es_username, es_password, bulk_size, max_doc):
+def main(directory, index_name, pipeline, es_host, es_username, es_password, bulk_size, max_doc, verify_certs, ca_certs):
 
     # Connect to your cluster
-    es = Elasticsearch(
-        es_host,
-        basic_auth=(es_username, es_password),
-        verify_certs=False,
-        ssl_show_warn=False
-    )
+    es_kwargs = {
+        "basic_auth": (es_username, es_password),
+        "verify_certs": verify_certs,
+        "ssl_show_warn": verify_certs,
+    }
+    if ca_certs:
+        es_kwargs["ca_certs"] = ca_certs
+
+    es = Elasticsearch(es_host, **es_kwargs)
 
     # === Process each JSON files
     doc_count = 0
@@ -49,14 +52,15 @@ def main(directory, index_name, pipeline, es_host, es_username, es_password, bul
                     while True:
                         try:
                             print(f"bulk {bulk_count} ", end=" ")
-                            actions = generate_bulk_actions(arr[bulk_count*bulk_size:(bulk_count+1)*bulk_size], index_name, pipeline)
+                            batch = arr[bulk_count*bulk_size:(bulk_count+1)*bulk_size]
+                            actions = generate_bulk_actions(batch, index_name, pipeline)
                             success_count, failed_items = helpers.bulk(es, actions, stats_only=False, raise_on_error=False)
 
                             if failed_items:
                                 print(f"Warning: Error processing bulk {bulk_count}: {failed_items[0]['index']['error']['reason']}")
 
                             bulk_count+=1
-                            doc_count+=bulk_size
+                            doc_count+=len(batch)
                             if (bulk_count*bulk_size>=len(arr)) or (max_doc>0 and doc_count>=max_doc):
                                 break
 
@@ -90,8 +94,12 @@ if __name__ == "__main__":
                         help="Ingest pipeline")
     parser.add_argument("--bulk_size", required=False, default=10, type=int,
                         help="ES bulk size")
-    parser.add_argument("--max_doc", required=False, default=0, type=str,
+    parser.add_argument("--max_doc", required=False, default=0, type=int,
                         help="maximum number of document to be indexed (0 means no limit)")
+    parser.add_argument("--no-verify-certs", required=False, action="store_true",
+                        help="Disable TLS certificate verification (use for self-signed clusters)")
+    parser.add_argument("--ca-cert", required=False, type=str, default=None,
+                        help="Path to a CA certificate bundle to verify the cluster certificate")
 
     args = parser.parse_args()
     directory = args.input
@@ -102,9 +110,11 @@ if __name__ == "__main__":
     bulk_size = args.bulk_size
     max_doc = args.max_doc
     pipeline = args.pipeline
+    verify_certs = not args.no_verify_certs
+    ca_certs = args.ca_cert
 
     if not os.path.exists(directory):
         print(f"Error: Input directory not found {directory}")
         exit()
 
-    main(directory, index_name, pipeline, es_host, es_username, es_password, bulk_size, max_doc)
+    main(directory, index_name, pipeline, es_host, es_username, es_password, bulk_size, max_doc, verify_certs, ca_certs)
