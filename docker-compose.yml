@@ -92,6 +92,7 @@ services:
       - "8000:8000"
     networks:
       - labs-net
+    command: python themes/enrichment/start_rest_api.py
 
   web_app:
     build:
@@ -116,6 +117,7 @@ services:
       - "5000:5000"
     networks:
       - labs-net
+    command: python themes/enrichment/start_web_app.py
 
   runner:
     build:

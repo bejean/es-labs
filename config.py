@@ -1,30 +1,29 @@
 """
 Configuration file for ElasticStack NLP Lab project
-Handles path setup for the refactored project structure
+Handles path setup for the thematic project structure (themes/<family>/<sub>/modules + shared/).
 """
-import os
 import sys
 from pathlib import Path
 
-# Get the project root directory (labs/)
 PROJECT_ROOT = Path(__file__).parent
 
-# Add modules directory to Python path
-MODULES_PATH = PROJECT_ROOT / "modules"
-if str(MODULES_PATH) not in sys.path:
-    sys.path.insert(0, str(MODULES_PATH))
+THEMES_DIR = PROJECT_ROOT / "themes"
+SHARED_DIR = PROJECT_ROOT / "shared"
 
-# Add sample_web_app directory to Python path  
-SAMPLE_WEB_APP_PATH = PROJECT_ROOT / "sample_web_app"
-if str(SAMPLE_WEB_APP_PATH) not in sys.path:
-    sys.path.insert(0, str(SAMPLE_WEB_APP_PATH))
+# themes/<family>/<sub>/modules — enrichment subthemes (ner, keywords, ...)
+for module_dir in sorted(THEMES_DIR.glob("*/*/modules")):
+    p = str(module_dir)
+    if p not in sys.path:
+        sys.path.insert(0, p)
 
-# Directory paths
-SCRIPTS_DIR = PROJECT_ROOT / "scripts"
-REST_API_DIR = PROJECT_ROOT / "rest_api"
+# themes/<family>/modules — single-level families (semantic_search, ...)
+for module_dir in sorted(THEMES_DIR.glob("*/modules")):
+    p = str(module_dir)
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+# shared/ — theme-agnostic helpers (shared.helpers, shared.post_process, ...)
+if str(SHARED_DIR) not in sys.path:
+    sys.path.insert(0, str(SHARED_DIR))
+
 DATA_DIR = PROJECT_ROOT / "data"
-TESTS_DIR = PROJECT_ROOT / "tests"
-
-# Ensure all paths exist
-for directory in [MODULES_PATH, SAMPLE_WEB_APP_PATH, SCRIPTS_DIR, REST_API_DIR]:
-    directory.mkdir(exist_ok=True)

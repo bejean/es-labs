@@ -16,11 +16,7 @@ services:
     build:
       target: prod
     restart: unless-stopped
-    command: >
-      uvicorn rest_api.rest_api:app
-      --host 0.0.0.0
-      --port 8000
-      --workers 2
+    command: python themes/enrichment/start_rest_api.py
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/api/health"]
       interval: 30s
@@ -32,12 +28,7 @@ services:
     build:
       target: prod
     restart: unless-stopped
-    command: >
-      gunicorn
-      --workers 2
-      --bind 0.0.0.0:5000
-      --chdir /app/sample_web_app
-      app:app
+    command: python themes/enrichment/start_web_app.py
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:5000/"]
       interval: 30s

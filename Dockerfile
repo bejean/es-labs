@@ -24,8 +24,8 @@ WORKDIR /app
 # ---- Stage 2: deps (installs heavy NLP requirements once) ----
 FROM base AS deps
 
-COPY rest_api/requirements.txt /tmp/req-api.txt
-COPY scripts/requirements.txt /tmp/req-scripts.txt
+COPY themes/enrichment/rest_api/requirements.txt /tmp/req-api.txt
+COPY requirements-batch.txt /tmp/req-scripts.txt
 
 RUN pip install --upgrade pip setuptools wheel \
     && pip install -r /tmp/req-api.txt \
@@ -43,9 +43,12 @@ CMD ["python", "-c", "print('dev image — override command via docker compose')
 # ---- Stage 4: prod (code baked into the image) ----
 FROM deps AS prod
 
-COPY . /app
+COPY themes/ /app/themes/
+COPY shared/ /app/shared/
+COPY config.py requirements-batch.txt /app/
+COPY crawler/ /app/crawler/
 
 ENV PYTHONPATH=/app
 EXPOSE 5000 8000
 
-CMD ["python", "start_rest_api.py"]
+CMD ["python", "themes/enrichment/start_rest_api.py"]
