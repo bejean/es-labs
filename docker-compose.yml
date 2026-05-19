@@ -1,6 +1,6 @@
 services:
   elasticsearch:
-    image: docker.elastic.co/elasticsearch/elasticsearch:9.0.3
+    image: docker.elastic.co/elasticsearch/elasticsearch:${ES_VERSION}
     container_name: ${PROJECT_NAME}-elasticsearch
     environment:
       - discovery.type=single-node
@@ -29,7 +29,7 @@ services:
       retries: 30
 
   kibana_settings:
-    image: docker.elastic.co/elasticsearch/elasticsearch:9.0.3
+    image: docker.elastic.co/elasticsearch/elasticsearch:${ES_VERSION}
     container_name: ${PROJECT_NAME}-kibana-settings
     depends_on:
       elasticsearch:
@@ -52,7 +52,7 @@ services:
       '
 
   kibana:
-    image: docker.elastic.co/kibana/kibana:9.0.3
+    image: docker.elastic.co/kibana/kibana:${ES_VERSION}
     container_name: ${PROJECT_NAME}-kibana
     depends_on:
       kibana_settings:
