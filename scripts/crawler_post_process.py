@@ -189,13 +189,10 @@ def main(directory_input, directory_output, items_by_output_file):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Crawler post process script.")
     parser.add_argument("-i", "--input", required=True, type=str, help="Input directory")
-    parser.add_argument("-o", "--output_directory", required=False, type=str, help="Output directory")
+    parser.add_argument("-o", "--output_directory", required=True, type=str, help="Output directory")
     args = parser.parse_args()
     directory_input = args.input
     directory_output = args.output_directory
-
-    if not directory_output:
-        directory_output= directory_input + '/clean'
 
     ITEMS_BY_OUTPUT_FILE = 10
     main(directory_input, directory_output, ITEMS_BY_OUTPUT_FILE)
