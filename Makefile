@@ -6,10 +6,11 @@ INPUT      ?= ./data
 MODEL      ?= fr_core_news_lg
 INDEX      ?= labs_default
 ES_HOST    ?= http://elasticsearch:9200
+ES_PASSWORD ?= elastic
 
 .PHONY: help build-dev build-prod up-dev up-prod down logs ps shell-api shell-web \
         ner-spacy ner-transformers ner-flair keywords-keybert keywords-textrank \
-        index crawl test-keywords clean reset
+        index crawl crawl-post-process test-keywords clean
 
 help:              ## List available targets
 	@grep -E '^[a-zA-Z_-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*##' '{printf "  \033[36m%-22s\033[0m %s\n", $$1, $$2}'
@@ -80,14 +81,27 @@ test-keywords:     ## Run scripts/test_keybert_keyllm.py
 	$(COMPOSE_DEV) run --rm runner \
 	    python scripts/test_keybert_keyllm.py
 
-crawl:             ## Run the Elastic crawler shell script (host-side, uses docker run)
-	bash crawler/crawl.sh -c $(CONFIG) -o $(OUTPUT)
+crawl:             ## Run the Elastic crawler (interactive prompts for config + optional output)
+	@echo "Available configs in crawler/config/:"; \
+	ls crawler/config/*.yml 2>/dev/null | sed 's|crawler/config/|  - |' || echo "  (none found)"; \
+	printf "Config filename (relative to crawler/config/, required): " && read cfg; \
+	[ -n "$$cfg" ] || { echo "ERROR: config filename is required." >&2; exit 1; }; \
+	[ -f "crawler/config/$$cfg" ] || { echo "ERROR: crawler/config/$$cfg not found." >&2; exit 1; }; \
+	printf "Output directory (optional, default ./data/output): " && read out; \
+	bash crawler/crawl.sh -c "crawler/config/$$cfg" $${out:+-o "$$out"}
+
+crawl-post-process: ## Post-process crawler JSON output (interactive prompts for input + output)
+	@printf "Input directory (e.g. ./data/output/20-minutes-high-all): " && read inp; \
+	[ -n "$$inp" ] || { echo "ERROR: input directory is required." >&2; exit 1; }; \
+	[ -d "$$inp" ] || { echo "ERROR: input directory '$$inp' not found." >&2; exit 1; }; \
+	printf "Output directory (e.g. ./data/output-clean/20-minutes-high-all): " && read outp; \
+	[ -n "$$outp" ] || { echo "ERROR: output directory is required." >&2; exit 1; }; \
+	$(COMPOSE_DEV) run --rm runner \
+	    python scripts/crawler_post_process.py \
+	    --input "$$inp" --output_directory "$$outp"
 
 # --- Cleanup ---
 clean:             ## Stop containers and DELETE volumes (model cache + ES data lost)
-	$(COMPOSE_DEV) down -v
-
-reset:             ## Stop containers and DELETE volumes (confirmation required)
 	@printf "\033[31mWARNING\033[0m: this will DELETE all named volumes.\n"
 	@printf "Type 'yes' to continue: " && read ans && [ "$$ans" = "yes" ] || (echo "Aborted." && exit 1)
 	$(COMPOSE_DEV) down -v

@@ -17,3 +17,5 @@ __pycache__/
 .env.local
 
 elastic-start-local.0.9.0/
+# Added by code-review-graph
+.code-review-graph/
