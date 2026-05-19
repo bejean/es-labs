@@ -134,14 +134,45 @@ The Elastic Open Crawler is launched by `crawler/crawl.sh`. The script itself ru
 make crawl CONFIG=crawler/config/example.yml OUTPUT=./data/output
 ```
 
-### 2.5 Semantic Search (stubs)
+### 2.5 Semantic / hybrid search prototype (blog Elastic)
 
-The `themes/semantic_search/` family is reserved for upcoming dense retrieval / rerank work. The interface is defined in `themes/semantic_search/modules/nlp_semantic_search/base_semantic_search.py` and `factory.py`, but **no backend is implemented yet**. The Makefile carries placeholder targets that print a "not implemented" message:
+The `themes/semantic_search/` family implements a bilingual EN/FR search demo
+over the `elastic-search-labs-blog-{en,fr}` corpus. Four retrieval modes are
+exposed by the same `POST /api/search` endpoint:
+
+| Mode          | Stage 1                                           | Stage 2 (re-ranking)                                    |
+| ------------- | ------------------------------------------------- | -------------------------------------------------------- |
+| `bm25`        | BM25 over `title^3, meta_description^2, body`     | —                                                        |
+| `bm25_rerank` | BM25                                              | `rerank-en` (.rerank-v1) or `rerank-fr` (bge-reranker-v2-m3) |
+| `semantic`    | `semantic_text` on `body_semantic` (ELSER / E5)   | —                                                        |
+| `hybrid`      | BM25 + semantic combined by RRF                   | —                                                        |
+
+Language is auto-detected by `lang_ident_model_1` (or forced to `en`/`fr`).
+
+**Ports**
+
+- search-api (FastAPI): http://localhost:8001 — `/api/search`, `/api/health`, `/docs`
+- search-ui  (Flask) : http://localhost:5001 — side-by-side comparison page
+
+**End-to-end commands**
 
 ```bash
-make semantic-index-embeddings   # NOT IMPLEMENTED — see themes/semantic_search/scripts/README.md
-make semantic-rerank-eval        # NOT IMPLEMENTED — see themes/semantic_search/scripts/README.md
+make up-dev-search          # ES + Kibana + enrichment API/UI + search-api/search-ui
+make blog-setup             # templates + inference endpoints + FR reranker via Eland
+make blog-index             # blog-en + blog-fr through blog-router pipeline
+make blog-status            # green
+open http://localhost:5001
 ```
+
+**API**
+
+```bash
+curl -sS -X POST http://localhost:8001/api/search \
+     -H 'Content-Type: application/json' \
+     -d '{"query":"vector quantization","mode":"hybrid","lang":"auto","size":5}'
+```
+
+Full endpoint reference: [`themes/semantic_search/rest_api/API_DOCUMENTATION.md`](themes/semantic_search/rest_api/API_DOCUMENTATION.md).
 
 ---
 

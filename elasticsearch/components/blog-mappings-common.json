@@ -1,0 +1,16 @@
+{
+  "template": {
+    "mappings": {
+      "properties": {
+        "url":              { "type": "keyword" },
+        "url_host":         { "type": "keyword" },
+        "url_path":         { "type": "keyword" },
+        "publication_date": { "type": "date", "format": "yyyy-MM-dd||MMMM d, yyyy||strict_date_optional_time||epoch_millis" },
+        "author":           { "type": "keyword" },
+        "last_crawled_at":  { "type": "date" }
+      }
+    }
+  },
+  "version": 1,
+  "_meta": { "description": "Common blog fields shared by EN and FR indices" }
+}

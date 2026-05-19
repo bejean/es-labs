@@ -1,11 +1,11 @@
-from flask import Flask, render_template
+"""Flask shell for the semantic_search comparison UI."""
+from flask import Flask
+
+from themes.semantic_search.web.search_bp import search_bp
+
 
 app = Flask(__name__)
-
-
-@app.route("/")
-def index():
-    return render_template("base.html")
+app.register_blueprint(search_bp)
 
 
 if __name__ == "__main__":

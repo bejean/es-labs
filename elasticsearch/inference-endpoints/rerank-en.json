@@ -1,0 +1,8 @@
+{
+  "service": "elasticsearch",
+  "service_settings": {
+    "model_id": ".rerank-v1",
+    "num_allocations": 1,
+    "num_threads": 1
+  }
+}

@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Elastic blog search — comparison</title>
+    <style>
+        :root {
+            --bg: #f5f7fa;
+            --panel: #ffffff;
+            --border: #d9dde4;
+            --accent: #1a8cff;
+            --muted: #6b7280;
+            --mode-bm25: #fde68a;
+            --mode-bm25_rerank: #fbcfe8;
+            --mode-semantic: #bbf7d0;
+            --mode-hybrid: #c7d2fe;
+        }
+        * { box-sizing: border-box; }
+        body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: var(--bg); color: #111; }
+        header { background: #0f172a; color: #fff; padding: 1rem 1.5rem; }
+        header h1 { margin: 0; font-size: 1.2rem; font-weight: 600; }
+        header .sub { opacity: .7; font-size: .85rem; margin-top: .15rem; }
+        main { padding: 1rem 1.5rem; }
+        form.search-form {
+            background: var(--panel);
+            padding: 1rem;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            display: grid;
+            grid-template-columns: 1fr 8rem auto;
+            gap: .75rem;
+            align-items: end;
+        }
+        form.search-form label { display: block; font-size: .8rem; color: var(--muted); margin-bottom: .25rem; }
+        form.search-form input[type=text], form.search-form select {
+            width: 100%;
+            padding: .5rem .6rem;
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            font-size: 1rem;
+        }
+        form.search-form button {
+            padding: .55rem 1.2rem;
+            background: var(--accent);
+            color: #fff;
+            border: 0;
+            border-radius: 4px;
+            font-size: 1rem;
+            cursor: pointer;
+        }
+        form.search-form button:disabled { background: #94a3b8; cursor: wait; }
+        .modes { background: var(--panel); padding: .75rem 1rem; margin-top: .75rem; border: 1px solid var(--border); border-radius: 6px; display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
+        .modes strong { font-size: .85rem; color: var(--muted); }
+        .modes label { font-size: .9rem; display: inline-flex; align-items: center; gap: .35rem; cursor: pointer; }
+        .filters { margin-top: .75rem; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; }
+        .filters summary { padding: .55rem 1rem; cursor: pointer; font-size: .9rem; color: var(--muted); }
+        .filters[open] summary { border-bottom: 1px solid var(--border); }
+        .filters-inner { padding: .75rem 1rem; display: grid; grid-template-columns: repeat(4, 1fr); gap: .75rem; }
+        .filters-inner input { width: 100%; padding: .4rem .5rem; border: 1px solid var(--border); border-radius: 4px; font-size: .9rem; }
+        .results { margin-top: 1rem; display: grid; gap: .75rem; grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); }
+        .column {
+            background: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            display: flex;
+            flex-direction: column;
+            min-height: 200px;
+        }
+        .column-head { padding: .6rem .9rem; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; font-weight: 600; font-size: .95rem; }
+        .column-head .badge { font-size: .75rem; color: #111; padding: .15rem .5rem; border-radius: 999px; background: #eef2f7; font-weight: 500; }
+        .column-head .took { color: var(--muted); font-weight: 400; font-size: .8rem; }
+        .column-body { padding: .5rem 0; overflow-y: auto; }
+        .hit { padding: .55rem .9rem; border-bottom: 1px solid #f1f5f9; }
+        .hit:last-child { border-bottom: 0; }
+        .hit .title { font-weight: 600; font-size: .92rem; }
+        .hit .title a { color: #0a4a8f; text-decoration: none; }
+        .hit .title a:hover { text-decoration: underline; }
+        .hit .meta { font-size: .75rem; color: var(--muted); margin: .15rem 0; }
+        .hit .snippet { font-size: .82rem; color: #1f2937; line-height: 1.35; }
+        .hit .snippet mark { background: #fff3a8; padding: 0 .15rem; }
+        .empty, .error { padding: 1rem; color: var(--muted); font-size: .9rem; }
+        .error { color: #b91c1c; }
+        .mode-tag-bm25 { background: var(--mode-bm25); }
+        .mode-tag-bm25_rerank { background: var(--mode-bm25_rerank); }
+        .mode-tag-semantic { background: var(--mode-semantic); }
+        .mode-tag-hybrid { background: var(--mode-hybrid); }
+    </style>
+</head>
+<body>
+<header>
+    <h1>Elastic blog — bilingual search comparison</h1>
+    <div class="sub">bm25 · bm25_rerank · semantic · hybrid — same corpus, same query.</div>
+</header>
+<main>
+    <form class="search-form" id="search-form">
+        <div>
+            <label for="q">Query</label>
+            <input type="text" id="q" name="q" placeholder="e.g. vector quantization, ES|QL geospatial, RAG…" autofocus>
+        </div>
+        <div>
+            <label for="lang">Language</label>
+            <select id="lang" name="lang">
+                <option value="auto">auto</option>
+                <option value="en">en</option>
+                <option value="fr">fr</option>
+            </select>
+        </div>
+        <button type="submit" id="go">Search</button>
+    </form>
+
+    <div class="modes">
+        <strong>Modes:</strong>
+        <label><input type="checkbox" value="bm25" checked> bm25</label>
+        <label><input type="checkbox" value="bm25_rerank" checked> bm25_rerank</label>
+        <label><input type="checkbox" value="semantic" checked> semantic</label>
+        <label><input type="checkbox" value="hybrid" checked> hybrid</label>
+    </div>
+
+    <details class="filters">
+        <summary>Optional filters</summary>
+        <div class="filters-inner">
+            <div>
+                <label for="f-author">author</label>
+                <input id="f-author" type="text" placeholder="James Gallagher">
+            </div>
+            <div>
+                <label for="f-host">url_host</label>
+                <input id="f-host" type="text" placeholder="www.elastic.co">
+            </div>
+            <div>
+                <label for="f-date-from">publication_date ≥</label>
+                <input id="f-date-from" type="date">
+            </div>
+            <div>
+                <label for="f-date-to">publication_date ≤</label>
+                <input id="f-date-to" type="date">
+            </div>
+        </div>
+    </details>
+
+    <div class="results" id="results"></div>
+</main>
+
+<script>
+const form = document.getElementById("search-form");
+const queryInput = document.getElementById("q");
+const langSelect = document.getElementById("lang");
+const goButton = document.getElementById("go");
+const resultsEl = document.getElementById("results");
+
+function selectedModes() {
+    return Array.from(document.querySelectorAll(".modes input:checked")).map(el => el.value);
+}
+
+function buildFilters() {
+    const author = document.getElementById("f-author").value.trim();
+    const urlHost = document.getElementById("f-host").value.trim();
+    const dateFrom = document.getElementById("f-date-from").value.trim();
+    const dateTo = document.getElementById("f-date-to").value.trim();
+    const f = {};
+    if (author) f.author = author;
+    if (urlHost) f.url_host = urlHost;
+    if (dateFrom) f.publication_date_from = dateFrom;
+    if (dateTo) f.publication_date_to = dateTo;
+    return Object.keys(f).length ? f : null;
+}
+
+function renderColumn(mode) {
+    return `<div class="column" data-mode="${mode}">
+        <div class="column-head">
+            <span><span class="badge mode-tag-${mode}">${mode}</span></span>
+            <span class="took"></span>
+        </div>
+        <div class="column-body"><div class="empty">Searching…</div></div>
+    </div>`;
+}
+
+function escapeHtml(text) {
+    if (text == null) return "";
+    return String(text)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;");
+}
+
+function renderSnippetWithMarks(text) {
+    // server already added <mark>…</mark>; escape everything else
+    if (!text) return "";
+    const parts = String(text).split(/(<mark>|<\/mark>)/);
+    return parts.map(p => (p === "<mark>" || p === "</mark>") ? p : escapeHtml(p)).join("");
+}
+
+function renderHits(column, data) {
+    const took = column.querySelector(".took");
+    const body = column.querySelector(".column-body");
+    if (data.error) {
+        took.textContent = "";
+        body.innerHTML = `<div class="error">${escapeHtml(data.error)}</div>`;
+        return;
+    }
+    took.textContent = `${data.took_ms} ms · ${data.total} hits · lang=${data.lang}`;
+    if (!data.hits.length) {
+        body.innerHTML = `<div class="empty">No results.</div>`;
+        return;
+    }
+    body.innerHTML = data.hits.map(h => `
+        <div class="hit">
+            <div class="title">${h.url ? `<a href="${escapeHtml(h.url)}" target="_blank" rel="noopener">${escapeHtml(h.title || h.url)}</a>` : escapeHtml(h.title || h.id)}</div>
+            <div class="meta">score=${h.score.toFixed(3)}${h.author ? ` · ${escapeHtml(h.author.join(", "))}` : ""}${h.publication_date ? ` · ${escapeHtml(h.publication_date)}` : ""}</div>
+            <div class="snippet">${renderSnippetWithMarks(h.snippet)}</div>
+        </div>`).join("");
+}
+
+async function runMode(mode, query, lang, filters) {
+    const body = { query, lang, mode, size: 10 };
+    if (filters) body.filters = filters;
+    const r = await fetch("/api/search-proxy", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+    });
+    if (!r.ok) {
+        let detail;
+        try { detail = (await r.json()).message || (await r.json()).detail; } catch (e) { detail = r.statusText; }
+        return { error: `[${r.status}] ${detail}` };
+    }
+    return await r.json();
+}
+
+form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const query = queryInput.value.trim();
+    if (!query) return;
+    const modes = selectedModes();
+    if (!modes.length) {
+        resultsEl.innerHTML = `<div class="empty">Select at least one mode.</div>`;
+        return;
+    }
+    resultsEl.style.setProperty("--cols", modes.length);
+    resultsEl.innerHTML = modes.map(renderColumn).join("");
+    goButton.disabled = true;
+
+    const lang = langSelect.value;
+    const filters = buildFilters();
+    await Promise.all(modes.map(async (mode) => {
+        const data = await runMode(mode, query, lang, filters);
+        const column = resultsEl.querySelector(`.column[data-mode="${mode}"]`);
+        if (column) renderHits(column, data);
+    }));
+    goButton.disabled = false;
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,75 @@
+"""POST /api/search router — dispatches to the 4 retrieval modes."""
+import logging
+import time
+from typing import Optional
+
+from elasticsearch import Elasticsearch
+from fastapi import APIRouter, HTTPException
+
+from models import SearchRequest, SearchResponse
+from themes.semantic_search.modules.nlp_semantic_search.factory import (
+    NlpSemanticSearchFactory,
+)
+
+
+logger = logging.getLogger(__name__)
+router = APIRouter(tags=["semantic_search"])
+
+# Holder set by rest_api.py at startup so handlers can reach the singleton client.
+_es_client: Optional[Elasticsearch] = None
+
+
+def set_es_client(client: Elasticsearch) -> None:
+    global _es_client
+    _es_client = client
+
+
+def _detect_lang(es: Elasticsearch, text: str) -> str:
+    """Call lang_ident_model_1 to detect 'en' or 'fr'; fall back to 'en'."""
+    try:
+        resp = es.perform_request(
+            "POST",
+            "/_ml/trained_models/lang_ident_model_1/_infer",
+            headers={"accept": "application/json", "content-type": "application/json"},
+            body={"docs": [{"text": text}]},
+        )
+        body = resp.body if hasattr(resp, "body") else resp
+        predicted = body["inference_results"][0].get("predicted_value", "")
+        if predicted in ("en", "fr"):
+            return predicted
+        logger.info("lang_ident returned '%s' — falling back to 'en'", predicted)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("lang detection failed (%s) — defaulting to 'en'", exc)
+    return "en"
+
+
+@router.post("/api/search", response_model=SearchResponse)
+async def search(req: SearchRequest):
+    if _es_client is None:
+        raise HTTPException(status_code=503, detail="Elasticsearch client not initialized")
+
+    lang = req.lang
+    if lang == "auto":
+        lang = _detect_lang(_es_client, req.query)
+
+    try:
+        retriever = NlpSemanticSearchFactory.build(req.mode, es_client=_es_client)
+    except (NotImplementedError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    started = time.perf_counter()
+    try:
+        hits, total = retriever.search(
+            query=req.query,
+            lang=lang,
+            size=req.size,
+            filters=req.filters.dict(exclude_none=True) if req.filters else None,
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("search failed")
+        raise HTTPException(status_code=500, detail=f"search failed: {exc}") from exc
+    took_ms = int((time.perf_counter() - started) * 1000)
+
+    return SearchResponse(hits=hits, total=total, mode=req.mode, lang=lang, took_ms=took_ms)

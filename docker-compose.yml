@@ -119,6 +119,53 @@ services:
       - labs-net
     command: python themes/enrichment/start_web_app.py
 
+  search_api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: elasticstack-labs:latest
+    container_name: ${PROJECT_NAME}-search-api
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - ES_HOST=${ES_HOST:-http://elasticsearch:9200}
+      - ES_PASSWORD=${ES_PASSWORD:-changeme}
+    volumes:
+      - hf-cache:/cache/hf
+      - flair-cache:/cache/flair
+      - spacy-cache:/cache/spacy
+    ports:
+      - "${SEARCH_API_PORT:-8001}:8001"
+    networks:
+      - labs-net
+    command: python themes/semantic_search/start_rest_api.py
+
+  search_ui:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: elasticstack-labs:latest
+    container_name: ${PROJECT_NAME}-search-ui
+    depends_on:
+      search_api:
+        condition: service_started
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - ES_HOST=${ES_HOST:-http://elasticsearch:9200}
+      - ES_PASSWORD=${ES_PASSWORD:-changeme}
+      - SEARCH_API_URL=${SEARCH_API_URL:-http://search_api:8001}
+    ports:
+      - "${SEARCH_UI_PORT:-5001}:5001"
+    networks:
+      - labs-net
+    command: python themes/semantic_search/start_web_app.py
+
   runner:
     build:
       context: .
@@ -139,6 +186,25 @@ services:
       - ./data:/app/data
     networks:
       - labs-net
+
+  eland:
+    image: docker.elastic.co/eland/eland:latest
+    container_name: ${PROJECT_NAME}-eland
+    profiles: ["tools"]
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - ES_HOST=${ES_HOST:-http://elasticsearch:9200}
+      - ES_PASSWORD=${ES_PASSWORD:-changeme}
+    networks:
+      - labs-net
+    entrypoint: ["bash", "-c"]
+    command:
+      - 'eland_import_hub_model --url "$$ES_HOST" -u elastic -p "$$ES_PASSWORD" --hub-model-id "$${HUB_MODEL_ID:-BAAI/bge-reranker-v2-m3}" --task-type "$${TASK_TYPE:-text_similarity}" --start'
 
 volumes:
   es-data:

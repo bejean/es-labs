@@ -1,13 +1,31 @@
-class NlpSemanticSearchFactory:
-    """Mirror of NlpNerFactory / NlpKeywordsFactory for the semantic-search family.
+"""Build a retriever for one of the 4 blog search modes."""
+from .base_semantic_search import BaseSemanticSearch
 
-    Backends (``knn``, ``hybrid``, ``rerank``) are stubs until implemented.
+
+class NlpSemanticSearchFactory:
+    """Build a retriever for the requested ``mode``.
+
+    Available modes:
+      - ``bm25``         — BM25 only over `title^3, meta_description^2, body`.
+      - ``bm25_rerank``  — BM25 first stage + Elastic Rerank (rerank-en) or
+                            bge-reranker-v2-m3 (rerank-fr) second stage.
+      - ``semantic``     — `semantic_text` field only (ELSER for en, E5 for fr).
+      - ``hybrid``       — RRF fusion of BM25 and semantic retrievers.
     """
 
     @staticmethod
-    def build(search_type, **kwargs):
-        if search_type in {"knn", "hybrid", "rerank"}:
-            raise NotImplementedError(
-                f"semantic_search backend '{search_type}' is not implemented yet"
-            )
-        raise ValueError("Unknown semantic search type: " + search_type)
+    def build(mode: str, *, es_client) -> BaseSemanticSearch:
+        from .bm25 import Bm25Retriever
+        from .bm25_rerank import Bm25RerankRetriever
+        from .hybrid import HybridRetriever
+        from .semantic import SemanticRetriever
+
+        registry = {
+            "bm25": Bm25Retriever,
+            "bm25_rerank": Bm25RerankRetriever,
+            "semantic": SemanticRetriever,
+            "hybrid": HybridRetriever,
+        }
+        if mode not in registry:
+            raise ValueError(f"Unknown semantic search mode: {mode!r}")
+        return registry[mode](es_client=es_client)

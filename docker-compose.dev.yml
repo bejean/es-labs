@@ -19,6 +19,23 @@ services:
       - ./:/app
     command: python themes/enrichment/start_web_app.py
 
+  search_api:
+    build:
+      target: dev
+    volumes:
+      - ./:/app
+    command: python themes/semantic_search/start_rest_api.py
+
+  search_ui:
+    build:
+      target: dev
+    environment:
+      - FLASK_ENV=development
+      - FLASK_DEBUG=1
+    volumes:
+      - ./:/app
+    command: python themes/semantic_search/start_web_app.py
+
   runner:
     build:
       target: dev

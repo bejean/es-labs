@@ -1,0 +1,8 @@
+{
+  "service": "elasticsearch",
+  "service_settings": {
+    "model_id": "lang_ident_model_1",
+    "num_allocations": 1,
+    "num_threads": 1
+  }
+}

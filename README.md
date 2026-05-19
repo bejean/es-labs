@@ -16,7 +16,7 @@ Related articles:
 - **Sample Web App** (`themes/enrichment/sample_web_app/`, Flask, port 5000) — interactive demo UI with NER and Keywords tabs
 - **NLP modules per sub-theme** (`themes/enrichment/{ner,keywords}/modules/`) — factory-based libraries (SpaCy, Transformers, Flair, KeyBERT, KeyLLM, …)
 - **Batch scripts per sub-theme** (`themes/enrichment/{ner,keywords}/scripts/`) plus generic scripts under `shared/` (post-processing, Elasticsearch indexer)
-- **Semantic Search stubs** (`themes/semantic_search/`) — upcoming family (KNN, hybrid, cross-encoder rerank); interface defined, backends not yet implemented
+- **Semantic Search prototype** (`themes/semantic_search/`) — bilingual EN/FR blog search demo with 4 retrieval modes (`bm25`, `bm25_rerank`, `semantic`, `hybrid`). Search API on port 8001, comparison UI on port 5001.
 - **Elasticsearch + Kibana** — included in the main `docker-compose.yml`
 
 ## Project structure
@@ -64,11 +64,18 @@ ElasticStack_ia/labs/
 │   │   ├── start_rest_api.py            # Entry-point for the enrichment REST API
 │   │   └── start_web_app.py             # Entry-point for the enrichment Web UI
 │   │
-│   └── semantic_search/                 # Family stub — KNN / hybrid / rerank (NOT IMPLEMENTED)
-│       ├── modules/nlp_semantic_search/ # base_semantic_search.py + factory.py (interfaces only)
-│       ├── rest_api/                    # Placeholder
-│       ├── sample_web_app/              # Placeholder
-│       └── scripts/                     # README only — no scripts implemented yet
+│   └── semantic_search/                 # Family: bilingual blog search prototype (4 modes)
+│       ├── modules/nlp_semantic_search/ # bm25 / bm25_rerank / semantic / hybrid retrievers
+│       ├── rest_api/                    # FastAPI app (port 8001) + search_router + models
+│       │   ├── rest_api.py
+│       │   ├── search_router.py
+│       │   ├── models.py
+│       │   ├── requirements.txt
+│       │   └── API_DOCUMENTATION.md
+│       ├── sample_web_app/app.py        # Flask shell that registers search_bp
+│       ├── web/search_bp.py             # Blueprint + comparison page + /api/search-proxy
+│       ├── web/templates/index.html     # Side-by-side comparison UI (port 5001)
+│       └── scripts/normalize_blog_input.py  # Quick sanity check of crawler output
 │
 ├── shared/                              # Generic infrastructure shared across families
 │   ├── post_process/crawler_post_process.py   # Generic crawler post-processing
@@ -76,10 +83,12 @@ ElasticStack_ia/labs/
 │   └── helpers/                               # Common helpers
 │
 ├── crawler/                             # Elastic Open Crawler config + launcher
-├── elasticsearch/                       # Composable ES templates + ingest pipelines
-│   ├── components/                      # Reusable component templates (settings, base, ner, semantic)
-│   ├── index-templates/                 # crawler-*, crawler_ner-*, crawler_semantic-*
-│   ├── pipelines/                       # Ingest pipelines (crawler-ner.json)
+├── elasticsearch/                       # Composable ES templates + ingest pipelines + inference
+│   ├── components/                      # Reusable component templates (crawler-* + blog-*)
+│   ├── index-templates/                 # crawler-*, crawler_ner-*, crawler_semantic-*, blog-{en,fr}-template
+│   ├── inference-endpoints/             # elser-en, e5-multi, rerank-en, rerank-fr, lang-ident
+│   ├── pipelines/                       # crawler-ner.json + blog-router.json
+│   ├── scripts/setup-blog-stack.sh      # Bootstrap of every artefact above
 │   └── README.md                        # Install order + curl commands
 ├── elastic-start-local/                 # Standalone ES/Kibana stack (kept for reference)
 ├── data/                                # Input / processed data (gitignored)
@@ -128,6 +137,23 @@ make clean                       # ⚠️ also drops model cache + ES data
 ```
 
 See [`REFERENCE_GUIDE.md`](REFERENCE_GUIDE.md) for the full list of commands and pipeline details.
+
+## Quick Start — blog search prototype
+
+Bilingual EN/FR demo over the Elastic blog corpus, comparing 4 retrieval modes
+side-by-side.
+
+```bash
+cp .env.example .env             # set ES_PASSWORD, KIBANA_PASSWORD, etc.
+make build-dev
+make up-dev-search               # adds search-api (8001) + search-ui (5001)
+make blog-setup                  # templates + inference endpoints + FR reranker (Eland)
+make blog-index                  # ingest blog-en + blog-fr through blog-router
+```
+
+Open <http://localhost:5001>. Functional details: see
+[`themes/semantic_search/rest_api/API_DOCUMENTATION.md`](themes/semantic_search/rest_api/API_DOCUMENTATION.md)
+and `REFERENCE_GUIDE.md` §2.5.
 
 ## Quick Start (without Docker — advanced)
 

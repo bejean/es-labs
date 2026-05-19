@@ -8,10 +8,13 @@ INDEX      ?= labs_default
 ES_HOST    ?= http://elasticsearch:9200
 ES_PASSWORD ?= elastic
 
-.PHONY: help build-dev build-prod up-dev up-prod down logs ps shell-api shell-web \
+.PHONY: help build-dev build-prod up-dev up-prod up-dev-search up-prod-search \
+        down logs ps shell-api shell-web \
         ner-spacy ner-transformers ner-flair ner-quality \
         keywords-keybert keywords-textrank test-keywords \
         semantic-index-embeddings semantic-rerank-eval \
+        blog-setup blog-setup-templates blog-setup-inference blog-setup-rerank-fr \
+        blog-index blog-index-en blog-index-fr blog-status blog-reset search-logs \
         index crawl crawl-post-process clean
 
 help:              ## List available targets
@@ -89,6 +92,85 @@ semantic-index-embeddings: ## Stub (NOT IMPLEMENTED): index dense_vector embeddi
 
 semantic-rerank-eval:      ## Stub (NOT IMPLEMENTED): cross-encoder rerank evaluation
 	@echo "semantic-rerank-eval: not implemented yet — see themes/semantic_search/scripts/README.md"
+
+# === Blog search prototype =======================================================
+BLOG_EN_INPUT ?= ./data/output.save/elastic-search-labs-blog-en/clean
+BLOG_FR_INPUT ?= ./data/output.save/elastic-search-labs-blog-fr/clean
+
+# Run inside the runner container so paths resolve as /app/…
+ES_URL_INTERNAL    = $(ES_HOST)
+ES_PASSWORD_VALUE  = $(ES_PASSWORD)
+
+up-dev-search:     ## Start the dev stack including search-api + search-ui
+	$(COMPOSE_DEV) up -d elasticsearch kibana rest_api web_app search_api search_ui
+
+up-prod-search:    ## Start the prod stack including search-api + search-ui
+	$(COMPOSE_PROD) up -d elasticsearch kibana rest_api web_app search_api search_ui
+
+blog-setup-templates: ## Install blog component + index templates + blog-router pipeline
+	$(COMPOSE_DEV) run --rm \
+	  -e ES_URL="$(ES_URL_INTERNAL)" -e ES_USER=elastic -e ES_PASSWORD="$(ES_PASSWORD_VALUE)" \
+	  runner bash elasticsearch/scripts/setup-blog-stack.sh
+
+blog-setup-inference: ## Idempotent: ensures elser-en / e5-multi / rerank-en / lang_ident_model_1 are deployed
+	@echo "Inference endpoints are created together with the templates by blog-setup-templates."
+	@echo "Run \`make blog-status\` to verify."
+
+blog-setup-rerank-fr: ## Import BAAI/bge-reranker-v2-m3 via Eland + create rerank-fr endpoint
+	$(COMPOSE_DEV) --profile tools run --rm \
+	  -e HUB_MODEL_ID=BAAI/bge-reranker-v2-m3 -e TASK_TYPE=text_similarity eland
+	curl -sS -X PUT "http://localhost:9200/_inference/rerank/rerank-fr" \
+	  -u elastic:$(ES_PASSWORD) -H 'Content-Type: application/json' \
+	  --data-binary @elasticsearch/inference-endpoints/rerank-fr.json
+	@echo
+
+blog-setup:        ## Run blog-setup-templates then blog-setup-rerank-fr
+	$(MAKE) blog-setup-templates
+	$(MAKE) blog-setup-rerank-fr
+
+blog-index-en:     ## Index the EN blog corpus through blog-router (override BLOG_EN_INPUT to point elsewhere)
+	$(COMPOSE_DEV) run --rm runner \
+	  python shared/indexer/elasticsearch_indexer.py \
+	    --input $(BLOG_EN_INPUT) --index blog-bootstrap --pipeline blog-router \
+	    --host $(ES_HOST) --user elastic --password $(ES_PASSWORD)
+
+blog-index-fr:     ## Index the FR blog corpus through blog-router (override BLOG_FR_INPUT to point elsewhere)
+	$(COMPOSE_DEV) run --rm runner \
+	  python shared/indexer/elasticsearch_indexer.py \
+	    --input $(BLOG_FR_INPUT) --index blog-bootstrap --pipeline blog-router \
+	    --host $(ES_HOST) --user elastic --password $(ES_PASSWORD)
+
+blog-index:        ## Index both EN and FR corpora
+	$(MAKE) blog-index-en
+	$(MAKE) blog-index-fr
+
+blog-status:       ## Show blog indices, trained models and inference endpoints
+	@echo "==> Indices (blog-*)" ;\
+	  curl -sS -u elastic:$(ES_PASSWORD) "http://localhost:9200/_cat/indices/blog-*?v" || true ; echo
+	@echo "==> Trained models" ;\
+	  curl -sS -u elastic:$(ES_PASSWORD) "http://localhost:9200/_cat/ml/trained_models?v&h=id,state,description" || true ; echo
+	@echo "==> Inference endpoints" ;\
+	  curl -sS -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/_all?pretty" || true
+
+blog-reset:        ## DELETE blog indices, pipeline, templates and inference endpoints (asks for confirmation)
+	@printf "\033[31mWARNING\033[0m: deletes blog-* indices, pipelines, templates and inference endpoints.\n"
+	@printf "Type 'yes' to continue: " && read ans && [ "$$ans" = "yes" ] || (echo "Aborted." && exit 1)
+	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/blog-*"
+	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_ingest/pipeline/blog-router"
+	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_index_template/blog-en-template"
+	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_index_template/blog-fr-template"
+	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_component_template/blog-mappings-en"
+	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_component_template/blog-mappings-fr"
+	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_component_template/blog-mappings-common"
+	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_component_template/blog-settings"
+	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/sparse_embedding/elser-en"
+	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/text_embedding/e5-multi"
+	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/rerank/rerank-en"
+	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/rerank/rerank-fr"
+	@echo
+
+search-logs:       ## Tail logs of search-api + search-ui
+	$(COMPOSE_DEV) logs -f search_api search_ui
 
 # === Shared / Generic ===========================================================
 index:             ## Index docs in ES: make index INPUT=./data INDEX=mon_index

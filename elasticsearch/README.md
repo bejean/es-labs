@@ -91,3 +91,81 @@ curl -sS $ES_AUTH "$ES_URL/_index_template/crawler-*"
 Keep in mind that when two components define the same property, the later component
 **replaces** that property entirely — there is no deep merge on `fields`. That's why
 `crawler-mappings-semantic` redefines `title` in full (to preserve `.keyword`).
+
+---
+
+## Blog search prototype (semantic_search family)
+
+Dedicated artefacts for the bilingual blog search demo. Sibling layout under
+the same dirs:
+
+```
+elasticsearch/
+├── components/
+│   ├── blog-settings.json           # 1 shard, 0 replicas
+│   ├── blog-mappings-common.json    # url, author, dates…
+│   ├── blog-mappings-en.json        # english analyzer + body_semantic→elser-en
+│   └── blog-mappings-fr.json        # french analyzer  + body_semantic→e5-multi
+├── index-templates/
+│   ├── blog-en-template.json        # pattern blog-en*  (priority 300)
+│   └── blog-fr-template.json        # pattern blog-fr*  (priority 300)
+├── inference-endpoints/
+│   ├── elser-en.json                # .elser_model_2     (sparse_embedding)
+│   ├── e5-multi.json                # .multilingual-e5-small (text_embedding)
+│   ├── rerank-en.json               # .rerank-v1         (rerank)
+│   ├── rerank-fr.json               # bge-reranker-v2-m3 (rerank — Eland)
+│   └── lang-ident.json              # lang_ident_model_1 (built-in deployment)
+├── pipelines/
+│   └── blog-router.json             # lang_ident → set _index=blog-{en|fr} → drop others
+└── scripts/
+    └── setup-blog-stack.sh          # bootstraps everything above (idempotent)
+```
+
+### Install order
+
+```bash
+# 1. Templates + inference + ingest pipeline + lang_ident_model_1 deployment
+ES_URL=http://localhost:9200 ES_PASSWORD=elastic \
+  bash elasticsearch/scripts/setup-blog-stack.sh
+
+# 2. (optional) FR reranker via Eland — NOT part of the 100% native stack (see spec §6)
+make blog-setup-rerank-fr
+
+# 3. Index the bilingual corpus through blog-router
+make blog-index   # = blog-index-en + blog-index-fr
+
+# 4. Verify
+make blog-status
+```
+
+### Verify
+
+```bash
+# All 4 native inference endpoints (rerank-fr appears once M5 has run)
+curl -sS -u elastic:$ES_PASSWORD "$ES_URL/_inference/_all?pretty"
+
+# Trained models must be `started`
+curl -sS -u elastic:$ES_PASSWORD "$ES_URL/_cat/ml/trained_models?v&h=id,state"
+
+# Templates simulate
+curl -sS -u elastic:$ES_PASSWORD \
+     "$ES_URL/_index_template/_simulate_index_template/blog-en-test?pretty"
+curl -sS -u elastic:$ES_PASSWORD \
+     "$ES_URL/_index_template/_simulate_index_template/blog-fr-test?pretty"
+
+# Pipeline dry-run
+curl -sS -u elastic:$ES_PASSWORD -H 'Content-Type: application/json' \
+     "$ES_URL/_ingest/pipeline/blog-router/_simulate?pretty" \
+     -d '{"docs":[{"_source":{"body":"This is a sample English sentence."}},
+                   {"_source":{"body":"Ceci est une phrase d''exemple en français."}}]}'
+```
+
+### Notes
+
+- `blog-mappings-{en,fr}.json` use `copy_to: body_semantic` so the same `body`
+  field feeds both the analyzed BM25 index and the `semantic_text` field that
+  triggers automatic inference at index time.
+- Trial license is required for ELSER + Elastic Rerank (already enabled via
+  `xpack.license.self_generated.type=trial` in `docker-compose.yml`).
+- `rerank-fr` deliberately uses a Hugging Face model imported via Eland — it
+  exists because the 100% native stack only ships an English reranker.

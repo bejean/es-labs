@@ -36,6 +36,30 @@ services:
       retries: 3
       start_period: 60s
 
+  search_api:
+    build:
+      target: prod
+    restart: unless-stopped
+    command: python themes/semantic_search/start_rest_api.py
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  search_ui:
+    build:
+      target: prod
+    restart: unless-stopped
+    command: python themes/semantic_search/start_web_app.py
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5001/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
   runner:
     build:
       target: prod
