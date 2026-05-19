@@ -14,9 +14,6 @@ sys.path.insert(0, str(project_root))
 # Import configuration to set up paths
 import config
 
-# Change to the sample_web_app directory
-os.chdir(project_root / "sample_web_app")
-
 # Start the web app
 if __name__ == "__main__":
     from app import app
