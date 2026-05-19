@@ -14,8 +14,8 @@ the data directory is empty — no manual `POST _license/start_trial` is needed.
 ## 0. Pre-requisites
 
 ```bash
-ES_URL=http://localhost:9200
-ES_AUTH="-u elastic:elastic"   # adjust to your $ES_PASSWORD
+export ES_URL=http://localhost:9200
+export ES_AUTH="-uelastic:elastic"   # adjust to your $ES_PASSWORD
 ```
 
 - Stack already configured: `.env` with `PROJECT_NAME`, `ES_VERSION`,
@@ -48,68 +48,123 @@ curl -sS $ES_AUTH "$ES_URL/_license" | jq '.license | {status,type,expiry_date}'
 docker volume ls | grep eslabs-                  # hf-cache / flair-cache / spacy-cache still present
 ```
 
-## 2. Reinstall the `crawler-*` templates (legacy workflow)
+## 2. Reinstall the `crawler-*` templates
 
-Component templates first — they must be uploaded **before** any index template
-that references them.
+### 2.1 Install — `make crawler-setup`
 
 ```bash
-for f in elasticsearch/components/*.json; do
+make crawler-setup
+```
+
+Equivalent shell (what the target runs against ES):
+
+```bash
+# 1. Component templates (4)
+for f in elasticsearch/components/crawler-*.json; do
   name=$(basename "$f" .json)
-  curl -sS -X PUT "$ES_URL/_component_template/$name" $ES_AUTH \
-       -H "Content-Type: application/json" -d @"$f"
+  curl -sS $ES_AUTH -X PUT "$ES_URL/_component_template/$name" \
+       -H 'Content-Type: application/json' -d @"$f"
 done
+
+# 2. Index templates (3)
+curl -sS $ES_AUTH -X PUT "$ES_URL/_index_template/crawler-minimal" \
+     -H 'Content-Type: application/json' \
+     -d @elasticsearch/index-templates/es-crawler-template-minimal.json
+curl -sS $ES_AUTH -X PUT "$ES_URL/_index_template/crawler-ner" \
+     -H 'Content-Type: application/json' \
+     -d @elasticsearch/index-templates/es-crawler-template-ner.json
+curl -sS $ES_AUTH -X PUT "$ES_URL/_index_template/crawler-semantic" \
+     -H 'Content-Type: application/json' \
+     -d @elasticsearch/index-templates/es-crawler-template-semantic.json
+
+# 3. Ingest pipeline NER
+curl -sS $ES_AUTH -X PUT "$ES_URL/_ingest/pipeline/crawler-ner" \
+     -H 'Content-Type: application/json' \
+     -d @elasticsearch/pipelines/crawler-ner.json
 ```
 
-Index templates:
+### 2.2 Check — `make crawler-status`
 
 ```bash
-curl -sS -X PUT "$ES_URL/_index_template/crawler-minimal"  $ES_AUTH \
-     -H "Content-Type: application/json" -d @elasticsearch/index-templates/es-crawler-template-minimal.json
-
-curl -sS -X PUT "$ES_URL/_index_template/crawler-ner"      $ES_AUTH \
-     -H "Content-Type: application/json" -d @elasticsearch/index-templates/es-crawler-template-ner.json
-
-curl -sS -X PUT "$ES_URL/_index_template/crawler-semantic" $ES_AUTH \
-     -H "Content-Type: application/json" -d @elasticsearch/index-templates/es-crawler-template-semantic.json
+make crawler-status
 ```
 
-Ingest pipeline NER:
+Equivalent shell:
 
 ```bash
-curl -sS -X PUT "$ES_URL/_ingest/pipeline/crawler-ner" $ES_AUTH \
-     -H "Content-Type: application/json" -d @elasticsearch/pipelines/crawler-ner.json
+curl -sS $ES_AUTH "$ES_URL/_index_template/_simulate_index_template/crawler-foo"
+curl -sS $ES_AUTH "$ES_URL/_index_template/_simulate_index_template/crawler_ner-foo"
+curl -sS $ES_AUTH "$ES_URL/_index_template/_simulate_index_template/crawler_semantic-foo"
+curl -sS $ES_AUTH "$ES_URL/_index_template/crawler-*"
 ```
-
-Quick check:
-
-```bash
-curl -sS $ES_AUTH "$ES_URL/_index_template/crawler-*" | jq '.index_templates[].name'
-```
-
-These `crawler-*` artefacts are not required by the blog prototype — re-apply
-them only if you need the legacy workflow.
 
 ## 3. Reinstall the `blog-*` artefacts (semantic_search prototype)
 
+### 3.1 Install — `make blog-setup-templates`
+
 ```bash
-make blog-setup-templates    # components + index templates + inference endpoints + lang_ident_model_1 + blog-router pipeline
-make blog-setup-rerank-fr    # Eland: BAAI/bge-reranker-v2-m3 (~2.3 GB from HF) + rerank-fr endpoint
+make blog-setup-templates
 ```
 
-Notes:
+Equivalent shell (what the target runs against ES):
 
-- `blog-setup-templates` is **blocking** on `PUT _inference/...` until each
-  native model (`.elser_model_2`, `.multilingual-e5-small`, `.rerank-v1`) is
-  downloaded and ready — count 5–15 min depending on bandwidth.
-- `blog-setup-rerank-fr` pulls `BAAI/bge-reranker-v2-m3` from Hugging Face via
-  Eland — needs Internet access and is the slowest step (~5–10 min). Skip it if
-  you do not need the FR reranker.
+```bash
+# 1. Component templates (4)
+for f in blog-settings blog-mappings-common blog-mappings-en blog-mappings-fr; do
+  curl -sS $ES_AUTH -X PUT "$ES_URL/_component_template/$f" \
+       -H 'Content-Type: application/json' \
+       -d @elasticsearch/components/${f}.json
+done
 
-Verify:
+# 2. Index templates (2)
+curl -sS $ES_AUTH -X PUT "$ES_URL/_index_template/blog-en-template" \
+     -H 'Content-Type: application/json' \
+     -d @elasticsearch/index-templates/blog-en-template.json
+curl -sS $ES_AUTH -X PUT "$ES_URL/_index_template/blog-fr-template" \
+     -H 'Content-Type: application/json' \
+     -d @elasticsearch/index-templates/blog-fr-template.json
+
+# 3. Inference endpoints (downloads native models on first PUT — 5–15 min)
+curl -sS $ES_AUTH -X PUT "$ES_URL/_inference/sparse_embedding/elser-en" \
+     -H 'Content-Type: application/json' \
+     -d @elasticsearch/inference-endpoints/elser-en.json
+curl -sS $ES_AUTH -X PUT "$ES_URL/_inference/text_embedding/e5-multi" \
+     -H 'Content-Type: application/json' \
+     -d @elasticsearch/inference-endpoints/e5-multi.json
+curl -sS $ES_AUTH -X PUT "$ES_URL/_inference/rerank/rerank-en" \
+     -H 'Content-Type: application/json' \
+     -d @elasticsearch/inference-endpoints/rerank-en.json
+
+# 4. Start the lang_ident_model_1 deployment (built-in, no download)
+curl -sS $ES_AUTH -X POST \
+     "$ES_URL/_ml/trained_models/lang_ident_model_1/deployment/_start?wait_for=started"
+
+# 5. Ingest pipeline (lang_ident → set _index=blog-{en|fr})
+curl -sS $ES_AUTH -X PUT "$ES_URL/_ingest/pipeline/blog-router" \
+     -H 'Content-Type: application/json' \
+     -d @elasticsearch/pipelines/blog-router.json
+```
+
+### 3.2 FR reranker (optional, via Eland) — `make blog-setup-rerank-fr`
+
+```bash
+make blog-setup-rerank-fr   # ~5–10 min: Eland pulls BAAI/bge-reranker-v2-m3 from HF
+```
+
+Skip if you do not need the French reranker.
+
+### 3.3 Check — `make blog-status`
 
 ```bash
 make blog-status
+```
+
+Equivalent shell:
+
+```bash
+curl -sS $ES_AUTH "$ES_URL/_cat/indices/blog-*?v"
+curl -sS $ES_AUTH "$ES_URL/_cat/ml/trained_models?v&h=id,state,description"
+curl -sS $ES_AUTH "$ES_URL/_inference/_all?pretty"
 ```
 
 ## 4. Re-index the legacy crawler corpus

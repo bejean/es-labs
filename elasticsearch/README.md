@@ -33,7 +33,9 @@ Because `crawler-*` also matches `crawler_ner-foo` and `crawler_semantic-foo`,
 the specialised templates use `priority: 200` and the plain one uses `100`, so
 Elasticsearch picks the right composition automatically.
 
-## Install (manual, curl)
+## Install (legacy workflow — manual, curl)
+
+> Standard install: `make crawler-setup`. The curl steps below document what runs under the hood.
 
 Component templates must be uploaded **before** any index template that references them.
 
@@ -68,7 +70,9 @@ curl -sS -X PUT "$ES_URL/_ingest/pipeline/crawler-ner" $ES_AUTH \
 curl -sS -X DELETE "$ES_URL/_template/crawler" $ES_AUTH || true
 ```
 
-## Verify
+## Verify (quick check)
+
+> Standard check: `make crawler-status`. The curl commands below show the underlying queries.
 
 ```bash
 # Dry-run: see what mapping each pattern resolves to.

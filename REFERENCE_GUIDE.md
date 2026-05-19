@@ -69,6 +69,7 @@ Crawler index templates and the NER ingest pipeline live under [`elasticsearch/`
 | `crawler_semantic-*` | `crawler-semantic` | base + `title.semantic` (`semantic_text`)|
 
 Install order and curl commands are documented in [`elasticsearch/README.md`](elasticsearch/README.md).
+Use `make crawler-setup` to (re)install all crawler component + index templates and the `crawler-ner` ingest pipeline; `make crawler-status` simulates each index pattern and lists what is installed.
 
 ---
 

@@ -16,7 +16,7 @@ PROJECT_NAME ?= eslabs
         semantic-index-embeddings semantic-rerank-eval \
         blog-setup blog-setup-templates blog-setup-inference blog-setup-rerank-fr \
         blog-index blog-index-en blog-index-fr blog-status blog-reset search-logs \
-        index crawl crawl-post-process stack-reset-elastic stack-reset-all
+        index crawl crawl-post-process crawler-setup crawler-status stack-reset-elastic stack-reset-all
 
 help:              ## List available targets
 	@grep -E '^[a-zA-Z_-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*##' '{printf "  \033[36m%-26s\033[0m %s\n", $$1, $$2}'
@@ -179,6 +179,21 @@ index:             ## Index docs in ES: make index INPUT=./data INDEX=mon_index
 	    python shared/indexer/elasticsearch_indexer.py \
 	    --input $(INPUT) --index $(INDEX) \
 	    --host $(ES_HOST) --user elastic --password $(ES_PASSWORD)
+
+crawler-setup:     ## Install crawler component + index templates + crawler-ner pipeline
+	$(COMPOSE_DEV) run --rm \
+	  -e ES_URL="$(ES_URL_INTERNAL)" -e ES_USER=elastic -e ES_PASSWORD="$(ES_PASSWORD_VALUE)" \
+	  runner bash elasticsearch/scripts/setup-crawler-stack.sh
+
+crawler-status:    ## Show installed crawler-* templates and simulate each index pattern
+	@echo "==> Simulate crawler-foo" ;\
+	  curl -sS -u elastic:$(ES_PASSWORD) "http://localhost:9200/_index_template/_simulate_index_template/crawler-foo" ; echo
+	@echo "==> Simulate crawler_ner-foo" ;\
+	  curl -sS -u elastic:$(ES_PASSWORD) "http://localhost:9200/_index_template/_simulate_index_template/crawler_ner-foo" ; echo
+	@echo "==> Simulate crawler_semantic-foo" ;\
+	  curl -sS -u elastic:$(ES_PASSWORD) "http://localhost:9200/_index_template/_simulate_index_template/crawler_semantic-foo" ; echo
+	@echo "==> Installed crawler-* index templates" ;\
+	  curl -sS -u elastic:$(ES_PASSWORD) "http://localhost:9200/_index_template/crawler-*" ; echo
 
 crawl:             ## Run the Elastic crawler (interactive prompts for config + optional output)
 	@echo "Available configs in crawler/config/:"; \
