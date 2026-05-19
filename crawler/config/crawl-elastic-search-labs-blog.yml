@@ -34,22 +34,19 @@ domains:
         rules:
           - action: extract
             field_name: publication_date
-            selector: /html/body/div[1]/div/div[1]/div/div[3]/div/div[2]/p/time
+            selector: "body > div.site-wrapper > div.PageHeader_pageHeader__ou6Xq.PageHeader_pageHeaderLight__qBx10 > div > div.blog_postInfo__I24fN > div.Author_author__4ceOm > div.Byline_authorNames__bCmvc > p > time"
             join_as: string         
-            value: yes             
-            source: html           
+            source: html
           - action: extract        
             field_name: author     
-            selector: /html/body/div[1]/div/div[1]/div/div[3]/div/div[2]/span    
+            selector: ".blog_postInfo__I24fN > div:nth-child(1) > div:nth-child(2) > span > a"
             join_as: array         
-            value: yes             
-            source: html           
+            source: html
           - action: extract        
             field_name: article     
-            selector: /html/body/div[1]/div/div[2]/div/div/main      
+            selector: "body > div.site-wrapper > div:nth-child(6) > div > div > main > div.mb-48"
             join_as: string         
-            value: yes             
-            source: html  
+            source: html
 
 
 # Where to send the results. Possible values are console, file, or elasticsearch
