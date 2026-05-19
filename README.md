@@ -76,6 +76,11 @@ ElasticStack_ia/labs/
 │   └── helpers/                               # Common helpers
 │
 ├── crawler/                             # Elastic Open Crawler config + launcher
+├── elasticsearch/                       # Composable ES templates + ingest pipelines
+│   ├── components/                      # Reusable component templates (settings, base, ner, semantic)
+│   ├── index-templates/                 # crawler-*, crawler_ner-*, crawler_semantic-*
+│   ├── pipelines/                       # Ingest pipelines (crawler-ner.json)
+│   └── README.md                        # Install order + curl commands
 ├── elastic-start-local/                 # Standalone ES/Kibana stack (kept for reference)
 ├── data/                                # Input / processed data (gitignored)
 ├── docs/                                # Architecture references and illustrations

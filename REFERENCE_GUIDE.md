@@ -57,6 +57,18 @@ curl http://localhost:5601
 
 First run is slow because models are downloaded into these volumes. Subsequent runs are instant. Use `make clean` to wipe them.
 
+### 1.5 Index templates + ingest pipeline NER
+
+Crawler index templates and the NER ingest pipeline live under [`elasticsearch/`](elasticsearch/README.md), split into composable component templates and three index templates that match these patterns:
+
+| Pattern              | Template name      | Mapping                                  |
+| -------------------- | ------------------ | ---------------------------------------- |
+| `crawler-*`          | `crawler-minimal`  | base fields                              |
+| `crawler_ner-*`      | `crawler-ner`      | base + `tags.{MISC,ORG,PER,LOC}`         |
+| `crawler_semantic-*` | `crawler-semantic` | base + `title.semantic` (`semantic_text`)|
+
+Install order and curl commands are documented in [`elasticsearch/README.md`](elasticsearch/README.md).
+
 ---
 
 ## 2. Pipelines — functional description

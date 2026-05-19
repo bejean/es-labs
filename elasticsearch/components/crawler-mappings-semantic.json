@@ -1,0 +1,17 @@
+{
+  "template": {
+    "mappings": {
+      "properties": {
+        "title": {
+          "type": "text",
+          "fields": {
+            "keyword":  { "type": "keyword", "ignore_above": 256 },
+            "semantic": { "type": "semantic_text" }
+          }
+        }
+      }
+    }
+  },
+  "version": 1,
+  "_meta": { "description": "Adds a semantic_text sub-field to title (redefines title fully to keep .keyword)" }
+}

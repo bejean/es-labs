@@ -1,0 +1,7 @@
+{
+  "index_patterns": ["crawler_semantic-*"],
+  "composed_of":   ["crawler-settings", "crawler-mappings-base", "crawler-mappings-semantic"],
+  "priority": 200,
+  "version": 1,
+  "_meta": { "description": "Crawler index with semantic_text on title" }
+}
