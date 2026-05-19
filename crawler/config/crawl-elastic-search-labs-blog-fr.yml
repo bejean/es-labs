@@ -9,20 +9,20 @@
 domains:
   - url: https://www.elastic.co
     seed_urls:
-      - https://www.elastic.co/search-labs/blog
+      - https://www.elastic.co/search-labs/fr/blog
     sitemap_urls:
-      - https://www.elastic.co/search-labs/sitemap.xml
+      - https://www.elastic.co/search-labs/fr/sitemap.xml
 
     crawl_rules:
       - policy: deny       
         type: begins       
-        pattern: /search-labs/author/
+        pattern: /search-labs/fr/author/
       - policy: deny       
         type: begins       
-        pattern: /search-labs/blog/category/
+        pattern: /search-labs/fr/blog/category/
       - policy: allow       
         type: begins      
-        pattern: /search-labs/blog/
+        pattern: /search-labs/fr/blog/
       - policy: deny
         type: regex
         pattern: .*
@@ -30,7 +30,7 @@ domains:
     extraction_rulesets:
       - url_filters:
           - type: begins           
-            pattern: /search-labs/blog/
+            pattern: /search-labs/fr/blog/
         rules:
           - action: extract
             field_name: publication_date
@@ -55,7 +55,7 @@ output_sink: file
 ## Local directory to output crawl results. The defult value is ./crawled_docs
 ##   This will appear at the top level of your Open Crawler directory if running from source,
 ##   and under the home/app/ directory inside your container if running via Docker.
-output_dir: /output/elastic-search-labs-blog
+output_dir: /output/elastic-search-labs-blog-fr
 
 # Crawl tuning
 max_crawl_depth: 2
