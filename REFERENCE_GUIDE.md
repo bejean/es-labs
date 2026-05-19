@@ -29,10 +29,12 @@ All commands assume you have copied `.env.example` to `.env` and set at least `E
 |---|---|---|
 | Build target | `dev` | `prod` |
 | Code source | Bind-mounted (`./:/app`), live edits | Copied into the image (`COPY . /app`) |
-| REST API server | `uvicorn ... --reload` | `uvicorn ... --workers 2` |
-| Web app server | `python start_web_app.py` (Flask debug) | `gunicorn --workers 2 ...` |
+| REST API server | `python themes/enrichment/start_rest_api.py` (uvicorn embedded) | `python themes/enrichment/start_rest_api.py` |
+| Web app server | `python themes/enrichment/start_web_app.py` (Flask debug) | `python themes/enrichment/start_web_app.py` (Flask) |
 | Healthchecks | Disabled | Enabled on ES, Kibana, API, Web |
 | Restart policy | No | `unless-stopped` |
+
+> The prod compose currently runs the same Flask/uvicorn entry-points as dev (no gunicorn / `--reload` flag). Switching the prod web app to gunicorn is a Makefile/compose change tracked separately.
 
 ### 1.3 Health verification
 
@@ -61,7 +63,7 @@ First run is slow because models are downloaded into these volumes. Subsequent r
 
 ### 2.1 NER (Named Entity Recognition)
 
-Backends, all built through `modules/nlp_ner/factory.py`:
+Backends, all built through `themes/enrichment/ner/modules/nlp_ner/factory.py`:
 
 - **SpaCy** — `fr_core_news_sm` / `md` / `lg`
 - **Transformers** — e.g. `Jean-Baptiste/camembert-ner`
@@ -69,7 +71,7 @@ Backends, all built through `modules/nlp_ner/factory.py`:
 - **SpaCy-LLM** — driven by a `.cfg` config file
 - **Elasticsearch** — for models deployed in an ES cluster
 
-Common filtering rules applied by `base_nlp_ner.py`:
+Common filtering rules applied by `themes/enrichment/ner/modules/nlp_ner/base_nlp_ner.py`:
 - Drop entities with only special characters
 - Require at least one alphabetic character
 - Standardise labels to `ORG`, `PER`, `LOC`
@@ -81,13 +83,14 @@ Docker commands:
 make ner-spacy INPUT=./data MODEL=fr_core_news_lg
 make ner-transformers INPUT=./data MODEL=Jean-Baptiste/camembert-ner
 make ner-flair INPUT=./data MODEL=flair/ner-french
+make ner-quality INPUT=./data
 ```
 
 Override `INPUT` / `MODEL` on the command line. Outputs are written next to the input directory (mounted in the runner container at `/app/data`).
 
 ### 2.2 Keywords extraction
 
-Backends, all built through `modules/nlp_keywords/factory.py`:
+Backends, all built through `themes/enrichment/keywords/modules/nlp_keywords/factory.py`:
 
 - **KeyBERT** — transformer embeddings (default `all-MiniLM-L6-v2`)
 - **KeyLLM** — LLM-driven extraction with **automatic KeyBERT fallback** when the LLM is unavailable
@@ -103,7 +106,7 @@ make keywords-textrank INPUT=./data MODEL=fr_core_news_sm
 
 ### 2.3 Elasticsearch indexer
 
-`scripts/elasticsearch_indexer.py` ingests processed JSON files into an index. Index name, ingest pipeline, host and credentials are all configurable.
+`shared/indexer/elasticsearch_indexer.py` ingests processed JSON files into an index. Index name, ingest pipeline, host and credentials are all configurable.
 
 ```bash
 make index INPUT=./data INDEX=my_index ES_PASSWORD=$$(grep ES_PASSWORD .env | cut -d= -f2)
@@ -117,6 +120,15 @@ The Elastic Open Crawler is launched by `crawler/crawl.sh`. The script itself ru
 
 ```bash
 make crawl CONFIG=crawler/config/example.yml OUTPUT=./data/output
+```
+
+### 2.5 Semantic Search (stubs)
+
+The `themes/semantic_search/` family is reserved for upcoming dense retrieval / rerank work. The interface is defined in `themes/semantic_search/modules/nlp_semantic_search/base_semantic_search.py` and `factory.py`, but **no backend is implemented yet**. The Makefile carries placeholder targets that print a "not implemented" message:
+
+```bash
+make semantic-index-embeddings   # NOT IMPLEMENTED — see themes/semantic_search/scripts/README.md
+make semantic-rerank-eval        # NOT IMPLEMENTED — see themes/semantic_search/scripts/README.md
 ```
 
 ---
@@ -138,7 +150,9 @@ curl -X POST http://localhost:8000/api/auth/token \
      -d '{"username": "admin", "password": "admin123"}'
 ```
 
-Full endpoint reference: [`rest_api/API_DOCUMENTATION.md`](rest_api/API_DOCUMENTATION.md).
+Full endpoint reference: [`themes/enrichment/rest_api/API_DOCUMENTATION.md`](themes/enrichment/rest_api/API_DOCUMENTATION.md).
+
+NER and Keywords endpoints are grouped in the Swagger UI under the tags `enrichment:ner` and `enrichment:keywords`.
 
 ### 3.2 Sample Web App (Flask)
 
@@ -151,14 +165,13 @@ Full endpoint reference: [`rest_api/API_DOCUMENTATION.md`](rest_api/API_DOCUMENT
 ## 4. Tests and quality
 
 ```bash
-make test-keywords                          # scripts/test_keybert_keyllm.py
+make test-keywords                          # themes/enrichment/keywords/scripts/test_keybert_keyllm.py
 ```
 
-NER quality comparison is available in `scripts/ner_extraction_quality.py` and `tests/ner/`. Run it inside the runner container if you need it:
+NER quality comparison lives under `themes/enrichment/ner/scripts/ner_extraction_quality.py`, with fixtures and reference output in `themes/enrichment/ner/tests/`. Run it through the Makefile:
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm runner \
-    python scripts/ner_extraction_quality.py --help
+make ner-quality INPUT=./data
 ```
 
 ---

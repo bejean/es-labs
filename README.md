@@ -12,70 +12,87 @@ Related articles:
 
 ## Components
 
-- **REST API** (`rest_api/`, FastAPI, port 8000) — programmatic NER / keyword endpoints
-- **Sample Web App** (`sample_web_app/`, Flask, port 5000) — interactive demo UI
-- **NLP modules** (`modules/nlp_ner/`, `modules/nlp_keywords/`) — factory-based shared library
-- **Batch scripts** (`scripts/`) — crawling post-processing, indexer, quality tests
+- **REST API** (`themes/enrichment/rest_api/`, FastAPI, port 8000) — NER + Keywords endpoints, grouped under the Swagger tags `enrichment:ner` and `enrichment:keywords`
+- **Sample Web App** (`themes/enrichment/sample_web_app/`, Flask, port 5000) — interactive demo UI with NER and Keywords tabs
+- **NLP modules per sub-theme** (`themes/enrichment/{ner,keywords}/modules/`) — factory-based libraries (SpaCy, Transformers, Flair, KeyBERT, KeyLLM, …)
+- **Batch scripts per sub-theme** (`themes/enrichment/{ner,keywords}/scripts/`) plus generic scripts under `shared/` (post-processing, Elasticsearch indexer)
+- **Semantic Search stubs** (`themes/semantic_search/`) — upcoming family (KNN, hybrid, cross-encoder rerank); interface defined, backends not yet implemented
 - **Elasticsearch + Kibana** — included in the main `docker-compose.yml`
 
 ## Project structure
 
 ```
 ElasticStack_ia/labs/
-├── modules/                       # Shared NLP processing modules
-│   ├── nlp_ner/                   # NER: SpaCy, Transformers, Flair, SpaCy-LLM, Elasticsearch
-│   │   ├── base_nlp_ner.py
-│   │   ├── factory.py
-│   │   ├── spacy.py
-│   │   ├── transformers.py
-│   │   ├── flair.py
-│   │   ├── spacy_llm.py
-│   │   └── elasticsearch.py
-│   └── nlp_keywords/              # Keywords: KeyBERT, KeyLLM, TextRank, SpaCy
-│       ├── base_nlp_keywords.py
-│       ├── factory.py
-│       ├── keybert.py
-│       ├── keyllm.py
-│       ├── textrank.py
-│       └── spacy.py
+├── themes/                              # One folder per thematic family
+│   ├── enrichment/                      # Family: enrich documents (NER + Keywords)
+│   │   ├── ner/                         # Sub-theme: Named Entity Recognition
+│   │   │   ├── modules/nlp_ner/         # SpaCy, Transformers, Flair, SpaCy-LLM, Elasticsearch
+│   │   │   │   ├── base_nlp_ner.py
+│   │   │   │   ├── factory.py
+│   │   │   │   ├── spacy.py
+│   │   │   │   ├── transformers.py
+│   │   │   │   ├── flair.py
+│   │   │   │   ├── spacy_llm.py
+│   │   │   │   └── elasticsearch.py
+│   │   │   ├── api/ner_router.py        # FastAPI router mounted by the REST shell
+│   │   │   ├── web/ner_bp.py            # Flask blueprint + model cache for the Web UI
+│   │   │   ├── scripts/                 # Batch: crawler_post_process_ner.py, ner_extraction_quality.py
+│   │   │   └── tests/                   # NER comparison test fixtures + results
+│   │   │
+│   │   ├── keywords/                    # Sub-theme: Keywords extraction
+│   │   │   ├── modules/nlp_keywords/    # KeyBERT, KeyLLM, TextRank, SpaCy
+│   │   │   │   ├── base_nlp_keywords.py
+│   │   │   │   ├── factory.py
+│   │   │   │   ├── keybert.py
+│   │   │   │   ├── keyllm.py
+│   │   │   │   ├── textrank.py
+│   │   │   │   └── spacy.py
+│   │   │   ├── api/keywords_router.py
+│   │   │   ├── web/keywords_bp.py
+│   │   │   ├── scripts/                 # Batch: crawler_post_process_keywords.py, test_keybert_keyllm.py
+│   │   │   └── tests/
+│   │   │
+│   │   ├── rest_api/                    # FastAPI shell wiring NER + Keywords routers
+│   │   │   ├── rest_api.py
+│   │   │   ├── models.py
+│   │   │   ├── requirements.txt
+│   │   │   ├── API_DOCUMENTATION.md
+│   │   │   └── POSTMAN_SETUP.md
+│   │   ├── sample_web_app/              # Flask shell registering NER + Keywords blueprints
+│   │   │   ├── app.py
+│   │   │   └── templates/index.html
+│   │   ├── start_rest_api.py            # Entry-point for the enrichment REST API
+│   │   └── start_web_app.py             # Entry-point for the enrichment Web UI
+│   │
+│   └── semantic_search/                 # Family stub — KNN / hybrid / rerank (NOT IMPLEMENTED)
+│       ├── modules/nlp_semantic_search/ # base_semantic_search.py + factory.py (interfaces only)
+│       ├── rest_api/                    # Placeholder
+│       ├── sample_web_app/              # Placeholder
+│       └── scripts/                     # README only — no scripts implemented yet
 │
-├── rest_api/                      # FastAPI REST API
-│   ├── rest_api.py
-│   ├── models.py
-│   ├── requirements.txt
-│   ├── API_DOCUMENTATION.md
-│   └── POSTMAN_SETUP.md
+├── shared/                              # Generic infrastructure shared across families
+│   ├── post_process/crawler_post_process.py   # Generic crawler post-processing
+│   ├── indexer/elasticsearch_indexer.py       # Generic ES bulk indexer
+│   └── helpers/                               # Common helpers
 │
-├── sample_web_app/                # Flask demo UI
-│   ├── app.py
-│   └── templates/index.html
+├── crawler/                             # Elastic Open Crawler config + launcher
+├── elastic-start-local/                 # Standalone ES/Kibana stack (kept for reference)
+├── data/                                # Input / processed data (gitignored)
+├── docs/                                # Architecture references and illustrations
 │
-├── scripts/                       # Batch processing scripts
-│   ├── crawler_post_process_ner.py
-│   ├── crawler_post_process_keywords.py
-│   ├── elasticsearch_indexer.py
-│   ├── ner_extraction_quality.py
-│   ├── test_keybert_keyllm.py
-│   ├── requirements.txt
-│   └── helpers/
+├── config.py                            # Centralized Python path wiring for themed modules
+├── requirements-batch.txt               # Dependencies for batch scripts (NER + Keywords)
 │
-├── crawler/                       # Elastic Open Crawler config + launcher
-├── elastic-start-local/           # Standalone ES/Kibana stack (kept for reference)
-├── data/                          # Input / processed data (gitignored)
-├── tests/                         # Test results (gitignored)
-│
-├── config.py                      # Centralized Python path configuration
-├── start_rest_api.py              # REST API startup script
-├── start_web_app.py               # Web app startup script
-│
-├── Dockerfile                     # Multi-stage image (base → deps → dev / prod)
-├── docker-compose.yml             # Base services (ES, Kibana, rest_api, web_app, runner)
-├── docker-compose.dev.yml         # Dev overrides (hot-reload, code mounted)
-├── docker-compose.prod.yml        # Prod overrides (workers, healthchecks)
-├── Makefile                       # Stack lifecycle + scripted batch commands
-├── .env.example                   # Template for required environment variables
-└── REFERENCE_GUIDE.md             # Detailed Docker + pipelines usage guide
+├── Dockerfile                           # Multi-stage image (base → deps → dev / prod)
+├── docker-compose.yml                   # Base services (ES, Kibana, rest_api, web_app, runner)
+├── docker-compose.dev.yml               # Dev overrides (hot-reload, code mounted)
+├── docker-compose.prod.yml              # Prod overrides (healthchecks, restart policy)
+├── Makefile                             # Stack lifecycle + scripted batch commands
+├── .env.example                         # Template for required environment variables
+└── REFERENCE_GUIDE.md                   # Detailed Docker + pipelines usage guide
 ```
+
+> **Architecture by thematic family.** Each family (`enrichment` today, `semantic_search` tomorrow) is self-contained under `themes/<family>/`. Adding a new family is mostly a matter of copying a sub-folder layout; only `shared/` and the root infrastructure (compose, Makefile, `config.py`) are cross-cutting.
 
 > **Note** — `elastic-start-local/` is kept as-is for standalone usage. The main `docker-compose.yml` at the project root also embeds Elasticsearch + Kibana, so you don't need it for the default workflow.
 
@@ -111,18 +128,18 @@ See [`REFERENCE_GUIDE.md`](REFERENCE_GUIDE.md) for the full list of commands and
 
 ```bash
 # Install dependencies
-pip install -r rest_api/requirements.txt
-pip install -r scripts/requirements.txt
+pip install -r themes/enrichment/rest_api/requirements.txt
+pip install -r requirements-batch.txt
 
 # Start the REST API
-python start_rest_api.py        # http://localhost:8000
+python themes/enrichment/start_rest_api.py        # http://localhost:8000
 
 # Start the web UI (in another terminal)
-python start_web_app.py          # http://localhost:5000
+python themes/enrichment/start_web_app.py         # http://localhost:5000
 
-# Run a batch script
-cd scripts/
-python crawler_post_process_ner.py --input ../data --mode spacy --model fr_core_news_lg
+# Run a batch script (from the repo root)
+python themes/enrichment/ner/scripts/crawler_post_process_ner.py \
+    --input ./data --mode spacy --model fr_core_news_lg
 ```
 
 ## Supported models
@@ -137,7 +154,7 @@ python crawler_post_process_ner.py --input ../data --mode spacy --model fr_core_
 | Elasticsearch | Any NER model deployed in an ES cluster |
 | SpaCy-LLM | LLM-backed extraction via a SpaCy config |
 
-The base NER class (`modules/nlp_ner/base_nlp_ner.py`) applies a consistent filter:
+The base NER class (`themes/enrichment/ner/modules/nlp_ner/base_nlp_ner.py`) applies a consistent filter:
 - Drops entities containing special characters (quotes, punctuation only)
 - Requires at least one alphabetic character
 - Normalises labels to `ORG`, `PER`, `LOC`
@@ -155,8 +172,8 @@ The base NER class (`modules/nlp_ner/base_nlp_ner.py`) applies a consistent filt
 ## Documentation
 
 - [`REFERENCE_GUIDE.md`](REFERENCE_GUIDE.md) — Docker commands + functional description of pipelines
-- [`rest_api/API_DOCUMENTATION.md`](rest_api/API_DOCUMENTATION.md) — REST endpoint reference
-- [`rest_api/POSTMAN_SETUP.md`](rest_api/POSTMAN_SETUP.md) — Postman collection setup
+- [`themes/enrichment/rest_api/API_DOCUMENTATION.md`](themes/enrichment/rest_api/API_DOCUMENTATION.md) — REST endpoint reference
+- [`themes/enrichment/rest_api/POSTMAN_SETUP.md`](themes/enrichment/rest_api/POSTMAN_SETUP.md) — Postman collection setup
 - External articles linked at the top of this README
 
 ## Data directories
@@ -164,13 +181,13 @@ The base NER class (`modules/nlp_ner/base_nlp_ner.py`) applies a consistent filt
 - `data/` — Raw and processed JSON files (gitignored)
 - `data/output/` — Crawler output
 - `local-cached/` — SpaCy cached files
-- `tests/ner/` — NER comparison test results
+- `themes/enrichment/ner/tests/` — NER comparison test results
 
 ## General instructions
 
 - Ignore `.backup/`, `.secrets/`, `.vscode/`, `.idea/` directories
-- Ignore `data/`, `tests/`, `local-cached/`, `docs/illustrations/`
-- Batch scripts live in `scripts/`
+- Ignore `data/`, `local-cached/`, `docs/illustrations/`
+- Batch scripts live under `themes/<family>/<sub>/scripts/` (NER, Keywords) and `shared/` (generic post-processing + indexer)
 
 ## Online references
 
