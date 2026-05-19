@@ -21,7 +21,8 @@ All commands assume you have copied `.env.example` to `.env` and set at least `E
 | `make ps` | Show service status |
 | `make shell-api` | Open a bash session inside `rest_api` |
 | `make shell-web` | Open a bash session inside `web_app` |
-| `make clean` | Stop containers **and delete volumes** (loses model cache + ES data) |
+| `make stack-reset-elastic` | Wipe ES + Kibana volumes only, restart them (preserves model caches; renews the 30-day trial license) |
+| `make stack-reset-all` | Stop containers **and delete volumes** (loses model cache + ES data) |
 
 ### 1.2 Dev vs. prod
 
@@ -55,7 +56,7 @@ curl http://localhost:5601
 | `flair-cache` | Flair models |
 | `spacy-cache` | SpaCy data |
 
-First run is slow because models are downloaded into these volumes. Subsequent runs are instant. Use `make clean` to wipe them.
+First run is slow because models are downloaded into these volumes. Subsequent runs are instant. Use `make stack-reset-all` to wipe them.
 
 ### 1.5 Index templates + ingest pipeline NER
 

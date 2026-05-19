@@ -1,18 +1,57 @@
-# Memo — install templates, index, and create the Kibana data view
+# Memo — periodic reset of the 30-day trial license
 
-End-to-end commands for the `elastic-search-labs-blog` workflow:
-install ES templates → bulk-index → register the Kibana data view.
+The Elasticsearch cluster runs under an auto-generated **trial license** that
+expires after 30 days (`xpack.license.self_generated.type=trial` in
+`docker-compose.yml`). To renew it — or to start fresh after an `ES_VERSION`
+bump — we wipe **only** the `es-data` and `kibana-data` volumes, restart, then
+reinstall templates, pipelines, inference endpoints and re-index the corpora.
+The model caches (`hf-cache`, `flair-cache`, `spacy-cache`) are **preserved** to
+avoid re-downloading several GB of HF / Flair / SpaCy models.
 
-## Shared variables
+The trial license is created automatically by Elasticsearch on first start when
+the data directory is empty — no manual `POST _license/start_trial` is needed.
+
+## 0. Pre-requisites
 
 ```bash
 ES_URL=http://localhost:9200
-ES_AUTH="-u elastic:elastic"
+ES_AUTH="-u elastic:elastic"   # adjust to your $ES_PASSWORD
 ```
 
-## 1. Component templates
+- Stack already configured: `.env` with `PROJECT_NAME`, `ES_VERSION`,
+  `ES_PASSWORD` defined.
+- Model-cache volumes (`hf-cache`, `flair-cache`, `spacy-cache`) are preserved
+  by the procedure below — saves ~10–20 min of model re-downloads.
 
-Must be uploaded **before** any index template that references them.
+## 1. Wipe `es-data` + `kibana-data` (renews the trial)
+
+```bash
+make stack-reset-elastic       # answer "yes"
+```
+
+Manual equivalent (only if you want to drive each step yourself):
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.dev.yml \
+    stop elasticsearch kibana kibana_settings
+docker compose -f docker-compose.yml -f docker-compose.dev.yml \
+    rm -f elasticsearch kibana kibana_settings
+docker volume rm eslabs-es-data eslabs-kibana-data
+docker compose -f docker-compose.yml -f docker-compose.dev.yml \
+    up -d elasticsearch kibana
+```
+
+Verify the license restarted for ~30 days and the model caches are still here:
+
+```bash
+curl -sS $ES_AUTH "$ES_URL/_license" | jq '.license | {status,type,expiry_date}'
+docker volume ls | grep eslabs-                  # hf-cache / flair-cache / spacy-cache still present
+```
+
+## 2. Reinstall the `crawler-*` templates (legacy workflow)
+
+Component templates first — they must be uploaded **before** any index template
+that references them.
 
 ```bash
 for f in elasticsearch/components/*.json; do
@@ -22,7 +61,7 @@ for f in elasticsearch/components/*.json; do
 done
 ```
 
-## 2. Index templates
+Index templates:
 
 ```bash
 curl -sS -X PUT "$ES_URL/_index_template/crawler-minimal"  $ES_AUTH \
@@ -35,32 +74,82 @@ curl -sS -X PUT "$ES_URL/_index_template/crawler-semantic" $ES_AUTH \
      -H "Content-Type: application/json" -d @elasticsearch/index-templates/es-crawler-template-semantic.json
 ```
 
-## 3. Ingest pipeline NER
+Ingest pipeline NER:
 
 ```bash
 curl -sS -X PUT "$ES_URL/_ingest/pipeline/crawler-ner" $ES_AUTH \
      -H "Content-Type: application/json" -d @elasticsearch/pipelines/crawler-ner.json
 ```
 
-## 4. Index the crawled data
+Quick check:
+
+```bash
+curl -sS $ES_AUTH "$ES_URL/_index_template/crawler-*" | jq '.index_templates[].name'
+```
+
+These `crawler-*` artefacts are not required by the blog prototype — re-apply
+them only if you need the legacy workflow.
+
+## 3. Reinstall the `blog-*` artefacts (semantic_search prototype)
+
+```bash
+make blog-setup-templates    # components + index templates + inference endpoints + lang_ident_model_1 + blog-router pipeline
+make blog-setup-rerank-fr    # Eland: BAAI/bge-reranker-v2-m3 (~2.3 GB from HF) + rerank-fr endpoint
+```
+
+Notes:
+
+- `blog-setup-templates` is **blocking** on `PUT _inference/...` until each
+  native model (`.elser_model_2`, `.multilingual-e5-small`, `.rerank-v1`) is
+  downloaded and ready — count 5–15 min depending on bandwidth.
+- `blog-setup-rerank-fr` pulls `BAAI/bge-reranker-v2-m3` from Hugging Face via
+  Eland — needs Internet access and is the slowest step (~5–10 min). Skip it if
+  you do not need the FR reranker.
+
+Verify:
+
+```bash
+make blog-status
+```
+
+## 4. Re-index the legacy crawler corpus
 
 ```bash
 make index \
-     INPUT=data/output.save/elastic-search-labs-blog/clean \
-     INDEX=crawler-elastic-search-labs-blog
+    INPUT=data/output.save/elastic-search-labs-blog/clean \
+    INDEX=crawler-elastic-search-labs-blog
 ```
 
-Equivalent de 
+## 5. Re-index the blog corpus (EN + FR)
+
 ```bash
-./scripts/elasticsearch_indexer.sh \
-    --input data/output.save/elastic-search-labs-blog/clean \
-    --index crawler-elastic-search-labs-blog \
-    --host http://localhost:9200 \
-    --user elastic \
-    --password elastic
+make blog-index        # = blog-index-en + blog-index-fr
 ```
 
-## 5. Create the Kibana data view
+The two corpora are sent to the virtual `blog-bootstrap` index; the
+`blog-router` ingest pipeline runs `lang_ident_model_1` and re-routes documents
+to `blog-en` or `blog-fr` automatically. Non EN/FR documents are dropped.
+
+Verify:
+
+```bash
+curl -sS $ES_AUTH "$ES_URL/_cat/indices/blog-*?v"
+```
+
+End-to-end smoke test (if `make up-dev-search` is up):
+
+```bash
+curl -sS -X POST http://localhost:8001/api/search \
+     -H 'Content-Type: application/json' \
+     -d '{"query":"vector quantization","mode":"hybrid","lang":"auto","size":3}'
+```
+
+`mode` ∈ {`bm25`, `bm25_rerank`, `semantic`, `hybrid`}, `lang` ∈ {`auto`, `en`, `fr`}.
+
+## 6. (Optional) Re-create the Kibana data view
+
+Kibana stores its data views inside `kibana-data`, which the wipe destroyed.
+Re-create them through the Kibana UI, or with the snippet below:
 
 ```bash
 curl -X POST "http://localhost:5601/api/data_views/data_view" \
@@ -75,65 +164,3 @@ curl -X POST "http://localhost:5601/api/data_views/data_view" \
   }' \
   -k -u elastic:elastic
 ```
-
----
-
-# Memo — blog search prototype (semantic_search family)
-
-Bilingual EN/FR search demo over `elastic-search-labs-blog-{en,fr}`. Five steps
-from a clean stack to a working UI.
-
-## 1. Component + index templates + lang-router + inference endpoints
-
-```bash
-ES_URL=http://localhost:9200 ES_PASSWORD=elastic \
-  bash elasticsearch/scripts/setup-blog-stack.sh
-```
-
-This installs in order:
-
-- 4 component templates: `blog-settings`, `blog-mappings-common`, `blog-mappings-en`, `blog-mappings-fr`
-- 2 index templates: `blog-en-template`, `blog-fr-template`
-- 3 inference endpoints: `elser-en` (sparse), `e5-multi` (dense), `rerank-en` (rerank)
-- starts the built-in `lang_ident_model_1`
-- the `blog-router` ingest pipeline
-
-## 2. Import FR reranker via Eland (optional but recommended)
-
-```bash
-make blog-setup-rerank-fr
-```
-
-Pulls `BAAI/bge-reranker-v2-m3` from Hugging Face, deploys it as the
-trained model `baai__bge-reranker-v2-m3`, then creates the `rerank-fr` inference
-endpoint pointing at it.
-
-## 3. Index the corpus through the router
-
-```bash
-make blog-index   # = blog-index-en + blog-index-fr
-```
-
-The two corpora are sent to a virtual `blog-bootstrap` index; the
-`blog-router` pipeline runs `lang_ident_model_1` and re-routes documents to
-`blog-en` or `blog-fr` automatically. Non EN/FR docs are dropped.
-
-## 4. Start search-api + search-ui
-
-```bash
-make up-dev-search
-# search-api  : http://localhost:8001/docs
-# search-ui   : http://localhost:5001/
-```
-
-## 5. Try it out
-
-```bash
-curl -sS -X POST http://localhost:8001/api/search \
-  -H 'Content-Type: application/json' \
-  -d '{"query":"vector quantization","mode":"hybrid","lang":"auto","size":5}'
-```
-
-`mode` ∈ {`bm25`, `bm25_rerank`, `semantic`, `hybrid`}.
-`lang` ∈ {`auto`, `en`, `fr`}.
-

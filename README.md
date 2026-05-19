@@ -133,7 +133,8 @@ make shell-api                   # bash inside the rest_api container
 make ner-spacy INPUT=./data MODEL=fr_core_news_lg
 make index INPUT=./data INDEX=my_index ES_PASSWORD=changeme
 make down                        # stop the stack
-make clean                       # ⚠️ also drops model cache + ES data
+make stack-reset-elastic         # wipe ES + Kibana volumes only (keeps model caches)
+make stack-reset-all             # ⚠️ also drops model cache + ES data
 ```
 
 See [`REFERENCE_GUIDE.md`](REFERENCE_GUIDE.md) for the full list of commands and pipeline details.

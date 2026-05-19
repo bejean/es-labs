@@ -7,6 +7,7 @@ MODEL      ?= fr_core_news_lg
 INDEX      ?= labs_default
 ES_HOST    ?= http://elasticsearch:9200
 ES_PASSWORD ?= elastic
+PROJECT_NAME ?= eslabs
 
 .PHONY: help build-dev build-prod up-dev up-prod up-dev-search up-prod-search \
         down logs ps shell-api shell-web \
@@ -15,7 +16,7 @@ ES_PASSWORD ?= elastic
         semantic-index-embeddings semantic-rerank-eval \
         blog-setup blog-setup-templates blog-setup-inference blog-setup-rerank-fr \
         blog-index blog-index-en blog-index-fr blog-status blog-reset search-logs \
-        index crawl crawl-post-process clean
+        index crawl crawl-post-process stack-reset-elastic stack-reset-all
 
 help:              ## List available targets
 	@grep -E '^[a-zA-Z_-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*##' '{printf "  \033[36m%-26s\033[0m %s\n", $$1, $$2}'
@@ -199,7 +200,23 @@ crawl-post-process: ## Post-process crawler JSON output (interactive prompts for
 	    --input "$$inp" --output_directory "$$outp"
 
 # === Cleanup ====================================================================
-clean:             ## Stop containers and DELETE volumes (model cache + ES data lost)
+stack-reset-elastic: ## Wipe ONLY es-data + kibana-data volumes (preserves model caches) and restart ES + Kibana to renew the 30-day trial license
+	@printf "\033[31mWARNING\033[0m: this will DELETE volumes $(PROJECT_NAME)-es-data and $(PROJECT_NAME)-kibana-data.\n"
+	@printf "Model caches (hf-cache, flair-cache, spacy-cache) are PRESERVED.\n"
+	@printf "Type 'yes' to continue: " && read ans && [ "$$ans" = "yes" ] || (echo "Aborted." && exit 1)
+	$(COMPOSE_DEV) stop elasticsearch kibana kibana_settings
+	$(COMPOSE_DEV) rm -f elasticsearch kibana kibana_settings
+	docker volume rm $(PROJECT_NAME)-es-data $(PROJECT_NAME)-kibana-data
+	$(COMPOSE_DEV) up -d elasticsearch kibana
+	@echo "Waiting for Elasticsearch to be healthy (timeout 90s)…"
+	@for i in $$(seq 1 45); do \
+	   status=$$(curl -sS -o /dev/null -w "%{http_code}" -u elastic:$(ES_PASSWORD) http://localhost:9200/_cluster/health 2>/dev/null || true); \
+	   if [ "$$status" = "200" ]; then echo "Elasticsearch is up."; exit 0; fi; \
+	   sleep 2; \
+	 done; \
+	 echo "ERROR: Elasticsearch did not become healthy within 90s." >&2; exit 1
+
+stack-reset-all:   ## Stop containers and DELETE volumes (model cache + ES data lost)
 	@printf "\033[31mWARNING\033[0m: this will DELETE all named volumes.\n"
 	@printf "Type 'yes' to continue: " && read ans && [ "$$ans" = "yes" ] || (echo "Aborted." && exit 1)
 	$(COMPOSE_DEV) down -v
