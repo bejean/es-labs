@@ -202,7 +202,7 @@ services:
       - ES_PASSWORD=${ES_PASSWORD:-changeme}
     networks:
       - labs-net
-    entrypoint: ["bash", "-c"]
+    entrypoint: ["sh", "-c"]
     command:
       - 'eland_import_hub_model --url "$$ES_HOST" -u elastic -p "$$ES_PASSWORD" --hub-model-id "$${HUB_MODEL_ID:-BAAI/bge-reranker-v2-m3}" --task-type "$${TASK_TYPE:-text_similarity}" --start'
 

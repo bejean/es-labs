@@ -128,7 +128,7 @@ elasticsearch/
 ### Install order
 
 ```bash
-# 1. Templates + inference + ingest pipeline + lang_ident_model_1 deployment
+# 1. Templates + inference + ingest pipeline
 ES_URL=http://localhost:9200 ES_PASSWORD=elastic \
   bash elasticsearch/scripts/setup-blog-stack.sh
 

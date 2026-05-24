@@ -92,9 +92,9 @@ make crawler-status
 Equivalent shell:
 
 ```bash
-curl -sS $ES_AUTH "$ES_URL/_index_template/_simulate_index_template/crawler-foo"
-curl -sS $ES_AUTH "$ES_URL/_index_template/_simulate_index_template/crawler_ner-foo"
-curl -sS $ES_AUTH "$ES_URL/_index_template/_simulate_index_template/crawler_semantic-foo"
+curl -sS $ES_AUTH -X POST "$ES_URL/_index_template/_simulate_index/crawler-foo"
+curl -sS $ES_AUTH -X POST "$ES_URL/_index_template/_simulate_index/crawler_ner-foo"
+curl -sS $ES_AUTH -X POST "$ES_URL/_index_template/_simulate_index/crawler_semantic-foo"
 curl -sS $ES_AUTH "$ES_URL/_index_template/crawler-*"
 ```
 
@@ -135,11 +135,7 @@ curl -sS $ES_AUTH -X PUT "$ES_URL/_inference/rerank/rerank-en" \
      -H 'Content-Type: application/json' \
      -d @elasticsearch/inference-endpoints/rerank-en.json
 
-# 4. Start the lang_ident_model_1 deployment (built-in, no download)
-curl -sS $ES_AUTH -X POST \
-     "$ES_URL/_ml/trained_models/lang_ident_model_1/deployment/_start?wait_for=started"
-
-# 5. Ingest pipeline (lang_ident → set _index=blog-{en|fr})
+# 4. Ingest pipeline (lang_ident → set _index=blog-{en|fr})
 curl -sS $ES_AUTH -X PUT "$ES_URL/_ingest/pipeline/blog-router" \
      -H 'Content-Type: application/json' \
      -d @elasticsearch/pipelines/blog-router.json
@@ -171,8 +167,8 @@ curl -sS $ES_AUTH "$ES_URL/_inference/_all?pretty"
 
 ```bash
 make index \
-    INPUT=data/output.save/elastic-search-labs-blog/clean \
-    INDEX=crawler-elastic-search-labs-blog
+    INPUT=data/output-clean/elastic-search-labs-blog-en \
+    INDEX=elastic-search-labs-blog-en
 ```
 
 ## 5. Re-index the blog corpus (EN + FR)

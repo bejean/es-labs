@@ -34,7 +34,7 @@ domains:
         rules:
           - action: extract
             field_name: publication_date
-            selector: "body > div.site-wrapper > div.PageHeader_pageHeader__ou6Xq.PageHeader_pageHeaderLight__qBx10 > div > div.blog_postInfo__I24fN > div.Author_author__4ceOm > div.Byline_authorNames__bCmvc > p > time"
+            selector: ".mt-8 > time"
             join_as: string         
             source: html
           - action: extract        

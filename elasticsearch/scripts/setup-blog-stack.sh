@@ -5,8 +5,7 @@
 #   1. Component templates  : blog-settings, blog-mappings-common, blog-mappings-en, blog-mappings-fr
 #   2. Index templates      : blog-en-template, blog-fr-template
 #   3. Inference endpoints  : elser-en (sparse), e5-multi (dense), rerank-en (rerank)
-#   4. Trained model deploy : lang_ident_model_1 (used by blog-router ingest pipeline)
-#   5. Ingest pipeline      : blog-router
+#   4. Ingest pipeline      : blog-router
 #
 # Eland-only step (FR reranker `rerank-fr`) is handled separately by
 # `make blog-setup-rerank-fr` once the Hugging Face model has been imported.
@@ -53,15 +52,6 @@ ensure_inference() {
   echo
 }
 
-ensure_lang_ident() {
-  echo "  starting deployment of lang_ident_model_1"
-  curl -sS -X POST \
-       "${ES_URL}/_ml/trained_models/lang_ident_model_1/deployment/_start?wait_for=started" \
-       "${AUTH[@]}" "${HDR[@]}" \
-       --fail-with-body || true
-  echo
-}
-
 echo "==> 1. Component templates"
 for f in blog-settings blog-mappings-common blog-mappings-en blog-mappings-fr; do
   put "/_component_template/${f}" "${ROOT}/components/${f}.json"
@@ -76,10 +66,7 @@ ensure_inference "sparse_embedding" "elser-en"  "${ROOT}/inference-endpoints/els
 ensure_inference "text_embedding"   "e5-multi"  "${ROOT}/inference-endpoints/e5-multi.json"
 ensure_inference "rerank"           "rerank-en" "${ROOT}/inference-endpoints/rerank-en.json"
 
-echo "==> 4. Lang-ident trained model"
-ensure_lang_ident
-
-echo "==> 5. Ingest pipeline"
+echo "==> 4. Ingest pipeline"
 put "/_ingest/pipeline/blog-router" "${ROOT}/pipelines/blog-router.json"
 
 echo

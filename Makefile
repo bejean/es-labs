@@ -9,6 +9,9 @@ ES_HOST    ?= http://elasticsearch:9200
 ES_PASSWORD ?= elastic
 PROJECT_NAME ?= eslabs
 
+# Force bash so interactive prompts get readline (backspace, arrows, paste).
+SHELL := /bin/bash
+
 .PHONY: help build-dev build-prod up-dev up-prod up-dev-search up-prod-search \
         down logs ps shell-api shell-web \
         ner-spacy ner-transformers ner-flair ner-quality \
@@ -16,7 +19,7 @@ PROJECT_NAME ?= eslabs
         semantic-index-embeddings semantic-rerank-eval \
         blog-setup blog-setup-templates blog-setup-inference blog-setup-rerank-fr \
         blog-index blog-index-en blog-index-fr blog-status blog-reset search-logs \
-        index crawl crawl-post-process crawler-setup crawler-status stack-reset-elastic stack-reset-all
+        index crawl crawl-test-url crawl-post-process crawler-setup crawler-status stack-reset-elastic stack-reset-all
 
 help:              ## List available targets
 	@grep -E '^[a-zA-Z_-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*##' '{printf "  \033[36m%-26s\033[0m %s\n", $$1, $$2}'
@@ -120,7 +123,7 @@ blog-setup-inference: ## Idempotent: ensures elser-en / e5-multi / rerank-en / l
 blog-setup-rerank-fr: ## Import BAAI/bge-reranker-v2-m3 via Eland + create rerank-fr endpoint
 	$(COMPOSE_DEV) --profile tools run --rm \
 	  -e HUB_MODEL_ID=BAAI/bge-reranker-v2-m3 -e TASK_TYPE=text_similarity eland
-	curl -sS -X PUT "http://localhost:9200/_inference/rerank/rerank-fr" \
+	curl -sS -X PUT "http://localhost:9200/_inference/rerank/rerank-fr?timeout=5m" \
 	  -u elastic:$(ES_PASSWORD) -H 'Content-Type: application/json' \
 	  --data-binary @elasticsearch/inference-endpoints/rerank-fr.json
 	@echo
@@ -155,7 +158,7 @@ blog-status:       ## Show blog indices, trained models and inference endpoints
 
 blog-reset:        ## DELETE blog indices, pipeline, templates and inference endpoints (asks for confirmation)
 	@printf "\033[31mWARNING\033[0m: deletes blog-* indices, pipelines, templates and inference endpoints.\n"
-	@printf "Type 'yes' to continue: " && read ans && [ "$$ans" = "yes" ] || (echo "Aborted." && exit 1)
+	@read -e -r -p "Type 'yes' to continue: " ans && [ "$$ans" = "yes" ] || (echo "Aborted." && exit 1)
 	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/blog-*"
 	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_ingest/pipeline/blog-router"
 	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_index_template/blog-en-template"
@@ -187,28 +190,47 @@ crawler-setup:     ## Install crawler component + index templates + crawler-ner 
 
 crawler-status:    ## Show installed crawler-* templates and simulate each index pattern
 	@echo "==> Simulate crawler-foo" ;\
-	  curl -sS -u elastic:$(ES_PASSWORD) "http://localhost:9200/_index_template/_simulate_index_template/crawler-foo" ; echo
+	  curl -sS -X POST -u elastic:$(ES_PASSWORD) "http://localhost:9200/_index_template/_simulate_index/crawler-foo" ; echo
 	@echo "==> Simulate crawler_ner-foo" ;\
-	  curl -sS -u elastic:$(ES_PASSWORD) "http://localhost:9200/_index_template/_simulate_index_template/crawler_ner-foo" ; echo
+	  curl -sS -X POST -u elastic:$(ES_PASSWORD) "http://localhost:9200/_index_template/_simulate_index/crawler_ner-foo" ; echo
 	@echo "==> Simulate crawler_semantic-foo" ;\
-	  curl -sS -u elastic:$(ES_PASSWORD) "http://localhost:9200/_index_template/_simulate_index_template/crawler_semantic-foo" ; echo
+	  curl -sS -X POST -u elastic:$(ES_PASSWORD) "http://localhost:9200/_index_template/_simulate_index/crawler_semantic-foo" ; echo
 	@echo "==> Installed crawler-* index templates" ;\
 	  curl -sS -u elastic:$(ES_PASSWORD) "http://localhost:9200/_index_template/crawler-*" ; echo
 
 crawl:             ## Run the Elastic crawler (interactive prompts for config + optional output)
 	@echo "Available configs in crawler/config/:"; \
 	ls crawler/config/*.yml 2>/dev/null | sed 's|crawler/config/|  - |' || echo "  (none found)"; \
-	printf "Config filename (relative to crawler/config/, required): " && read cfg; \
+	read -e -r -p "Config filename (relative to crawler/config/, required): " cfg; \
 	[ -n "$$cfg" ] || { echo "ERROR: config filename is required." >&2; exit 1; }; \
 	[ -f "crawler/config/$$cfg" ] || { echo "ERROR: crawler/config/$$cfg not found." >&2; exit 1; }; \
-	printf "Output directory (optional, default ./data/output): " && read out; \
+	read -e -r -p "Output directory (optional, default ./data/output): " out; \
 	bash crawler/crawl.sh -c "crawler/config/$$cfg" $${out:+-o "$$out"}
 
+crawl-test-url:    ## Test a URL via crawler urltest and pretty-print the JSON output (values truncated to 50 chars). Requires jq.
+	@echo "Available configs in crawler/config/:"; \
+	ls crawler/config/*.yml 2>/dev/null | sed 's|crawler/config/|  - |' || echo "  (none found)"; \
+	read -e -r -p "Config filename (relative to crawler/config/, required): " cfg; \
+	[ -n "$$cfg" ] || { echo "ERROR: config filename is required." >&2; exit 1; }; \
+	[ -f "crawler/config/$$cfg" ] || { echo "ERROR: crawler/config/$$cfg not found." >&2; exit 1; }; \
+	read -e -r -p "Test URL (required): " url; \
+	[ -n "$$url" ] || { echo "ERROR: test URL is required." >&2; exit 1; }; \
+	read -e -r -p "Output directory (optional, default ./data/output): " out; \
+	out=$${out:-./data/output}; \
+	mkdir -p "$$out"; \
+	marker=$$(mktemp); \
+	bash crawler/crawl.sh -c "crawler/config/$$cfg" -t "$$url" -o "$$out"; \
+	latest=$$(find "$$out" -type f -name '*.json' -newer "$$marker" -printf '%T@ %p\n' 2>/dev/null | sort -nr | head -n1 | cut -d' ' -f2-); \
+	rm -f "$$marker"; \
+	[ -n "$$latest" ] || { echo "ERROR: no JSON output produced under $$out since the run started." >&2; exit 1; }; \
+	echo "==> $$latest"; \
+	jq 'walk(if type == "string" and length > 50 then .[0:50] + "…" else . end)' "$$latest"
+
 crawl-post-process: ## Post-process crawler JSON output (interactive prompts for input + output)
-	@printf "Input directory (e.g. ./data/output/20-minutes-high-all): " && read inp; \
+	@read -e -r -p "Input directory (e.g. ./data/output/20-minutes-high-all): " inp; \
 	[ -n "$$inp" ] || { echo "ERROR: input directory is required." >&2; exit 1; }; \
 	[ -d "$$inp" ] || { echo "ERROR: input directory '$$inp' not found." >&2; exit 1; }; \
-	printf "Output directory (e.g. ./data/output-clean/20-minutes-high-all): " && read outp; \
+	read -e -r -p "Output directory (e.g. ./data/output-clean/20-minutes-high-all): " outp; \
 	[ -n "$$outp" ] || { echo "ERROR: output directory is required." >&2; exit 1; }; \
 	$(COMPOSE_DEV) run --rm runner \
 	    python shared/post_process/crawler_post_process.py \
@@ -218,7 +240,7 @@ crawl-post-process: ## Post-process crawler JSON output (interactive prompts for
 stack-reset-elastic: ## Wipe ONLY es-data + kibana-data volumes (preserves model caches) and restart ES + Kibana to renew the 30-day trial license
 	@printf "\033[31mWARNING\033[0m: this will DELETE volumes $(PROJECT_NAME)-es-data and $(PROJECT_NAME)-kibana-data.\n"
 	@printf "Model caches (hf-cache, flair-cache, spacy-cache) are PRESERVED.\n"
-	@printf "Type 'yes' to continue: " && read ans && [ "$$ans" = "yes" ] || (echo "Aborted." && exit 1)
+	@read -e -r -p "Type 'yes' to continue: " ans && [ "$$ans" = "yes" ] || (echo "Aborted." && exit 1)
 	$(COMPOSE_DEV) stop elasticsearch kibana kibana_settings
 	$(COMPOSE_DEV) rm -f elasticsearch kibana kibana_settings
 	docker volume rm $(PROJECT_NAME)-es-data $(PROJECT_NAME)-kibana-data
@@ -233,5 +255,5 @@ stack-reset-elastic: ## Wipe ONLY es-data + kibana-data volumes (preserves model
 
 stack-reset-all:   ## Stop containers and DELETE volumes (model cache + ES data lost)
 	@printf "\033[31mWARNING\033[0m: this will DELETE all named volumes.\n"
-	@printf "Type 'yes' to continue: " && read ans && [ "$$ans" = "yes" ] || (echo "Aborted." && exit 1)
+	@read -e -r -p "Type 'yes' to continue: " ans && [ "$$ans" = "yes" ] || (echo "Aborted." && exit 1)
 	$(COMPOSE_DEV) down -v
