@@ -4,39 +4,21 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-This is an Elasticsearch/NLP laboratory focused on two main functionalities:
-1. **Web Crawling and Elasticsearch Indexing** - Tools for crawling web content and indexing it into Elasticsearch
-2. **Named Entity Recognition (NER)** - Multiple NLP approaches for extracting named entities from text
-3. **Keywords Extraction** - Tools for extracting keywords from text
+This is an Elasticsearch/NLP laboratory organised by thematic family
+under `themes/`:
+1. **`enrichment`** — Named Entity Recognition + Keywords extraction
+   (multiple backends, batch + REST API + Flask UI).
+2. **`semantic_search`** — bilingual EN/FR blog search prototype with
+   4 retrieval modes (`bm25`, `bm25_rerank`, `semantic`, `hybrid`).
 
-The project supports French and English text processing and provides both command-line tools and a Flask web interface for testing NER models.
-
-Codebase is organised by thematic family under `themes/` (`enrichment` = NER + Keywords today; `semantic_search` = interface stubs for upcoming KNN/hybrid/rerank work). Generic infrastructure (post-processing, ES indexer, helpers) lives under `shared/`.
+For project layout, commands, ports and Quick Starts, see
+[`README.md`](README.md).
 
 ## Key Architecture Components
 
-### NER Processing Pipeline Module
-- **Factory Pattern**: `themes/enrichment/ner/modules/nlp_ner/factory.py` - Central factory for creating NER processors
-- **Base Class**: `themes/enrichment/ner/modules/nlp_ner/base_nlp_ner.py` - Abstract base class with common entity processing logic
-- **Multiple Backends**: SpaCy, Transformers, Flair, SpaCy-LLM, and Elasticsearch NER models
-
-### Keywords Extraction Pipeline Module
-- **Factory Pattern**: `themes/enrichment/keywords/modules/nlp_keywords/factory.py` - Central factory for creating keyword extractors
-- **Base Class**: `themes/enrichment/keywords/modules/nlp_keywords/base_nlp_keywords.py` - Abstract base class with common keyword processing logic
-- **Multiple Backends**: KeyBERT, KeyLLM, TextRank, and SpaCy-based keyword extraction
-- **KeyBERT Implementation**: `themes/enrichment/keywords/modules/nlp_keywords/keybert.py` - Traditional KeyBERT with transformer models
-- **KeyLLM Implementation**: `themes/enrichment/keywords/modules/nlp_keywords/keyllm.py` - Enhanced LLM-powered keyword extraction with fallback
-
-### Web Interface
-- **Flask Shell**: `themes/enrichment/sample_web_app/app.py` - Registers the per-sub-theme blueprints
-- **NER Blueprint**: `themes/enrichment/ner/web/ner_bp.py` - NER routes + in-memory model cache
-- **Keywords Blueprint**: `themes/enrichment/keywords/web/keywords_bp.py` - Keywords routes + model cache
-- **Caching System**: Models are lazy-loaded and cached inside each blueprint to avoid reloading
-
-### Batch Processing
-- **Post-Processing Script**: `themes/enrichment/ner/scripts/crawler_post_process_ner.py` - Batch processes JSON files for NER extraction
-- **Output Formats**: JSON files or CSV summaries of entities
-- **Error Handling**: Continues processing even when individual documents fail
+See [`README.md`](README.md) (Components + Project structure) for the
+authoritative breakdown of modules, blueprints, scripts and shared
+infrastructure across both families.
 
 ## Critical rules to follow
 

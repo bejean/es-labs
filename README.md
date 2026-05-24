@@ -144,6 +144,10 @@ See [`REFERENCE_GUIDE.md`](REFERENCE_GUIDE.md) for the full list of commands and
 Bilingual EN/FR demo over the Elastic blog corpus, comparing 4 retrieval modes
 side-by-side.
 
+Specifications, implementation plan and live status (what is
+delivered, what remains, next step) :
+[`docs/specs-plan-prototype-blog-search.md`](docs/specs-plan-prototype-blog-search.md).
+
 ```bash
 cp .env.example .env             # set ES_PASSWORD, KIBANA_PASSWORD, etc.
 make build-dev
@@ -204,6 +208,7 @@ The base NER class (`themes/enrichment/ner/modules/nlp_ner/base_nlp_ner.py`) app
 
 ## Documentation
 
+- [`docs/specs-plan-prototype-blog-search.md`](docs/specs-plan-prototype-blog-search.md) — Semantic search prototype: specs + implementation plan + live status
 - [`REFERENCE_GUIDE.md`](REFERENCE_GUIDE.md) — Docker commands + functional description of pipelines
 - [`themes/enrichment/rest_api/API_DOCUMENTATION.md`](themes/enrichment/rest_api/API_DOCUMENTATION.md) — REST endpoint reference
 - [`themes/enrichment/rest_api/POSTMAN_SETUP.md`](themes/enrichment/rest_api/POSTMAN_SETUP.md) — Postman collection setup
