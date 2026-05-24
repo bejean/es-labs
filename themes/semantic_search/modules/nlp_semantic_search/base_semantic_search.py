@@ -1,4 +1,5 @@
 """Base class for the four blog search retrievers."""
+import os
 from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -20,7 +21,9 @@ class BaseSemanticSearch(ABC):
 
     @staticmethod
     def _index_for(lang: str) -> str:
-        return "blog-fr" if lang == "fr" else "blog-en"
+        if lang == "fr":
+            return os.environ.get("BLOG_INDEX_FR", "blog-fr")
+        return os.environ.get("BLOG_INDEX_EN", "blog-en")
 
     @staticmethod
     def _build_filters(filters: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
