@@ -149,7 +149,10 @@ exposed by the same `POST /api/search` endpoint:
 | `semantic`    | `semantic_text` on `body_semantic` (ELSER / E5)   | —                                                        |
 | `hybrid`      | BM25 + semantic combined by RRF                   | —                                                        |
 
-Language is auto-detected by `lang_ident_model_1` (or forced to `en`/`fr`).
+At **query** time, language is auto-detected by `lang_ident_model_1` (or forced
+to `en`/`fr`) to pick the target index. At **index** time there is no language
+detection: each source directory is already single-language and indexed directly
+into `blog-en` or `blog-fr`.
 
 **Ports**
 
@@ -161,7 +164,8 @@ Language is auto-detected by `lang_ident_model_1` (or forced to `en`/`fr`).
 ```bash
 make up-dev-search          # ES + Kibana + enrichment API/UI + search-api/search-ui
 make blog-setup             # templates + inference endpoints + FR reranker via Eland
-make blog-index             # blog-en + blog-fr through blog-router pipeline
+make index INPUT=<dir-EN> INDEX=blog-en   # ingest EN corpus (embeddings auto via semantic_text)
+make index INPUT=<dir-FR> INDEX=blog-fr   # ingest FR corpus
 make blog-status            # green
 open http://localhost:5001
 ```

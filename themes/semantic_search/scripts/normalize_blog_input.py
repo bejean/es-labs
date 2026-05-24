@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Verify that a directory of crawler post-processed JSON files is ready to be
-piped through the `blog-router` ingest pipeline.
+"""Verify that a directory of crawler post-processed JSON files is ready for
+`make index INPUT=<dir> INDEX=blog-{en|fr}` (direct per-language indexing).
 
 The post-process step (`shared/post_process/crawler_post_process.py`) already
 materialises `body` (renamed from `article`) and drops the noise fields. Each

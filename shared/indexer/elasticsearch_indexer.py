@@ -19,13 +19,14 @@ def generate_bulk_actions(docs, index_name, pipeline):
         yield action
 
 # --- Main Processing
-def main(directory, index_name, pipeline, es_host, es_username, es_password, bulk_size, max_doc, verify_certs, ca_certs):
+def main(directory, index_name, pipeline, es_host, es_username, es_password, bulk_size, max_doc, verify_certs, ca_certs, timeout):
 
     # Connect to your cluster
     es_kwargs = {
         "basic_auth": (es_username, es_password),
         "verify_certs": verify_certs,
         "ssl_show_warn": verify_certs,
+        "request_timeout": timeout,
     }
     if ca_certs:
         es_kwargs["ca_certs"] = ca_certs
@@ -54,7 +55,14 @@ def main(directory, index_name, pipeline, es_host, es_username, es_password, bul
                             print(f"bulk {bulk_count} ", end=" ")
                             batch = arr[bulk_count*bulk_size:(bulk_count+1)*bulk_size]
                             actions = generate_bulk_actions(batch, index_name, pipeline)
-                            success_count, failed_items = helpers.bulk(es, actions, stats_only=False, raise_on_error=False)
+                            success_count, failed_items = helpers.bulk(
+                                es, actions,
+                                stats_only=False,
+                                raise_on_error=False,
+                                max_retries=3,
+                                initial_backoff=2,
+                                max_backoff=60,
+                            )
 
                             if failed_items:
                                 print(f"Warning: Error processing bulk {bulk_count}: {failed_items[0]['index']['error']['reason']}")
@@ -65,7 +73,7 @@ def main(directory, index_name, pipeline, es_host, es_username, es_password, bul
                                 break
 
                         except Exception as e:
-                            print(f"Error processing bulk {bulk_count}: {e}")
+                            print(f"Error processing bulk {bulk_count}: {type(e).__name__}: {e}")
 
                     print(f"")
 
@@ -93,7 +101,9 @@ if __name__ == "__main__":
     parser.add_argument('--pipeline', required=False, type=str,
                         help="Ingest pipeline")
     parser.add_argument("--bulk_size", required=False, default=10, type=int,
-                        help="ES bulk size")
+                        help="ES bulk size (for semantic_text indices using ELSER/E5, prefer --bulk_size 5 to reduce inference pressure per request)")
+    parser.add_argument("--timeout", required=False, default=120, type=int,
+                        help="Per-request timeout in seconds (raise for semantic_text indices using ELSER/E5).")
     parser.add_argument("--max_doc", required=False, default=0, type=int,
                         help="maximum number of document to be indexed (0 means no limit)")
     parser.add_argument("--no-verify-certs", required=False, action="store_true",
@@ -112,9 +122,10 @@ if __name__ == "__main__":
     pipeline = args.pipeline
     verify_certs = not args.no_verify_certs
     ca_certs = args.ca_cert
+    timeout = args.timeout
 
     if not os.path.exists(directory):
         print(f"Error: Input directory not found {directory}")
         exit()
 
-    main(directory, index_name, pipeline, es_host, es_username, es_password, bulk_size, max_doc, verify_certs, ca_certs)
+    main(directory, index_name, pipeline, es_host, es_username, es_password, bulk_size, max_doc, verify_certs, ca_certs, timeout)

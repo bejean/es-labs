@@ -134,11 +134,6 @@ curl -sS $ES_AUTH -X PUT "$ES_URL/_inference/text_embedding/e5-multi" \
 curl -sS $ES_AUTH -X PUT "$ES_URL/_inference/rerank/rerank-en" \
      -H 'Content-Type: application/json' \
      -d @elasticsearch/inference-endpoints/rerank-en.json
-
-# 4. Ingest pipeline (lang_ident → set _index=blog-{en|fr})
-curl -sS $ES_AUTH -X PUT "$ES_URL/_ingest/pipeline/blog-router" \
-     -H 'Content-Type: application/json' \
-     -d @elasticsearch/pipelines/blog-router.json
 ```
 
 ### 3.2 FR reranker (optional, via Eland) — `make blog-setup-rerank-fr`
@@ -174,12 +169,14 @@ make index \
 ## 5. Re-index the blog corpus (EN + FR)
 
 ```bash
-make blog-index        # = blog-index-en + blog-index-fr
+make index INPUT=<dir-EN> INDEX=blog-en
+make index INPUT=<dir-FR> INDEX=blog-fr
 ```
 
-The two corpora are sent to the virtual `blog-bootstrap` index; the
-`blog-router` ingest pipeline runs `lang_ident_model_1` and re-routes documents
-to `blog-en` or `blog-fr` automatically. Non EN/FR documents are dropped.
+Each source directory holds documents of a single language, so they are indexed
+directly into the already-typed `blog-en` / `blog-fr` indices — no ingest
+pipeline and no language detection. The `body_semantic` (`semantic_text`) field
+triggers ELSER / E5 embedding generation automatically at index time.
 
 Verify:
 

@@ -5,7 +5,6 @@
 #   1. Component templates  : blog-settings, blog-mappings-common, blog-mappings-en, blog-mappings-fr
 #   2. Index templates      : blog-en-template, blog-fr-template
 #   3. Inference endpoints  : elser-en (sparse), e5-multi (dense), rerank-en (rerank)
-#   4. Ingest pipeline      : blog-router
 #
 # Eland-only step (FR reranker `rerank-fr`) is handled separately by
 # `make blog-setup-rerank-fr` once the Hugging Face model has been imported.
@@ -42,7 +41,12 @@ ensure_inference() {
   code="$(curl -sS -o /dev/null -w '%{http_code}' "${AUTH[@]}" \
             "${ES_URL}/_inference/${kind}/${name}")"
   if [[ "$code" == "200" ]]; then
-    echo "  inference '${name}' (${kind}) already exists, skipping"
+    echo "  POST _inference/${kind}/${name}/_update  ←  ${file##*/}"
+    curl -sS -X POST "${ES_URL}/_inference/${kind}/${name}/_update" "${AUTH[@]}" "${HDR[@]}" \
+         --data-binary "@${file}" \
+         --fail-with-body \
+      || echo "  WARN: _update rejected — run 'make blog-reset-inference' if you bumped num_threads"
+    echo
     return
   fi
   echo "  PUT _inference/${kind}/${name}  ←  ${file##*/}  (downloading trained model — be patient)"
@@ -65,9 +69,6 @@ echo "==> 3. Inference endpoints"
 ensure_inference "sparse_embedding" "elser-en"  "${ROOT}/inference-endpoints/elser-en.json"
 ensure_inference "text_embedding"   "e5-multi"  "${ROOT}/inference-endpoints/e5-multi.json"
 ensure_inference "rerank"           "rerank-en" "${ROOT}/inference-endpoints/rerank-en.json"
-
-echo "==> 4. Ingest pipeline"
-put "/_ingest/pipeline/blog-router" "${ROOT}/pipelines/blog-router.json"
 
 echo
 echo "Done. Verify with:"

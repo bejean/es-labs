@@ -87,7 +87,7 @@ ElasticStack_ia/labs/
 │   ├── components/                      # Reusable component templates (crawler-* + blog-*)
 │   ├── index-templates/                 # crawler-*, crawler_ner-*, crawler_semantic-*, blog-{en,fr}-template
 │   ├── inference-endpoints/             # elser-en, e5-multi, rerank-en, rerank-fr, lang-ident
-│   ├── pipelines/                       # crawler-ner.json + blog-router.json
+│   ├── pipelines/                       # crawler-ner.json
 │   ├── scripts/setup-blog-stack.sh      # Bootstrap of every artefact above
 │   └── README.md                        # Install order + curl commands
 ├── elastic-start-local/                 # Standalone ES/Kibana stack (kept for reference)
@@ -149,7 +149,8 @@ cp .env.example .env             # set ES_PASSWORD, KIBANA_PASSWORD, etc.
 make build-dev
 make up-dev-search               # adds search-api (8001) + search-ui (5001)
 make blog-setup                  # templates + inference endpoints + FR reranker (Eland)
-make blog-index                  # ingest blog-en + blog-fr through blog-router
+make index INPUT=<dir-EN> INDEX=blog-en   # ingest the EN corpus (embeddings auto via semantic_text)
+make index INPUT=<dir-FR> INDEX=blog-fr   # ingest the FR corpus
 ```
 
 Open <http://localhost:5001>. Functional details: see

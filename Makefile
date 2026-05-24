@@ -18,7 +18,7 @@ SHELL := /bin/bash
         keywords-keybert keywords-textrank test-keywords \
         semantic-index-embeddings semantic-rerank-eval \
         blog-setup blog-setup-templates blog-setup-inference blog-setup-rerank-fr \
-        blog-index blog-index-en blog-index-fr blog-status blog-reset search-logs \
+        blog-status blog-reset blog-reset-inference search-logs \
         index crawl crawl-test-url crawl-post-process crawler-setup crawler-status stack-reset-elastic stack-reset-all
 
 help:              ## List available targets
@@ -98,9 +98,6 @@ semantic-rerank-eval:      ## Stub (NOT IMPLEMENTED): cross-encoder rerank evalu
 	@echo "semantic-rerank-eval: not implemented yet — see themes/semantic_search/scripts/README.md"
 
 # === Blog search prototype =======================================================
-BLOG_EN_INPUT ?= ./data/output.save/elastic-search-labs-blog-en/clean
-BLOG_FR_INPUT ?= ./data/output.save/elastic-search-labs-blog-fr/clean
-
 # Run inside the runner container so paths resolve as /app/…
 ES_URL_INTERNAL    = $(ES_HOST)
 ES_PASSWORD_VALUE  = $(ES_PASSWORD)
@@ -111,7 +108,7 @@ up-dev-search:     ## Start the dev stack including search-api + search-ui
 up-prod-search:    ## Start the prod stack including search-api + search-ui
 	$(COMPOSE_PROD) up -d elasticsearch kibana rest_api web_app search_api search_ui
 
-blog-setup-templates: ## Install blog component + index templates + blog-router pipeline
+blog-setup-templates: ## Install blog component + index templates + inference endpoints (no pipeline)
 	$(COMPOSE_DEV) run --rm \
 	  -e ES_URL="$(ES_URL_INTERNAL)" -e ES_USER=elastic -e ES_PASSWORD="$(ES_PASSWORD_VALUE)" \
 	  runner bash elasticsearch/scripts/setup-blog-stack.sh
@@ -120,33 +117,25 @@ blog-setup-inference: ## Idempotent: ensures elser-en / e5-multi / rerank-en / l
 	@echo "Inference endpoints are created together with the templates by blog-setup-templates."
 	@echo "Run \`make blog-status\` to verify."
 
-blog-setup-rerank-fr: ## Import BAAI/bge-reranker-v2-m3 via Eland + create rerank-fr endpoint
+blog-setup-rerank-fr: ## Import BAAI/bge-reranker-v2-m3 via Eland + create/update rerank-fr endpoint
 	$(COMPOSE_DEV) --profile tools run --rm \
 	  -e HUB_MODEL_ID=BAAI/bge-reranker-v2-m3 -e TASK_TYPE=text_similarity eland
-	curl -sS -X PUT "http://localhost:9200/_inference/rerank/rerank-fr?timeout=5m" \
-	  -u elastic:$(ES_PASSWORD) -H 'Content-Type: application/json' \
-	  --data-binary @elasticsearch/inference-endpoints/rerank-fr.json
+	@if curl -sS -o /dev/null -w '%{http_code}' -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/rerank/rerank-fr" | grep -q 200; then \
+	  echo "POST _inference/rerank/rerank-fr/_update" ; \
+	  curl -sS -X POST "http://localhost:9200/_inference/rerank/rerank-fr/_update" \
+	    -u elastic:$(ES_PASSWORD) -H 'Content-Type: application/json' \
+	    --data-binary @elasticsearch/inference-endpoints/rerank-fr.json --fail-with-body ; \
+	else \
+	  echo "PUT _inference/rerank/rerank-fr" ; \
+	  curl -sS -X PUT "http://localhost:9200/_inference/rerank/rerank-fr?timeout=5m" \
+	    -u elastic:$(ES_PASSWORD) -H 'Content-Type: application/json' \
+	    --data-binary @elasticsearch/inference-endpoints/rerank-fr.json ; \
+	fi
 	@echo
 
 blog-setup:        ## Run blog-setup-templates then blog-setup-rerank-fr
 	$(MAKE) blog-setup-templates
 	$(MAKE) blog-setup-rerank-fr
-
-blog-index-en:     ## Index the EN blog corpus through blog-router (override BLOG_EN_INPUT to point elsewhere)
-	$(COMPOSE_DEV) run --rm runner \
-	  python shared/indexer/elasticsearch_indexer.py \
-	    --input $(BLOG_EN_INPUT) --index blog-bootstrap --pipeline blog-router \
-	    --host $(ES_HOST) --user elastic --password $(ES_PASSWORD)
-
-blog-index-fr:     ## Index the FR blog corpus through blog-router (override BLOG_FR_INPUT to point elsewhere)
-	$(COMPOSE_DEV) run --rm runner \
-	  python shared/indexer/elasticsearch_indexer.py \
-	    --input $(BLOG_FR_INPUT) --index blog-bootstrap --pipeline blog-router \
-	    --host $(ES_HOST) --user elastic --password $(ES_PASSWORD)
-
-blog-index:        ## Index both EN and FR corpora
-	$(MAKE) blog-index-en
-	$(MAKE) blog-index-fr
 
 blog-status:       ## Show blog indices, trained models and inference endpoints
 	@echo "==> Indices (blog-*)" ;\
@@ -156,11 +145,10 @@ blog-status:       ## Show blog indices, trained models and inference endpoints
 	@echo "==> Inference endpoints" ;\
 	  curl -sS -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/_all?pretty" || true
 
-blog-reset:        ## DELETE blog indices, pipeline, templates and inference endpoints (asks for confirmation)
-	@printf "\033[31mWARNING\033[0m: deletes blog-* indices, pipelines, templates and inference endpoints.\n"
+blog-reset:        ## DELETE blog indices, templates and inference endpoints (asks for confirmation)
+	@printf "\033[31mWARNING\033[0m: deletes blog-* indices, templates and inference endpoints.\n"
 	@read -e -r -p "Type 'yes' to continue: " ans && [ "$$ans" = "yes" ] || (echo "Aborted." && exit 1)
 	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/blog-*"
-	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_ingest/pipeline/blog-router"
 	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_index_template/blog-en-template"
 	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_index_template/blog-fr-template"
 	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_component_template/blog-mappings-en"
@@ -173,14 +161,28 @@ blog-reset:        ## DELETE blog indices, pipeline, templates and inference end
 	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/rerank/rerank-fr"
 	@echo
 
+blog-reset-inference: ## DELETE only the 4 inference endpoints (force=true) — used when bumping num_threads
+	@printf "\033[31mWARNING\033[0m: deletes inference endpoints (force). Indices keep their semantic_text data but search will fail until endpoints are recreated.\n"
+	@read -e -r -p "Type 'yes' to continue: " ans && [ "$$ans" = "yes" ] || (echo "Aborted." && exit 1)
+	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/sparse_embedding/elser-en?force=true"
+	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/text_embedding/e5-multi?force=true"
+	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/rerank/rerank-en?force=true"
+	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/rerank/rerank-fr?force=true"
+	@echo "Now run: make blog-setup-templates && make blog-setup-rerank-fr"
+
 search-logs:       ## Tail logs of search-api + search-ui
 	$(COMPOSE_DEV) logs -f search_api search_ui
 
 # === Shared / Generic ===========================================================
-index:             ## Index docs in ES: make index INPUT=./data INDEX=mon_index
+index:             ## Index docs in ES (interactive prompts for input + index)
+	@read -e -r -p "Input directory (e.g. ./data/output-clean/my-corpus): " inp; \
+	[ -n "$$inp" ] || { echo "ERROR: input directory is required." >&2; exit 1; }; \
+	[ -d "$$inp" ] || { echo "ERROR: input directory '$$inp' not found." >&2; exit 1; }; \
+	read -e -r -p "Elasticsearch index name (e.g. labs_default): " idx; \
+	[ -n "$$idx" ] || { echo "ERROR: index name is required." >&2; exit 1; }; \
 	$(COMPOSE_DEV) run --rm runner \
 	    python shared/indexer/elasticsearch_indexer.py \
-	    --input $(INPUT) --index $(INDEX) \
+	    --input "$$inp" --index "$$idx" \
 	    --host $(ES_HOST) --user elastic --password $(ES_PASSWORD)
 
 crawler-setup:     ## Install crawler component + index templates + crawler-ner pipeline

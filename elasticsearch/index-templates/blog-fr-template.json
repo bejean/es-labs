@@ -1,5 +1,5 @@
 {
-  "index_patterns": ["blog-fr*"],
+  "index_patterns": ["*-blog-fr"],
   "composed_of":   ["blog-settings", "blog-mappings-common", "blog-mappings-fr"],
   "priority": 300,
   "version": 1,

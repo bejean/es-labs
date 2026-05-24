@@ -1,6 +1,7 @@
 {
   "template": {
     "mappings": {
+      "dynamic": false,
       "properties": {
         "url":              { "type": "keyword" },
         "url_host":         { "type": "keyword" },

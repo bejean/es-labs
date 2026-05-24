@@ -118,9 +118,7 @@ elasticsearch/
 │   ├── e5-multi.json                # .multilingual-e5-small (text_embedding)
 │   ├── rerank-en.json               # .rerank-v1         (rerank)
 │   ├── rerank-fr.json               # bge-reranker-v2-m3 (rerank — Eland)
-│   └── lang-ident.json              # lang_ident_model_1 (built-in deployment)
-├── pipelines/
-│   └── blog-router.json             # lang_ident → set _index=blog-{en|fr} → drop others
+│   └── lang-ident.json              # lang_ident_model_1 (query-time language detection)
 └── scripts/
     └── setup-blog-stack.sh          # bootstraps everything above (idempotent)
 ```
@@ -128,15 +126,16 @@ elasticsearch/
 ### Install order
 
 ```bash
-# 1. Templates + inference + ingest pipeline
+# 1. Templates + inference endpoints
 ES_URL=http://localhost:9200 ES_PASSWORD=elastic \
   bash elasticsearch/scripts/setup-blog-stack.sh
 
 # 2. (optional) FR reranker via Eland — NOT part of the 100% native stack (see spec §6)
 make blog-setup-rerank-fr
 
-# 3. Index the bilingual corpus through blog-router
-make blog-index   # = blog-index-en + blog-index-fr
+# 3. Index each single-language corpus directly (embeddings auto via semantic_text)
+make index INPUT=<dir-EN> INDEX=blog-en
+make index INPUT=<dir-FR> INDEX=blog-fr
 
 # 4. Verify
 make blog-status
@@ -156,12 +155,6 @@ curl -sS -u elastic:$ES_PASSWORD \
      "$ES_URL/_index_template/_simulate_index_template/blog-en-test?pretty"
 curl -sS -u elastic:$ES_PASSWORD \
      "$ES_URL/_index_template/_simulate_index_template/blog-fr-test?pretty"
-
-# Pipeline dry-run
-curl -sS -u elastic:$ES_PASSWORD -H 'Content-Type: application/json' \
-     "$ES_URL/_ingest/pipeline/blog-router/_simulate?pretty" \
-     -d '{"docs":[{"_source":{"body":"This is a sample English sentence."}},
-                   {"_source":{"body":"Ceci est une phrase d''exemple en français."}}]}'
 ```
 
 ### Notes

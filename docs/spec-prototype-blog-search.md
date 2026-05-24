@@ -39,7 +39,11 @@ Articles de blog Elastic au format JSON (crawl existant). Exemple de document :
 
 ### Langue
 
-Non fournie dans la source → **détection à l'ingest** (modèle natif ES `lang_ident_model_1`). Routage vers index `blog-en` ou `blog-fr`. Autres langues → rejet par défaut (sortie ingest).
+Chaque répertoire source ne contient que des documents d'une seule langue et
+l'index cible est déjà typé par langue. L'indexation se fait donc **directement**
+dans `blog-en` ou `blog-fr` (`make index INPUT=<dir> INDEX=blog-{en|fr}`), **sans
+détection de langue à l'ingest**. Le modèle natif ES `lang_ident_model_1` n'est
+utilisé qu'à la **requête** pour router la recherche (voir §6 de l'API).
 
 ## 3. Fonctionnalités — 4 modes de recherche
 
@@ -64,7 +68,7 @@ Sortie : liste de hits `{id, title, url, snippet, score, publication_date, autho
 - **FR sémantique** : multilingual-E5-small (`.multilingual-e5-small`) — dense embeddings
 - **EN rerank** : Elastic Rerank (`.rerank-v1`)
 - **FR rerank** : voir §6 (limitation)
-- **Détection langue** : `lang_ident_model_1`
+- **Détection langue (à la requête uniquement)** : `lang_ident_model_1`
 
 ### Inference endpoints à créer
 
@@ -74,7 +78,7 @@ PUT _inference/text_embedding/e5-multi          (model .multilingual-e5-small)
 PUT _inference/rerank/rerank-en                 (model .rerank-v1)
 ```
 
-Tous avec `num_allocations: 1`, `num_threads: 1` (mono-node dev).
+Tous avec `num_allocations: 1`, `num_threads: 2` (mono-node dev multi-cœur). Pour modifier ces valeurs, éditer les JSON dans `elasticsearch/inference-endpoints/`. `make blog-setup-templates` détecte les endpoints existants et appelle `_update` ; un bump de `num_threads` peut nécessiter `make blog-reset-inference` puis re-setup (limitation de l'API `_update`).
 
 > Note ES 9.4 : les modèles ELSER, E5 multilingue et Elastic Rerank sont fournis nativement et téléchargés à la demande lors du `PUT _inference/...`. Aucune importation Eland nécessaire.
 
@@ -96,11 +100,16 @@ Tous avec `num_allocations: 1`, `num_threads: 1` (mono-node dev).
 
 Identique mais analyzer `french` et `inference_id: e5-multi`.
 
-### Ingest pipeline `blog-router`
+### Indexation directe par langue
 
-1. Processor `inference` avec `lang_ident_model_1` sur `body` → produit `ml.inference.predicted_value`.
-2. Processor `set` : `_index = blog-{lang}` si `lang ∈ {en, fr}`, sinon `drop`.
-3. Processor `remove` : nettoyer `links`, `url_port`, `url_scheme`, `url_path_dir*`.
+Pas de pipeline d'ingest. Chaque corpus mono-langue est indexé directement dans
+`blog-en` ou `blog-fr` via `make index INPUT=<dir> INDEX=blog-{en|fr}`.
+
+- Les embeddings (ELSER / E5) sont générés automatiquement par le champ
+  `body_semantic` (`semantic_text`) au moment de l'indexation.
+- Les champs d'échafaudage du crawler (`links`, `url_port`, `url_scheme`,
+  `url_path_dir*`, …) ne sont pas indexés grâce à `"dynamic": false` dans le
+  mapping commun ; ils restent disponibles dans `_source`.
 
 ## 6. Limitations connues à documenter
 
@@ -172,7 +181,7 @@ Pas imposée, à proposer par Claude Code. Suggestion minimale :
 - **ES** : 9.4.1 (image officielle `docker.elastic.co/elasticsearch/elasticsearch:9.4.1`)
 - **Backend** : Python (FastAPI) ou Node — proxy vers ES, expose `/search?q=...&mode=...&lang=...`
 - **Frontend** : page HTML/JS simple avec sélecteur de mode et affichage côte-à-côte (comparaison de modes) — optionnel
-- **Loader** : script d'ingestion des JSON via `_bulk` avec pipeline `blog-router`
+- **Loader** : script d'ingestion des JSON via `_bulk` directement dans `blog-en` / `blog-fr` (pas de pipeline)
 
 ## 9. Livrables attendus
 
