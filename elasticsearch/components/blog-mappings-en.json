@@ -23,6 +23,10 @@
         "body_semantic": {
           "type": "semantic_text",
           "inference_id": "elser-en"
+        },
+        "rerank_text": {
+          "type": "text",
+          "analyzer": "english"
         }
       }
     }

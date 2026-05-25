@@ -12,7 +12,7 @@ Démontrer 4 stratégies de recherche sur un corpus d'articles de blog Elastic b
 > Document vivant : mis à jour après **chaque demande traitée**
 > (cf. règle mémoire projet `feedback-spec-plan-update`).
 >
-> Dernière mise à jour : 2026-05-25 — `feat_semantic_search` @ 62f10e7
+> Dernière mise à jour : 2026-05-25 — `feat_semantic_search` @ b5d37b1
 >
 > **Priorité des dettes `followups-out-of-scope`** : les items archivés
 > comme « hors périmètre » sont **différés par défaut, non prioritaires** ;
@@ -24,14 +24,15 @@ Démontrer 4 stratégies de recherche sur un corpus d'articles de blog Elastic b
 - Mode `bm25` (FR/EN) : **livré** — `themes/semantic_search/modules/nlp_semantic_search/bm25.py` (`multi_match` sur `title^3, meta_description^2, headings^2, body`).
 - Mode `semantic` (EN ELSER / FR E5) : **livré** — `semantic.py` (clause `semantic` sur `body_semantic`, inference auto via `semantic_text`).
 - Mode `hybrid` (RRF) : **livré** — `hybrid.py` (`retriever.rrf` BM25 + semantic, `rank_window_size=50`, `rank_constant=60`).
-- Mode `bm25_rerank` EN : **livré** — `bm25_rerank.py` (`text_similarity_reranker`, `inference_id=rerank-en`, `rank_window_size=10`). La réduction de la fenêtre (50→10) a aussi fait passer le rerank EN de ≈ 29,7 s à ≈ 6,5 s.
-- Mode `bm25_rerank` FR : **livré / fonctionnel** — endpoint `rerank-fr` (BAAI/bge-reranker-v2-m3) répond 200 en ≈ 15–17 s (à chaud), sous la limite serveur ES de 30 s. **Cause racine identifiée** (mesurée, pas supposée) : le modèle était importé avec `max_sequence_length: 8192` et notait les `body` d'articles entiers (4,7k–26,7k caractères) → ≈ 6–12 s/doc en CPU ; ni `num_threads` ni la réduction de fenêtre seuls ne suffisaient. **Déblocage serveur appliqué** : (1) ré-import Eland avec `--max-model-input-length 512` (troncature `truncate:second` du body à ≈ 512 tokens → ≈ 1,5 s/doc) ; (2) `rerank-fr` recréé à `num_threads=4` (après arrêt du déploiement orphelin `baai__bge-reranker-v2-m3` créé par `--start`, et du défaut inutilisé `.elser-2-elasticsearch`, pour tenir le budget ML 16/16) ; (3) `RERANK_WINDOW` 50→10. Caveat : la **toute première** inférence après (re)déploiement (chargement/JIT du modèle) dépasse 30 s et échoue une fois ; les requêtes suivantes passent (cf. [[rerank-fr-client-timeout]]).
+- Mode `bm25_rerank` EN : **livré** — `bm25_rerank.py` (`text_similarity_reranker`, `inference_id=rerank-en`, `rank_window_size=20`). Le reranker note désormais le champ court **`rerank_text`** (titre + meta_description), plus le `body` entier → ≈ 0,3 s mesuré (au lieu de ≈ 6,5 s). La réduction de fenêtre antérieure (50→10) avait déjà fait passer le rerank EN de ≈ 29,7 s à ≈ 6,5 s ; sur texte court, la fenêtre a été relevée à 20 (meilleure couverture, large marge sous 30 s).
+- Mode `bm25_rerank` FR : **livré / fonctionnel** — endpoint `rerank-fr` (BAAI/bge-reranker-v2-m3) répond 200 en ≈ 15–17 s (à chaud), sous la limite serveur ES de 30 s. **Cause racine identifiée** (mesurée, pas supposée) : le modèle était importé avec `max_sequence_length: 8192` et notait les `body` d'articles entiers (4,7k–26,7k caractères) → ≈ 6–12 s/doc en CPU ; ni `num_threads` ni la réduction de fenêtre seuls ne suffisaient. **Déblocage serveur appliqué** : (1) ré-import Eland avec `--max-model-input-length 512` (troncature `truncate:second` du body à ≈ 512 tokens → ≈ 1,5 s/doc) ; (2) `rerank-fr` recréé à `num_threads=4` (après arrêt du déploiement orphelin `baai__bge-reranker-v2-m3` créé par `--start`, et du défaut inutilisé `.elser-2-elasticsearch`, pour tenir le budget ML 16/16) ; (3) `RERANK_WINDOW` 50→10. **Amélioration ultérieure (2026-05-25)** : le reranker note désormais le champ court **`rerank_text`** (titre + meta_description) au lieu du `body` entier → **mesuré ≈ 0,3 s à chaud** (EN et FR), `RERANK_WINDOW` relevé à 20, plus de risque de timeout serveur et le caveat cold-start ci-dessous s'efface largement (texte court à charger/JIT ; cold-start FR mesuré ≈ 5 s, sous 30 s). **Caveat opérationnel** : `text_similarity_reranker` lit `rerank_text` dans le `_source` et **écarte des résultats les documents qui n'ont pas ce champ** ; tant que `make blog-setup-rerank-text` n'a pas peuplé l'intégralité d'un index, `bm25_rerank` y renvoie des résultats incomplets (voire vides). À lancer en entier avant de s'appuyer sur ce mode. Caveat historique : la **toute première** inférence après (re)déploiement (chargement/JIT du modèle) dépassait 30 s et échouait une fois ; les requêtes suivantes passent (cf. [[rerank-fr-client-timeout]]).
 - Infra : **livré** — `docker-compose.yml` services `search_api` (FastAPI, 8001) + `search_ui` (Flask proxy, 5001) ; index templates `blog-en`/`blog-fr` (`elasticsearch/index-templates/`) + composants (`elasticsearch/components/blog-*`) ; 4 endpoints d'inférence (`elasticsearch/inference-endpoints/{elser-en,e5-multi,rerank-en,rerank-fr}.json`) installés via `make blog-setup` (`elasticsearch/scripts/setup-blog-stack.sh`), déployés à `num_threads=4` chacun (budget ML 16/16, après arrêt du défaut inutilisé `.elser-2-elasticsearch` et de l'orphelin `baai__bge-reranker-v2-m3`) ; le reranker FR est ré-importé via le service `eland` avec `--max-model-input-length 512 --clear-previous` (plus de `--start`, qui créait un déploiement orphelin) ; cibles `blog-setup-templates`, `blog-setup-rerank-fr`, `blog-setup-inference`, `blog-status`, `blog-reset`, `blog-reset-inference`.
 - Indexation : **livré** — indexation directe par langue (pas de pipeline) via `make index INPUT=<dir> INDEX=blog-{en|fr}` ; sanity-check `themes/semantic_search/scripts/normalize_blog_input.py`.
 - API : **livré** — `themes/semantic_search/rest_api/rest_api.py` (`POST /api/search`, `/api/health`) + `search_router.py` (dispatch via `NlpSemanticSearchFactory`, détection langue `auto` via `lang_ident_model_1` en mode legacy `_ml/trained_models/.../_infer`). Client ES construit avec `request_timeout=60` (`_build_es_client()`) — lève le plafond client de 10 s (nécessaire mais pas suffisant seul pour le rerank). Les 8 combos (`bm25`/`semantic`/`hybrid`/`bm25_rerank` × EN/FR) répondent 200 avec hits ; modes rapides < 500 ms, rerank EN ≈ 6,5 s, rerank FR ≈ 15–17 s (cf. [[rerank-fr-client-timeout]]).
 - UI : **livré** — `themes/semantic_search/web/search_bp.py` (Flask blueprint proxy `/api/search-proxy` → FastAPI) + template `web/templates/index.html` (comparaison de modes côte-à-côte).
 
 ### Reste à faire
+- **Peupler `rerank_text` sur l'intégralité des index** (`make blog-setup-rerank-text`) : au 2026-05-25 seuls ~91 docs (candidats des requêtes de démo) sont peuplés ; le `text_similarity_reranker` **écarte les docs sans `rerank_text`**, donc `bm25_rerank` renvoie des résultats incomplets hors de ces requêtes. Bulk différé car `_update_by_query` re-déclenche l'inférence `semantic_text` (≈ 2,16 s/doc mesuré → ≈ 2–3h CPU sur 3615 EN + 1291 FR, risque OOM). À lancer en heures creuses (throttle `requests_per_second` conseillé). Cf. [[followups-out-of-scope]] §8.
 - Lisser le **cold-start** du reranker FR : la première inférence après (re)déploiement de `rerank-fr` dépasse 30 s (chargement/JIT du modèle) et échoue une fois avant que les requêtes ne passent. Piste : requête de préchauffage (warmup) à la fin de `make blog-setup-rerank-fr`. Caveat documenté, non bloquant. Cf. [[rerank-fr-client-timeout]].
 - Migrer `_detect_lang` vers l'Inference API moderne (`POST /_inference/text_classification/lang-ident`) au lieu de l'appel legacy `_ml/trained_models/lang_ident_model_1/_infer` ; brancher `lang-ident.json` dans `setup-blog-stack.sh` (cf. [[followups-out-of-scope]] §3).
 - Évaluation quantitative (nDCG, recall) avec un set de jugements — déclaré hors v1 dans §10, à reclasser quand jugé prioritaire.
@@ -121,6 +122,7 @@ Tous avec `num_allocations: 1`, `num_threads: 2` (mono-node dev multi-cœur). Po
 - `title` : `text`, analyzer `english`, sous-champ `.kw` keyword
 - `body` : `text`, analyzer `english`, `copy_to: body_semantic`
 - `body_semantic` : `semantic_text`, `inference_id: elser-en`
+- `rerank_text` : `text`, analyzer `english` (FR : `french`) — dérivé de `title` + `". "` + `meta_description`, **matérialisé après indexation** (cible `make blog-setup-rerank-text`), utilisé par `bm25_rerank`. Pas de `copy_to` : le `text_similarity_reranker` lit le texte à reranker depuis le `_source`, où un champ alimenté par `copy_to` n'est pas stocké.
 - `meta_description` : `text`, analyzer `english`
 - `headings` : `text`, analyzer `english`
 - `url`, `url_host` : `keyword`
@@ -142,6 +144,10 @@ Pas de pipeline d'ingest. Chaque corpus mono-langue est indexé directement dans
 - Les champs d'échafaudage du crawler (`links`, `url_port`, `url_scheme`,
   `url_path_dir*`, …) ne sont pas indexés grâce à `"dynamic": false` dans le
   mapping commun ; ils restent disponibles dans `_source`.
+- Le champ `rerank_text` (consommé par `bm25_rerank`) est **matérialisé après
+  indexation** via `make blog-setup-rerank-text` (PUT `_mapping` + `_update_by_query`
+  Painless : `title` + `". "` + `meta_description`). Ordre : `make blog-setup` →
+  `make index …` → **`make blog-setup-rerank-text`** ; à relancer après tout ré-index.
 
 ## 6. Limitations connues à documenter
 
@@ -205,7 +211,7 @@ POST /_license/start_trial?acknowledge=true
 - Query BM25 : < 20 ms
 - Query semantic : 50–150 ms (inférence query incluse)
 - Query hybrid : 80–200 ms
-- Query bm25_rerank (`rank_window_size=10`, CPU) : EN ≈ 6,5 s, FR ≈ 15–17 s à chaud (cross-encoder lourd ; cf. §6)
+- Query bm25_rerank (`rank_window_size=20`, champ court `rerank_text`, CPU) : **mesuré** EN ≈ 0,3 s, FR ≈ 0,3 s à chaud ; cold-start FR ≈ 5 s à la **première** inférence après (re)déploiement du reranker — largement sous la limite serveur 30 s (cf. §6). Avant le passage au champ court (rerank du `body` entier, fenêtre 10) : EN ≈ 6,5 s, FR ≈ 15–17 s à chaud.
 
 ### Risques mono-node
 
@@ -263,10 +269,9 @@ Pas imposée, à proposer par Claude Code. Suggestion minimale :
   "retriever": {
     "text_similarity_reranker": {
       "retriever": { "standard": { "query": { "multi_match": { "...": "..." }}}},
-      "field": "body",
+      "field": "rerank_text",
       "inference_id": "rerank-en",
-      "rank_window_size": 10,
-      "min_score": 0.3
+      "rank_window_size": 20
     }
   }
 }

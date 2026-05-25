@@ -9,7 +9,7 @@ from .base_semantic_search import BaseSemanticSearch, HIGHLIGHT_CFG
 from .bm25 import build_bm25_query
 
 
-RERANK_WINDOW = 10
+RERANK_WINDOW = 20
 
 
 class Bm25RerankRetriever(BaseSemanticSearch):
@@ -32,7 +32,7 @@ class Bm25RerankRetriever(BaseSemanticSearch):
                             "query": build_bm25_query(query, self._build_filters(filters))
                         }
                     },
-                    "field": "body",
+                    "field": "rerank_text",
                     "inference_id": inference_id,
                     "inference_text": query,
                     "rank_window_size": RERANK_WINDOW,

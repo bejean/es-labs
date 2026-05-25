@@ -18,6 +18,7 @@ SHELL := /bin/bash
         keywords-keybert keywords-textrank test-keywords \
         semantic-index-embeddings semantic-rerank-eval \
         blog-setup blog-setup-templates blog-setup-inference blog-setup-rerank-fr \
+        blog-setup-rerank-text \
         blog-status blog-reset blog-reset-inference search-logs \
         index crawl crawl-test-url crawl-post-process crawler-setup crawler-status stack-reset-elastic stack-reset-all
 
@@ -136,6 +137,19 @@ blog-setup-rerank-fr: ## Import BAAI/bge-reranker-v2-m3 via Eland + create/updat
 blog-setup:        ## Run blog-setup-templates then blog-setup-rerank-fr
 	$(MAKE) blog-setup-templates
 	$(MAKE) blog-setup-rerank-fr
+
+blog-setup-rerank-text: ## Post-index: materialize rerank_text (title + ". " + meta_description) into _source on *-blog-{en,fr}
+	@for lang in en fr; do \
+	  if [ "$$lang" = en ]; then analyzer=english; else analyzer=french; fi; \
+	  echo "==> *-blog-$$lang : PUT _mapping rerank_text (text, $$analyzer)" ; \
+	  curl -sS -X PUT -u elastic:$(ES_PASSWORD) -H 'Content-Type: application/json' \
+	    "http://localhost:9200/*-blog-$$lang/_mapping" --fail-with-body \
+	    -d "{\"properties\":{\"rerank_text\":{\"type\":\"text\",\"analyzer\":\"$$analyzer\"}}}" ; echo ; \
+	  echo "==> *-blog-$$lang : _update_by_query rerank_text = title + '. ' + meta_description" ; \
+	  curl -sS -X POST -u elastic:$(ES_PASSWORD) -H 'Content-Type: application/json' \
+	    "http://localhost:9200/*-blog-$$lang/_update_by_query?conflicts=proceed" --fail-with-body \
+	    -d "{\"script\":{\"lang\":\"painless\",\"source\":\"String t = ctx._source.title != null ? ctx._source.title : ''; String m = ctx._source.meta_description != null ? ctx._source.meta_description : ''; ctx._source.rerank_text = m.isEmpty() ? t : t + '. ' + m;\"}}" ; echo ; \
+	done
 
 blog-status:       ## Show blog indices, trained models and inference endpoints
 	@echo "==> Indices (blog-*)" ;\
