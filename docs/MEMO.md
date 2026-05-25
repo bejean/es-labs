@@ -211,4 +211,29 @@ curl -X POST "http://localhost:5601/api/data_views/data_view" \
     }
   }' \
   -k -u elastic:elastic
+  
+  curl -X POST "http://localhost:5601/api/data_views/data_view" \
+  -H "Content-Type: application/json" \
+  -H "kbn-xsrf: true" \
+  -d '{
+    "data_view": {
+      "title": "elastic-search-labs-blog-en",
+      "name": "elastic-search-labs-blog-en",
+      "timeFieldName": "publication_date"
+    }
+  }' \
+  -k -u elastic:elastic
+  
+  curl -X POST "http://localhost:5601/api/data_views/data_view" \
+  -H "Content-Type: application/json" \
+  -H "kbn-xsrf: true" \
+  -d '{
+    "data_view": {
+      "title": "elastic-search-labs-blog-fr",
+      "name": "elastic-search-labs-blog-fr",
+      "timeFieldName": "publication_date"
+    }
+  }' \
+  -k -u elastic:elastic
+  
 ```
