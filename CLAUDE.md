@@ -72,7 +72,7 @@ The test: Every changed line should trace directly to the user's request.
 - Use find-docs skill to fetch on Context7 the up-to-date framework/library documentation when external docs are required.
 - Read `README.md` for developer workflows and command execution details before taking action.
 - Read relevant project references in `docs/` when a task touches architecture or integrations.
-- Avoid duplicating documentation across files; keep operational guidance in `README.md` and agent behavior in `AGENTS.md`.
+- Avoid duplicating documentation across files; keep operational guidance in `README.md`.
 
 ---
 
