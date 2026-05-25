@@ -9,7 +9,7 @@ from .base_semantic_search import BaseSemanticSearch, HIGHLIGHT_CFG
 from .bm25 import build_bm25_query
 
 
-RERANK_WINDOW = 50
+RERANK_WINDOW = 10
 
 
 class Bm25RerankRetriever(BaseSemanticSearch):
