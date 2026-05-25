@@ -12,26 +12,26 @@ Démontrer 4 stratégies de recherche sur un corpus d'articles de blog Elastic b
 > Document vivant : mis à jour après **chaque demande traitée**
 > (cf. règle mémoire projet `feedback-spec-plan-update`).
 >
-> Dernière mise à jour : 2026-05-24 — `feat_semantic_search` @ 9c5f22b
+> Dernière mise à jour : 2026-05-25 — `feat_semantic_search` @ 907ca3a
 
 ### Avancement
 - Mode `bm25` (FR/EN) : **livré** — `themes/semantic_search/modules/nlp_semantic_search/bm25.py` (`multi_match` sur `title^3, meta_description^2, headings^2, body`).
 - Mode `semantic` (EN ELSER / FR E5) : **livré** — `semantic.py` (clause `semantic` sur `body_semantic`, inference auto via `semantic_text`).
 - Mode `hybrid` (RRF) : **livré** — `hybrid.py` (`retriever.rrf` BM25 + semantic, `rank_window_size=50`, `rank_constant=60`).
 - Mode `bm25_rerank` EN : **livré** — `bm25_rerank.py` (`text_similarity_reranker`, `inference_id=rerank-en`, `rank_window_size=50`).
-- Mode `bm25_rerank` FR : **livré au-delà de l'option A** — endpoint `rerank-fr` (BAAI/bge-reranker-v2-m3) déployé via `make blog-setup-rerank-fr` (Eland). Réserve : timeouts client à 10 s (cf. [[rerank-fr-client-timeout]]).
+- Mode `bm25_rerank` FR : **non fonctionnel** — endpoint `rerank-fr` (BAAI/bge-reranker-v2-m3) déployé via `make blog-setup-rerank-fr` (Eland). Le plafond client 10 s a été levé (`request_timeout=60`), ce qui révèle un **timeout serveur** : `_inference/rerank/rerank-fr` renvoie `timeout [30s] waiting for inference result` même sur 3 docs courts ; le modèle est trop lent en CPU (`avg_inference_time_ms ≈ 18 000`, `timeout_count` élevé). Bloqué par la limite ES interne « 30s waiting for inference result », hors portée d'un timeout client (cf. [[rerank-fr-client-timeout]]).
 - Infra : **livré** — `docker-compose.yml` services `search_api` (FastAPI, 8001) + `search_ui` (Flask proxy, 5001) ; index templates `blog-en`/`blog-fr` (`elasticsearch/index-templates/`) + composants (`elasticsearch/components/blog-*`) ; 4 endpoints d'inférence (`elasticsearch/inference-endpoints/{elser-en,e5-multi,rerank-en,rerank-fr}.json`, `num_threads=2`) installés via `make blog-setup` (`elasticsearch/scripts/setup-blog-stack.sh`) ; cibles `blog-setup-templates`, `blog-setup-rerank-fr`, `blog-setup-inference`, `blog-status`, `blog-reset`, `blog-reset-inference`.
 - Indexation : **livré** — indexation directe par langue (pas de pipeline) via `make index INPUT=<dir> INDEX=blog-{en|fr}` ; sanity-check `themes/semantic_search/scripts/normalize_blog_input.py`.
-- API : **livré** — `themes/semantic_search/rest_api/rest_api.py` (`POST /api/search`, `/api/health`) + `search_router.py` (dispatch via `NlpSemanticSearchFactory`, détection langue `auto` via `lang_ident_model_1` en mode legacy `_ml/trained_models/.../_infer`).
+- API : **livré** — `themes/semantic_search/rest_api/rest_api.py` (`POST /api/search`, `/api/health`) + `search_router.py` (dispatch via `NlpSemanticSearchFactory`, détection langue `auto` via `lang_ident_model_1` en mode legacy `_ml/trained_models/.../_infer`). Client ES construit avec `request_timeout=60` (`_build_es_client()`) — lève le plafond client de 10 s ; débloque `bm25_rerank` EN (rerank ≈ 29,7 s, sous la limite serveur 30 s). FR reste bloqué côté serveur (cf. [[rerank-fr-client-timeout]]).
 - UI : **livré** — `themes/semantic_search/web/search_bp.py` (Flask blueprint proxy `/api/search-proxy` → FastAPI) + template `web/templates/index.html` (comparaison de modes côte-à-côte).
 
 ### Reste à faire
-- Bump `request_timeout` côté client ES dans `rest_api.py` (10 s par défaut) — fix recommandé pour le timeout `bm25_rerank` FR (cf. [[rerank-fr-client-timeout]]).
+- Débloquer `bm25_rerank` FR côté **serveur** : le client `request_timeout=60` ne suffit pas, `rerank-fr` dépasse la limite ES interne « 30s waiting for inference result » (bge-reranker-v2-m3 trop lent en CPU, ~18 s/inférence). Pistes : modèle de rerank plus léger, réduire `rank_window_size`, GPU, ou désactiver le mode FR (option A §6). Note : un déploiement dupliqué de `baai__bge-reranker-v2-m3` (1 thread, 0 inférence) traîne en RAM. Cf. [[rerank-fr-client-timeout]].
 - Migrer `_detect_lang` vers l'Inference API moderne (`POST /_inference/text_classification/lang-ident`) au lieu de l'appel legacy `_ml/trained_models/lang_ident_model_1/_infer` ; brancher `lang-ident.json` dans `setup-blog-stack.sh` (cf. [[followups-out-of-scope]] §3).
 - Évaluation quantitative (nDCG, recall) avec un set de jugements — déclaré hors v1 dans §10, à reclasser quand jugé prioritaire.
 
 ### Prochaine étape
-- Appliquer le fix `Elasticsearch(..., request_timeout=60)` dans `themes/semantic_search/rest_api/rest_api.py` pour débloquer `bm25_rerank` côté FR.
+- Migrer `_detect_lang` vers l'Inference API moderne (`POST /_inference/text_classification/lang-ident`) ; brancher `lang-ident.json` dans `setup-blog-stack.sh` (cf. [[followups-out-of-scope]] §3).
 
 ## 2. Données
 

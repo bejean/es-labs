@@ -33,7 +33,12 @@ startup_time = time.time()
 def _build_es_client() -> Elasticsearch:
     host = os.environ.get("ES_HOST", "http://elasticsearch:9200")
     password = os.environ.get("ES_PASSWORD", "elastic")
-    return Elasticsearch(host, basic_auth=("elastic", password), verify_certs=False)
+    return Elasticsearch(
+        host,
+        basic_auth=("elastic", password),
+        verify_certs=False,
+        request_timeout=60,
+    )
 
 
 @asynccontextmanager
