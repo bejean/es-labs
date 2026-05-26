@@ -84,6 +84,19 @@
         .mode-tag-bm25_rerank { background: var(--mode-bm25_rerank); }
         .mode-tag-semantic { background: var(--mode-semantic); }
         .mode-tag-hybrid { background: var(--mode-hybrid); }
+        .debug { margin: .5rem .9rem; border: 1px solid var(--border); border-radius: 6px; background: #f8fafc; }
+        .debug summary { padding: .4rem .6rem; cursor: pointer; font-size: .8rem; color: var(--muted); }
+        .debug[open] summary { border-bottom: 1px solid var(--border); }
+        .debug-inner { padding: .5rem .6rem; }
+        .debug-step { margin-bottom: .7rem; }
+        .debug-step:last-child { margin-bottom: 0; }
+        .debug-label { font-size: .8rem; font-weight: 600; }
+        .debug-final { font-size: .62rem; background: var(--accent); color: #fff; padding: .05rem .4rem; border-radius: 999px; margin-left: .3rem; vertical-align: middle; }
+        .debug-meta { font-size: .72rem; color: var(--muted); margin: .12rem 0; }
+        .debug pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .75rem; background: #f1f5f9; border: 1px solid var(--border); border-radius: 4px; padding: .4rem .5rem; overflow: auto; margin: .25rem 0; }
+        .debug-hits { margin: .2rem 0 0; padding-left: 1.2rem; font-size: .75rem; color: #1f2937; }
+        .debug-hits li { margin: .05rem 0; }
+        .debug-hits .debug-score { color: var(--muted); }
     </style>
 </head>
 <body>
@@ -114,6 +127,7 @@
         <label><input type="checkbox" value="bm25_rerank" checked> bm25_rerank</label>
         <label><input type="checkbox" value="semantic" checked> semantic</label>
         <label><input type="checkbox" value="hybrid" checked> hybrid</label>
+        <label><input type="checkbox" id="debug-mode"> 🔧 debug</label>
     </div>
 
     <details class="filters">
@@ -190,6 +204,37 @@ function renderSnippetWithMarks(text) {
     return parts.map(p => (p === "<mark>" || p === "</mark>") ? p : escapeHtml(p)).join("");
 }
 
+function renderDebug(debug) {
+    const steps = debug.steps || [];
+    const stepsHtml = steps.map(step => {
+        const finalBadge = step.final ? `<span class="debug-final">final</span>` : "";
+        const metaParts = [escapeHtml(step.request)];
+        if (step.es_took_ms != null) metaParts.push(`${step.es_took_ms} ms`);
+        if (step.total != null) metaParts.push(`${step.total} hits`);
+        const resultLine = step.result
+            ? `<div class="debug-meta">→ predicted: ${escapeHtml(step.result.predicted)}</div>`
+            : "";
+        const queryJson = escapeHtml(JSON.stringify(step.query, null, 2));
+        let hitsList = "";
+        if (step.hits && step.hits.length) {
+            hitsList = `<ol class="debug-hits">` + step.hits.map(h =>
+                `<li>${escapeHtml(h.title || h.id)} <span class="debug-score">${Number(h.score).toFixed(3)}</span></li>`
+            ).join("") + `</ol>`;
+        }
+        return `<div class="debug-step">
+            <div class="debug-label">${escapeHtml(step.label)}${finalBadge}</div>
+            <div class="debug-meta">${metaParts.join(" · ")}</div>
+            ${resultLine}
+            <pre>${queryJson}</pre>
+            ${hitsList}
+        </div>`;
+    }).join("");
+    return `<details class="debug">
+        <summary>🔧 Debug — ${steps.length} step${steps.length === 1 ? "" : "s"}</summary>
+        <div class="debug-inner">${stepsHtml}</div>
+    </details>`;
+}
+
 function renderHits(column, data) {
     const took = column.querySelector(".took");
     const body = column.querySelector(".column-body");
@@ -201,19 +246,23 @@ function renderHits(column, data) {
     took.textContent = `${data.took_ms} ms · ${data.total} hits · lang=${data.lang}`;
     if (!data.hits.length) {
         body.innerHTML = `<div class="empty">No results.</div>`;
-        return;
-    }
-    body.innerHTML = data.hits.map(h => `
+    } else {
+        body.innerHTML = data.hits.map(h => `
         <div class="hit">
             <div class="title">${h.url ? `<a href="${escapeHtml(h.url)}" target="_blank" rel="noopener">${escapeHtml(h.title || h.url)}</a>` : escapeHtml(h.title || h.id)}</div>
             <div class="meta">score=${h.score.toFixed(3)}${h.author ? ` · ${escapeHtml(h.author.join(", "))}` : ""}${h.publication_date ? ` · ${escapeHtml(h.publication_date)}` : ""}</div>
             <div class="snippet">${renderSnippetWithMarks(h.snippet)}</div>
         </div>`).join("");
+    }
+    if (data.debug) {
+        body.insertAdjacentHTML("beforeend", renderDebug(data.debug));
+    }
 }
 
-async function runMode(mode, query, lang, filters) {
+async function runMode(mode, query, lang, filters, debug) {
     const body = { query, lang, mode, size: 10 };
     if (filters) body.filters = filters;
+    if (debug) body.debug = true;
     const r = await fetch("/api/search-proxy", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -242,8 +291,9 @@ form.addEventListener("submit", async (e) => {
 
     const lang = langSelect.value;
     const filters = buildFilters();
+    const debug = document.getElementById("debug-mode").checked;
     await Promise.all(modes.map(async (mode) => {
-        const data = await runMode(mode, query, lang, filters);
+        const data = await runMode(mode, query, lang, filters, debug);
         const column = resultsEl.querySelector(`.column[data-mode="${mode}"]`);
         if (column) renderHits(column, data);
     }));

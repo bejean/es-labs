@@ -18,6 +18,9 @@ class BaseSemanticSearch(ABC):
 
     def __init__(self, es_client):
         self.es = es_client
+        # Populated by ``search(..., debug=True)`` so the router can expose the
+        # pipeline steps + exact ES queries. ``None`` when debug is off.
+        self.debug_steps: Optional[list] = None
 
     @staticmethod
     def _index_for(lang: str) -> str:
@@ -66,6 +69,19 @@ class BaseSemanticSearch(ABC):
         total_value = total["value"] if isinstance(total, dict) else int(total)
         return hits, int(total_value)
 
+    def _make_step(self, label, index, body, resp, *, final=False, limit=10):
+        """Build one debug step from an executed ``_search`` response."""
+        hits, total = self._format_hits(resp)
+        return {
+            "label": label,
+            "final": final,
+            "request": f"POST {index}/_search",
+            "query": body,
+            "es_took_ms": resp["took"],
+            "total": total,
+            "hits": hits[:limit],
+        }
+
     @abstractmethod
     def search(
         self,
@@ -74,5 +90,10 @@ class BaseSemanticSearch(ABC):
         lang: str,
         size: int = 10,
         filters: Optional[Dict[str, Any]] = None,
+        debug: bool = False,
     ) -> Tuple[List[Dict[str, Any]], int]:
-        """Run a search and return ``(hits, total)``."""
+        """Run a search and return ``(hits, total)``.
+
+        When ``debug`` is true the retriever also populates ``self.debug_steps``
+        with the pipeline steps and the exact ES queries it executed.
+        """

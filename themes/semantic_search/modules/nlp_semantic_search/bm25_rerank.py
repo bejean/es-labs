@@ -20,16 +20,18 @@ class Bm25RerankRetriever(BaseSemanticSearch):
         lang: str,
         size: int = 10,
         filters: Optional[Dict[str, Any]] = None,
+        debug: bool = False,
     ) -> Tuple[List[Dict[str, Any]], int]:
         index = self._index_for(lang)
         inference_id = "rerank-fr" if lang == "fr" else "rerank-en"
+        filters_clauses = self._build_filters(filters)
         body = {
             "size": size,
             "retriever": {
                 "text_similarity_reranker": {
                     "retriever": {
                         "standard": {
-                            "query": build_bm25_query(query, self._build_filters(filters))
+                            "query": build_bm25_query(query, filters_clauses)
                         }
                     },
                     "field": "rerank_text",
@@ -42,4 +44,21 @@ class Bm25RerankRetriever(BaseSemanticSearch):
             "_source": {"excludes": ["body_semantic"]},
         }
         resp = self.es.search(index=index, body=body)
+        if debug:
+            bm25_body = {
+                "size": RERANK_WINDOW,
+                "query": build_bm25_query(query, filters_clauses),
+                "_source": {"excludes": ["body_semantic"]},
+            }
+            bm25_resp = self.es.search(index=index, body=bm25_body)
+            self.debug_steps = [
+                self._make_step(
+                    f"Stage 1 — BM25 first stage (isolated, top {RERANK_WINDOW})",
+                    index, bm25_body, bm25_resp, final=False,
+                ),
+                self._make_step(
+                    f"Stage 2 — text_similarity_reranker '{inference_id}' (final)",
+                    index, body, resp, final=True,
+                ),
+            ]
         return self._format_hits(resp)

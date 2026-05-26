@@ -5,6 +5,7 @@
 #   1. Component templates  : blog-settings, blog-mappings-common, blog-mappings-en, blog-mappings-fr
 #   2. Index templates      : blog-en-template, blog-fr-template
 #   3. Inference endpoints  : elser-en (sparse), e5-multi (dense), rerank-en (rerank)
+#   4. Ingest pipeline      : rerank-text (default_pipeline — derives rerank_text at index time)
 #
 # Eland-only step (FR reranker `rerank-fr`) is handled separately by
 # `make blog-setup-rerank-fr` once the Hugging Face model has been imported.
@@ -69,6 +70,9 @@ echo "==> 3. Inference endpoints"
 ensure_inference "sparse_embedding" "elser-en"  "${ROOT}/inference-endpoints/elser-en.json"
 ensure_inference "text_embedding"   "e5-multi"  "${ROOT}/inference-endpoints/e5-multi.json"
 ensure_inference "rerank"           "rerank-en" "${ROOT}/inference-endpoints/rerank-en.json"
+
+echo "==> 4. Ingest pipeline"
+put "/_ingest/pipeline/rerank-text" "${ROOT}/pipelines/rerank-text.json"
 
 echo
 echo "Done. Verify with:"

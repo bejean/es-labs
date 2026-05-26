@@ -64,6 +64,7 @@ async def search(req: SearchRequest):
             lang=lang,
             size=req.size,
             filters=req.filters.dict(exclude_none=True) if req.filters else None,
+            debug=req.debug,
         )
     except HTTPException:
         raise
@@ -72,4 +73,18 @@ async def search(req: SearchRequest):
         raise HTTPException(status_code=500, detail=f"search failed: {exc}") from exc
     took_ms = int((time.perf_counter() - started) * 1000)
 
-    return SearchResponse(hits=hits, total=total, mode=req.mode, lang=lang, took_ms=took_ms)
+    debug = None
+    if req.debug:
+        debug = {"lang": lang, "index": retriever._index_for(lang), "steps": []}
+        if req.lang == "auto":
+            debug["steps"].append({
+                "label": "Language detection",
+                "request": "POST /_ml/trained_models/lang_ident_model_1/_infer",
+                "query": {"docs": [{"text": req.query}]},
+                "result": {"predicted": lang},
+            })
+        debug["steps"].extend(retriever.debug_steps or [])
+
+    return SearchResponse(
+        hits=hits, total=total, mode=req.mode, lang=lang, took_ms=took_ms, debug=debug
+    )

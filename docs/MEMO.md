@@ -134,6 +134,11 @@ curl -sS $ES_AUTH -X PUT "$ES_URL/_inference/text_embedding/e5-multi" \
 curl -sS $ES_AUTH -X PUT "$ES_URL/_inference/rerank/rerank-en" \
      -H 'Content-Type: application/json' \
      -d @elasticsearch/inference-endpoints/rerank-en.json
+
+# 4. Ingest pipeline rerank-text (default_pipeline → derives rerank_text at index time)
+curl -sS $ES_AUTH -X PUT "$ES_URL/_ingest/pipeline/rerank-text" \
+     -H 'Content-Type: application/json' \
+     -d @elasticsearch/pipelines/rerank-text.json
 ```
 
 ### 3.2 FR reranker (optional, via Eland) — `make blog-setup-rerank-fr`

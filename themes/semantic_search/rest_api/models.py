@@ -21,6 +21,7 @@ class SearchRequest(BaseModel):
     mode: Mode = "hybrid"
     size: int = Field(10, ge=1, le=50)
     filters: Optional[SearchFilters] = None
+    debug: bool = False
 
 
 class SearchHit(BaseModel):

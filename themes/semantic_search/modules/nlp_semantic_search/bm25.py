@@ -25,6 +25,7 @@ class Bm25Retriever(BaseSemanticSearch):
         lang: str,
         size: int = 10,
         filters: Optional[Dict[str, Any]] = None,
+        debug: bool = False,
     ) -> Tuple[List[Dict[str, Any]], int]:
         index = self._index_for(lang)
         body = {
@@ -34,4 +35,8 @@ class Bm25Retriever(BaseSemanticSearch):
             "_source": {"excludes": ["body_semantic"]},
         }
         resp = self.es.search(index=index, body=body)
+        if debug:
+            self.debug_steps = [
+                self._make_step("BM25 multi_match (final)", index, body, resp, final=True)
+            ]
         return self._format_hits(resp)

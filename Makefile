@@ -13,6 +13,7 @@ PROJECT_NAME ?= eslabs
 SHELL := /bin/bash
 
 .PHONY: help build-dev build-prod up-dev up-prod up-dev-search up-prod-search \
+        reload-dev-search-front \
         down logs ps shell-api shell-web \
         ner-spacy ner-transformers ner-flair ner-quality \
         keywords-keybert keywords-textrank test-keywords \
@@ -22,9 +23,15 @@ SHELL := /bin/bash
         blog-status blog-reset blog-reset-inference search-logs \
         index crawl crawl-test-url crawl-post-process crawler-setup crawler-status stack-reset-elastic stack-reset-all
 
-help:              ## List available targets
-	@grep -E '^[a-zA-Z_-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*##' '{printf "  \033[36m%-26s\033[0m %s\n", $$1, $$2}'
+# === General ===================================================================
+help:              ## List available targets, grouped by theme
+	@awk -F':.*##' ' \
+	  /^# === / { s=$$0; sub(/^# === */,"",s); sub(/ *=*$$/,"",s); printf "\n\033[1;33m▸ %s\033[0m\n", s; next } \
+	  /^# --- / { s=$$0; sub(/^# --- */,"",s); sub(/ *-*$$/,"",s); printf "  \033[1m%s\033[0m\n", s; next } \
+	  /^[a-zA-Z0-9_-]+:.*##/ { printf "    \033[36m%-26s\033[0m %s\n", $$1, $$2 } \
+	' $(MAKEFILE_LIST)
 
+# === Stack / Docker =============================================================
 # --- Build ---
 build-dev:         ## Build the dev image (deps + dev stage)
 	$(COMPOSE_DEV) build
@@ -109,6 +116,9 @@ up-dev-search:     ## Start the dev stack including search-api + search-ui
 up-prod-search:    ## Start the prod stack including search-api + search-ui
 	$(COMPOSE_PROD) up -d elasticsearch kibana rest_api web_app search_api search_ui
 
+reload-dev-search-front: ## Restart search-api + search-ui (reload code after edits)
+	$(COMPOSE_DEV) restart search_api search_ui
+
 blog-setup-templates: ## Install blog component + index templates + inference endpoints (no pipeline)
 	$(COMPOSE_DEV) run --rm \
 	  -e ES_URL="$(ES_URL_INTERNAL)" -e ES_USER=elastic -e ES_PASSWORD="$(ES_PASSWORD_VALUE)" \
@@ -138,17 +148,16 @@ blog-setup:        ## Run blog-setup-templates then blog-setup-rerank-fr
 	$(MAKE) blog-setup-templates
 	$(MAKE) blog-setup-rerank-fr
 
-blog-setup-rerank-text: ## Post-index: materialize rerank_text (title + ". " + meta_description) into _source on *-blog-{en,fr}
+blog-setup-rerank-text: ## Backfill rerank_text on EXISTING *-blog-{en,fr} indices (new indices get it automatically via the rerank-text default_pipeline)
 	@for lang in en fr; do \
 	  if [ "$$lang" = en ]; then analyzer=english; else analyzer=french; fi; \
 	  echo "==> *-blog-$$lang : PUT _mapping rerank_text (text, $$analyzer)" ; \
 	  curl -sS -X PUT -u elastic:$(ES_PASSWORD) -H 'Content-Type: application/json' \
 	    "http://localhost:9200/*-blog-$$lang/_mapping" --fail-with-body \
 	    -d "{\"properties\":{\"rerank_text\":{\"type\":\"text\",\"analyzer\":\"$$analyzer\"}}}" ; echo ; \
-	  echo "==> *-blog-$$lang : _update_by_query rerank_text = title + '. ' + meta_description" ; \
-	  curl -sS -X POST -u elastic:$(ES_PASSWORD) -H 'Content-Type: application/json' \
-	    "http://localhost:9200/*-blog-$$lang/_update_by_query?conflicts=proceed" --fail-with-body \
-	    -d "{\"script\":{\"lang\":\"painless\",\"source\":\"String t = ctx._source.title != null ? ctx._source.title : ''; String m = ctx._source.meta_description != null ? ctx._source.meta_description : ''; ctx._source.rerank_text = m.isEmpty() ? t : t + '. ' + m;\"}}" ; echo ; \
+	  echo "==> *-blog-$$lang : _update_by_query via rerank-text pipeline" ; \
+	  curl -sS -X POST -u elastic:$(ES_PASSWORD) \
+	    "http://localhost:9200/*-blog-$$lang/_update_by_query?conflicts=proceed&pipeline=rerank-text" --fail-with-body ; echo ; \
 	done
 
 blog-status:       ## Show blog indices, trained models and inference endpoints
