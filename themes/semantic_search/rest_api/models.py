@@ -9,10 +9,9 @@ Lang = Literal["auto", "en", "fr"]
 
 
 class SearchFilters(BaseModel):
-    author: Optional[str] = None
-    publication_date_from: Optional[str] = Field(None, description="ISO date, inclusive lower bound")
-    publication_date_to: Optional[str] = Field(None, description="ISO date, inclusive upper bound")
-    url_host: Optional[str] = None
+    author: Optional[List[str]] = None
+    url_host: Optional[List[str]] = None
+    years: Optional[List[int]] = None
 
 
 class SearchRequest(BaseModel):
@@ -41,3 +40,26 @@ class SearchResponse(BaseModel):
     lang: str
     took_ms: int
     debug: Optional[Dict] = None
+
+
+class FacetsRequest(BaseModel):
+    query: str = Field(..., min_length=1, max_length=2000)
+    lang: Lang = "auto"
+    filters: Optional[SearchFilters] = None
+
+
+class FacetBucket(BaseModel):
+    key: str
+    doc_count: int
+
+
+class YearBucket(BaseModel):
+    year: int
+    doc_count: int
+
+
+class FacetsResponse(BaseModel):
+    author: List[FacetBucket]
+    url_host: List[FacetBucket]
+    years: List[YearBucket]
+    lang: str

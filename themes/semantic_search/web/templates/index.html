@@ -55,8 +55,23 @@
         .filters { margin-top: .75rem; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; }
         .filters summary { padding: .55rem 1rem; cursor: pointer; font-size: .9rem; color: var(--muted); }
         .filters[open] summary { border-bottom: 1px solid var(--border); }
-        .filters-inner { padding: .75rem 1rem; display: grid; grid-template-columns: repeat(4, 1fr); gap: .75rem; }
-        .filters-inner input { width: 100%; padding: .4rem .5rem; border: 1px solid var(--border); border-radius: 4px; font-size: .9rem; }
+        .filters-inner { padding: .75rem 1rem; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; }
+        .facet-title { font-size: .8rem; color: var(--muted); margin-bottom: .35rem; }
+        .facet-list { max-height: 11rem; overflow-y: auto; border: 1px solid var(--border); border-radius: 4px; background: var(--panel); padding: .25rem; }
+        .facet-list label { display: flex; align-items: center; gap: .4rem; font-size: .85rem; padding: .15rem .25rem; cursor: pointer; border-radius: 3px; }
+        .facet-list label:hover { background: var(--bg); }
+        .facet-list .facet-value { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .facet-list .count { color: var(--muted); font-size: .75rem; }
+        .facet-list .facet-empty { color: var(--muted); font-size: .8rem; padding: .25rem; }
+        .facet-error { color: #b91c1c; font-size: .8rem; padding: .25rem; }
+        .histogram { display: flex; align-items: flex-end; gap: .3rem; height: 8rem; padding: .25rem 0; overflow-x: auto; }
+        .histogram .bar-wrap { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; cursor: pointer; min-width: 2rem; }
+        .histogram .bar { width: 1.4rem; background: var(--border); border-radius: 3px 3px 0 0; transition: background .1s; }
+        .histogram .bar-wrap:hover .bar { background: #b6bdc7; }
+        .histogram .bar-wrap.selected .bar { background: var(--accent); }
+        .histogram .bar-year { font-size: .7rem; color: var(--muted); margin-top: .2rem; }
+        .histogram .bar-count { font-size: .65rem; color: var(--muted); }
+        .histogram .facet-empty { color: var(--muted); font-size: .8rem; padding: .25rem; }
         .results { margin-top: 1rem; display: grid; gap: .75rem; grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); }
         .column {
             background: var(--panel);
@@ -130,25 +145,15 @@
         <label><input type="checkbox" id="debug-mode"> 🔧 debug</label>
     </div>
 
-    <details class="filters">
-        <summary>Optional filters</summary>
+    <details class="filters" id="filters">
+        <summary>Filters / facets</summary>
         <div class="filters-inner">
-            <div>
-                <label for="f-author">author</label>
-                <input id="f-author" type="text" placeholder="James Gallagher">
-            </div>
-            <div>
-                <label for="f-host">url_host</label>
-                <input id="f-host" type="text" placeholder="www.elastic.co">
-            </div>
-            <div>
-                <label for="f-date-from">publication_date ≥</label>
-                <input id="f-date-from" type="date">
-            </div>
-            <div>
-                <label for="f-date-to">publication_date ≤</label>
-                <input id="f-date-to" type="date">
-            </div>
+            <div class="facet"><div class="facet-title">Author</div>
+                <div class="facet-list" id="facet-author"></div></div>
+            <div class="facet"><div class="facet-title">Web site</div>
+                <div class="facet-list" id="facet-host"></div></div>
+            <div class="facet facet-years"><div class="facet-title">Publication year</div>
+                <div class="histogram" id="facet-years"></div></div>
         </div>
     </details>
 
@@ -163,19 +168,17 @@ const goButton = document.getElementById("go");
 const resultsEl = document.getElementById("results");
 
 function selectedModes() {
-    return Array.from(document.querySelectorAll(".modes input:checked")).map(el => el.value);
+    return Array.from(document.querySelectorAll(".modes input:checked:not(#debug-mode)")).map(el => el.value);
 }
 
+// Facet selection state — updated on toggle, applied on the next Search click.
+const sel = { author: new Set(), url_host: new Set(), years: new Set() };
+
 function buildFilters() {
-    const author = document.getElementById("f-author").value.trim();
-    const urlHost = document.getElementById("f-host").value.trim();
-    const dateFrom = document.getElementById("f-date-from").value.trim();
-    const dateTo = document.getElementById("f-date-to").value.trim();
     const f = {};
-    if (author) f.author = author;
-    if (urlHost) f.url_host = urlHost;
-    if (dateFrom) f.publication_date_from = dateFrom;
-    if (dateTo) f.publication_date_to = dateTo;
+    if (sel.author.size) f.author = [...sel.author];
+    if (sel.url_host.size) f.url_host = [...sel.url_host];
+    if (sel.years.size) f.years = [...sel.years];
     return Object.keys(f).length ? f : null;
 }
 
@@ -259,6 +262,82 @@ function renderHits(column, data) {
     }
 }
 
+function renderFacetList(el, buckets, selSet) {
+    const present = new Set(buckets.map(b => b.key));
+    const rows = buckets.slice();
+    // Pin selected values absent from the current buckets (count 0) so they can be unchecked.
+    for (const v of selSet) if (!present.has(v)) rows.push({ key: v, doc_count: 0 });
+    if (!rows.length) {
+        el.innerHTML = `<div class="facet-empty">No values.</div>`;
+        return;
+    }
+    el.innerHTML = rows.map(b => `<label>
+        <input type="checkbox" value="${escapeHtml(b.key)}"${selSet.has(b.key) ? " checked" : ""}>
+        <span class="facet-value" title="${escapeHtml(b.key)}">${escapeHtml(b.key)}</span>
+        <span class="count">${b.doc_count}</span></label>`).join("");
+    el.querySelectorAll("input[type=checkbox]").forEach(cb => {
+        cb.addEventListener("change", () => {
+            if (cb.checked) selSet.add(cb.value); else selSet.delete(cb.value);
+        });
+    });
+}
+
+function renderHistogram(el, buckets, selSet) {
+    const present = new Set(buckets.map(b => b.year));
+    const rows = buckets.slice();
+    for (const y of selSet) if (!present.has(y)) rows.push({ year: y, doc_count: 0 });
+    rows.sort((a, b) => a.year - b.year);
+    if (!rows.length) {
+        el.innerHTML = `<div class="facet-empty">No values.</div>`;
+        return;
+    }
+    const max = Math.max(...rows.map(b => b.doc_count), 1);
+    el.innerHTML = rows.map(b => {
+        const h = Math.max(2, Math.round((b.doc_count / max) * 90));
+        return `<div class="bar-wrap${selSet.has(b.year) ? " selected" : ""}" data-year="${b.year}">
+            <span class="bar-count">${b.doc_count}</span>
+            <div class="bar" style="height:${h}px"></div>
+            <span class="bar-year">${b.year}</span></div>`;
+    }).join("");
+    el.querySelectorAll(".bar-wrap").forEach(w => {
+        w.addEventListener("click", () => {
+            const y = Number(w.dataset.year);
+            if (selSet.has(y)) { selSet.delete(y); w.classList.remove("selected"); }
+            else { selSet.add(y); w.classList.add("selected"); }
+        });
+    });
+}
+
+function renderFacets(data) {
+    const filtersEl = document.getElementById("filters");
+    filtersEl.open = true;
+    if (data.error) {
+        for (const id of ["facet-author", "facet-host", "facet-years"]) {
+            document.getElementById(id).innerHTML = `<div class="facet-error">${escapeHtml(data.error)}</div>`;
+        }
+        return;
+    }
+    renderFacetList(document.getElementById("facet-author"), data.author, sel.author);
+    renderFacetList(document.getElementById("facet-host"), data.url_host, sel.url_host);
+    renderHistogram(document.getElementById("facet-years"), data.years, sel.years);
+}
+
+async function runFacets(query, lang, filters) {
+    const body = { query, lang };
+    if (filters) body.filters = filters;
+    const r = await fetch("/api/facets-proxy", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+    });
+    if (!r.ok) {
+        let detail;
+        try { const j = await r.json(); detail = j.message || j.detail; } catch (e) { detail = r.statusText; }
+        return { error: `[${r.status}] ${detail}` };
+    }
+    return await r.json();
+}
+
 async function runMode(mode, query, lang, filters, debug) {
     const body = { query, lang, mode, size: 10 };
     if (filters) body.filters = filters;
@@ -292,11 +371,13 @@ form.addEventListener("submit", async (e) => {
     const lang = langSelect.value;
     const filters = buildFilters();
     const debug = document.getElementById("debug-mode").checked;
-    await Promise.all(modes.map(async (mode) => {
+    const modeTasks = modes.map(async (mode) => {
         const data = await runMode(mode, query, lang, filters, debug);
         const column = resultsEl.querySelector(`.column[data-mode="${mode}"]`);
         if (column) renderHits(column, data);
-    }));
+    });
+    const facetTask = runFacets(query, lang, filters).then(renderFacets);
+    await Promise.all([...modeTasks, facetTask]);
     goButton.disabled = false;
 });
 </script>

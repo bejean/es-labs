@@ -6,7 +6,14 @@ from typing import Optional
 from elasticsearch import Elasticsearch
 from fastapi import APIRouter, HTTPException
 
-from models import SearchRequest, SearchResponse
+from models import FacetsRequest, FacetsResponse, SearchRequest, SearchResponse
+from themes.semantic_search.modules.nlp_semantic_search.base_semantic_search import (
+    BaseSemanticSearch,
+)
+from themes.semantic_search.modules.nlp_semantic_search.facets import (
+    build_facets_body,
+    parse_facets,
+)
 from themes.semantic_search.modules.nlp_semantic_search.factory import (
     NlpSemanticSearchFactory,
 )
@@ -88,3 +95,20 @@ async def search(req: SearchRequest):
     return SearchResponse(
         hits=hits, total=total, mode=req.mode, lang=lang, took_ms=took_ms, debug=debug
     )
+
+
+@router.post("/api/facets", response_model=FacetsResponse)
+async def facets(req: FacetsRequest):
+    if _es_client is None:
+        raise HTTPException(status_code=503, detail="Elasticsearch client not initialized")
+    lang = req.lang if req.lang != "auto" else _detect_lang(_es_client, req.query)
+    index = BaseSemanticSearch._index_for(lang)
+    filters = req.filters.dict(exclude_none=True) if req.filters else None
+    body = build_facets_body(req.query, filters)
+    try:
+        resp = _es_client.search(index=index, body=body)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("facets failed")
+        raise HTTPException(status_code=500, detail=f"facets failed: {exc}") from exc
+    data = parse_facets(resp)
+    return FacetsResponse(**data, lang=lang)

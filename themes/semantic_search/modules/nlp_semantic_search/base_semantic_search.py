@@ -29,22 +29,24 @@ class BaseSemanticSearch(ABC):
         return os.environ.get("BLOG_INDEX_EN", "blog-en")
 
     @staticmethod
-    def _build_filters(filters: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    def _filter_clauses_by_facet(filters: Optional[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+        out: Dict[str, Dict[str, Any]] = {}
         if not filters:
-            return []
-        clauses: List[Dict[str, Any]] = []
+            return out
         if filters.get("author"):
-            clauses.append({"term": {"author": filters["author"]}})
+            out["author"] = {"terms": {"author": filters["author"]}}
         if filters.get("url_host"):
-            clauses.append({"term": {"url_host": filters["url_host"]}})
-        date_range = {}
-        if filters.get("publication_date_from"):
-            date_range["gte"] = filters["publication_date_from"]
-        if filters.get("publication_date_to"):
-            date_range["lte"] = filters["publication_date_to"]
-        if date_range:
-            clauses.append({"range": {"publication_date": date_range}})
-        return clauses
+            out["url_host"] = {"terms": {"url_host": filters["url_host"]}}
+        if filters.get("years"):
+            out["years"] = {"bool": {"minimum_should_match": 1, "should": [
+                {"range": {"publication_date": {"gte": f"{y}-01-01", "lt": f"{y + 1}-01-01"}}}
+                for y in filters["years"]
+            ]}}
+        return out
+
+    @staticmethod
+    def _build_filters(filters: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        return list(BaseSemanticSearch._filter_clauses_by_facet(filters).values())
 
     @staticmethod
     def _format_hits(es_resp) -> Tuple[List[Dict[str, Any]], int]:

@@ -39,3 +39,18 @@ def search_proxy():
     except httpx.RequestError as exc:
         return jsonify({"success": False, "message": f"search-api unreachable: {exc}"}), 502
     return (resp.text, resp.status_code, {"Content-Type": resp.headers.get("Content-Type", "application/json")})
+
+
+@search_bp.route("/api/facets-proxy", methods=["POST"])
+def facets_proxy():
+    """Forward the JSON body to the FastAPI facets endpoint."""
+    payload = request.get_json(silent=True) or {}
+    try:
+        resp = httpx.post(
+            f"{SEARCH_API_URL}/api/facets",
+            json=payload,
+            timeout=PROXY_TIMEOUT_SECONDS,
+        )
+    except httpx.RequestError as exc:
+        return jsonify({"success": False, "message": f"search-api unreachable: {exc}"}), 502
+    return (resp.text, resp.status_code, {"Content-Type": resp.headers.get("Content-Type", "application/json")})
