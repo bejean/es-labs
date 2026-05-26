@@ -257,7 +257,7 @@ crawl-post-process: ## Post-process crawler JSON output (interactive prompts for
 	[ -d "$$inp" ] || { echo "ERROR: input directory '$$inp' not found." >&2; exit 1; }; \
 	read -e -r -p "Output directory (e.g. ./data/output-clean/20-minutes-high-all): " outp; \
 	[ -n "$$outp" ] || { echo "ERROR: output directory is required." >&2; exit 1; }; \
-	$(COMPOSE_DEV) run --rm runner \
+	$(COMPOSE_DEV) run --rm --user "$$(id -u):$$(id -g)" runner \
 	    python shared/post_process/crawler_post_process.py \
 	    --input "$$inp" --output_directory "$$outp"
 

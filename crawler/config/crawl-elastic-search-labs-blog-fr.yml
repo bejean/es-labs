@@ -34,7 +34,7 @@ domains:
         rules:
           - action: extract
             field_name: publication_date
-            selector: ".mt-8 > time"
+            selector: "time"
             join_as: string         
             source: html
           - action: extract        
