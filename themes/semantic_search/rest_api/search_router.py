@@ -6,7 +6,15 @@ from typing import Optional
 from elasticsearch import Elasticsearch
 from fastapi import APIRouter, HTTPException
 
-from models import FacetsRequest, FacetsResponse, SearchRequest, SearchResponse
+from models import (
+    FacetsRequest,
+    FacetsResponse,
+    RagRequest,
+    RagResponse,
+    SearchRequest,
+    SearchResponse,
+)
+from rag import LLM_MODEL, LlmNotConfigured, fetch_passages, generate_answer
 from themes.semantic_search.modules.nlp_semantic_search.base_semantic_search import (
     BaseSemanticSearch,
 )
@@ -94,6 +102,59 @@ async def search(req: SearchRequest):
 
     return SearchResponse(
         hits=hits, total=total, mode=req.mode, lang=lang, took_ms=took_ms, debug=debug
+    )
+
+
+@router.post("/api/rag", response_model=RagResponse)
+async def rag(req: RagRequest):
+    if _es_client is None:
+        raise HTTPException(status_code=503, detail="Elasticsearch client not initialized")
+
+    lang = req.lang
+    if lang == "auto":
+        lang = _detect_lang(_es_client, req.query)
+
+    try:
+        retriever = NlpSemanticSearchFactory.build(req.retrieval_mode, es_client=_es_client)
+    except (NotImplementedError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    started = time.perf_counter()
+    try:
+        hits, _total = retriever.search(
+            query=req.query,
+            lang=lang,
+            size=req.size,
+            filters=req.filters.dict(exclude_none=True) if req.filters else None,
+            debug=req.debug,
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("rag retrieval failed")
+        raise HTTPException(status_code=500, detail=f"retrieval failed: {exc}") from exc
+
+    index = retriever._index_for(lang)
+    passages, citations = fetch_passages(_es_client, index, hits)
+
+    try:
+        answer = generate_answer(req.query, lang, passages)
+    except LlmNotConfigured as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    took_ms = int((time.perf_counter() - started) * 1000)
+
+    debug = None
+    if req.debug:
+        debug = {"lang": lang, "index": index, "steps": retriever.debug_steps or []}
+
+    return RagResponse(
+        answer=answer,
+        citations=citations,
+        retrieval_mode=req.retrieval_mode,
+        lang=lang,
+        took_ms=took_ms,
+        model=LLM_MODEL,
+        debug=debug,
     )
 
 

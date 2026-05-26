@@ -12,6 +12,7 @@ from flask import Blueprint, jsonify, render_template, request
 
 SEARCH_API_URL = os.environ.get("SEARCH_API_URL", "http://search_api:8001")
 PROXY_TIMEOUT_SECONDS = 60.0
+RAG_PROXY_TIMEOUT_SECONDS = 120.0
 
 
 search_bp = Blueprint(
@@ -35,6 +36,21 @@ def search_proxy():
             f"{SEARCH_API_URL}/api/search",
             json=payload,
             timeout=PROXY_TIMEOUT_SECONDS,
+        )
+    except httpx.RequestError as exc:
+        return jsonify({"success": False, "message": f"search-api unreachable: {exc}"}), 502
+    return (resp.text, resp.status_code, {"Content-Type": resp.headers.get("Content-Type", "application/json")})
+
+
+@search_bp.route("/api/rag-proxy", methods=["POST"])
+def rag_proxy():
+    """Forward the JSON body to the FastAPI RAG endpoint."""
+    payload = request.get_json(silent=True) or {}
+    try:
+        resp = httpx.post(
+            f"{SEARCH_API_URL}/api/rag",
+            json=payload,
+            timeout=RAG_PROXY_TIMEOUT_SECONDS,
         )
     except httpx.RequestError as exc:
         return jsonify({"success": False, "message": f"search-api unreachable: {exc}"}), 502

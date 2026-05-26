@@ -8,6 +8,9 @@ httpx>=0.25.0
 # Elasticsearch client
 elasticsearch>=8.0.0
 
+# LLM client for RAG generation (OpenAI-compatible: OpenAI/Azure/vLLM/Ollama)
+openai>=1.0.0
+
 # Auth (re-uses enrichment auth helpers)
 python-jose[cryptography]>=3.3.0
 passlib[bcrypt]>=1.7.4

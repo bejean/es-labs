@@ -4,7 +4,7 @@ from typing import Dict, List, Literal, Optional
 from pydantic import BaseModel, Field
 
 
-Mode = Literal["bm25", "bm25_rerank", "semantic", "hybrid"]
+Mode = Literal["bm25", "bm25_rerank", "semantic", "hybrid", "hybrid_rerank"]
 Lang = Literal["auto", "en", "fr"]
 
 
@@ -39,6 +39,34 @@ class SearchResponse(BaseModel):
     mode: Mode
     lang: str
     took_ms: int
+    debug: Optional[Dict] = None
+
+
+class RagRequest(BaseModel):
+    query: str = Field(..., min_length=1, max_length=2000)
+    lang: Lang = "auto"
+    retrieval_mode: Mode = "hybrid_rerank"
+    size: int = Field(5, ge=1, le=20)
+    filters: Optional[SearchFilters] = None
+    debug: bool = False
+
+
+class Citation(BaseModel):
+    n: int
+    id: str
+    title: Optional[str] = None
+    url: Optional[str] = None
+    score: float
+    snippet: Optional[str] = None
+
+
+class RagResponse(BaseModel):
+    answer: str
+    citations: List[Citation]
+    retrieval_mode: Mode
+    lang: str
+    took_ms: int
+    model: str
     debug: Optional[Dict] = None
 
 

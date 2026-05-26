@@ -138,6 +138,14 @@ services:
     environment:
       - ES_HOST=${ES_HOST:-http://elasticsearch:9200}
       - ES_PASSWORD=${ES_PASSWORD:-changeme}
+      - LLM_BASE_URL=${LLM_BASE_URL:-}
+      - LLM_API_KEY=${LLM_API_KEY:-}
+      - LLM_MODEL=${LLM_MODEL:-}
+      - LLM_TIMEOUT=${LLM_TIMEOUT:-60}
+    # Reach an Ollama published on the host (same-machine LLM_BASE_URL).
+    # Linux needs this for host.docker.internal; no effect for a remote IP.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - hf-cache:/cache/hf
       - flair-cache:/cache/flair

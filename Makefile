@@ -1,5 +1,6 @@
 COMPOSE_DEV  = docker compose -f docker-compose.yml -f docker-compose.dev.yml
 COMPOSE_PROD = docker compose -f docker-compose.yml -f docker-compose.prod.yml
+OLLAMA_COMPOSE = docker compose -f ollama/docker-compose.yml
 
 # Default values for batch targets (override on the command line)
 INPUT      ?= ./data
@@ -21,6 +22,7 @@ SHELL := /bin/bash
         blog-setup blog-setup-templates blog-setup-inference blog-setup-rerank-fr \
         blog-setup-rerank-text \
         blog-status blog-reset blog-reset-inference search-logs \
+        ollama-up ollama-down ollama-pull ollama-logs \
         index crawl crawl-test-url crawl-post-process crawler-setup crawler-status stack-reset-elastic stack-reset-all
 
 # === General ===================================================================
@@ -195,6 +197,21 @@ blog-reset-inference: ## DELETE only the 4 inference endpoints (force=true) — 
 
 search-logs:       ## Tail logs of search-api + search-ui
 	$(COMPOSE_DEV) logs -f search_api search_ui
+
+# === Ollama (standalone LLM stack for RAG) ======================================
+# Decoupled stack (ollama/docker-compose.yml); consumed by search_api via LLM_BASE_URL.
+ollama-up:         ## Start the standalone Ollama stack (GPU) + auto-pull OLLAMA_MODEL
+	$(OLLAMA_COMPOSE) up -d
+
+ollama-down:       ## Stop the Ollama stack
+	$(OLLAMA_COMPOSE) down
+
+ollama-pull: MODEL := llama3.2:3b
+ollama-pull:       ## Pull a model into the running Ollama (MODEL=llama3.1)
+	$(OLLAMA_COMPOSE) exec ollama ollama pull $(MODEL)
+
+ollama-logs:       ## Tail Ollama logs
+	$(OLLAMA_COMPOSE) logs -f ollama
 
 # === Shared / Generic ===========================================================
 index:             ## Index docs in ES (interactive prompts for input + index)

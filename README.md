@@ -161,6 +161,31 @@ Open <http://localhost:5001>. Functional details: see
 [`themes/semantic_search/rest_api/API_DOCUMENTATION.md`](themes/semantic_search/rest_api/API_DOCUMENTATION.md)
 and `REFERENCE_GUIDE.md` §2.5.
 
+## Quick Start — Ollama (optional: local or remote LLM for RAG)
+
+The RAG mode (`/api/rag`) needs an OpenAI-compatible LLM. A standalone, portable
+stack in [`ollama/`](ollama/README.md) provides one — runnable on this machine
+(basic GPU) or copied to a remote GPU host.
+
+```bash
+make ollama-up                   # start Ollama (GPU) + auto-pull llama3.2:3b
+```
+
+Then in `.env` point `search_api` at it and recreate it:
+
+```dotenv
+LLM_BASE_URL=http://host.docker.internal:11434/v1   # remote host → http://<gpu-host-ip>:11434/v1
+LLM_API_KEY=ollama
+LLM_MODEL=llama3.2:3b            # must equal OLLAMA_MODEL
+```
+
+```bash
+docker compose up -d search_api
+```
+
+Full prerequisites (NVIDIA Container Toolkit), CPU fallback and model choices:
+[`ollama/README.md`](ollama/README.md).
+
 ## Quick Start (without Docker — advanced)
 
 ```bash

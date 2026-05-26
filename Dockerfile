@@ -25,10 +25,12 @@ WORKDIR /app
 FROM base AS deps
 
 COPY themes/enrichment/rest_api/requirements.txt /tmp/req-api.txt
+COPY themes/semantic_search/rest_api/requirements.txt /tmp/req-search.txt
 COPY requirements-batch.txt /tmp/req-scripts.txt
 
 RUN pip install --upgrade pip setuptools wheel \
     && pip install -r /tmp/req-api.txt \
+    && pip install -r /tmp/req-search.txt \
     && pip install -r /tmp/req-scripts.txt \
     && pip install gunicorn
 
