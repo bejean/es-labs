@@ -10,7 +10,7 @@ The LLM is configured by env vars so the same code targets an external API
 """
 import logging
 import os
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -102,15 +102,26 @@ def _system_prompt(lang: str) -> str:
     )
 
 
-def generate_answer(query: str, lang: str, passages: List[Dict[str, Any]]) -> str:
-    """Ask the LLM to answer ``query`` from ``passages``; return the text."""
+def generate_answer(
+    query: str,
+    lang: str,
+    passages: List[Dict[str, Any]],
+    instruction: Optional[str] = None,
+    system_prompt: Optional[str] = None,
+) -> Tuple[str, Dict[str, str]]:
+    """Ask the LLM to answer ``query`` from ``passages``; return ``(answer, prompts)``."""
     client = _get_llm_client()
-    user = f"Question: {query}\n\nCONTEXT:\n{build_context(passages)}"
+    system = (system_prompt or "").strip() or _system_prompt(lang)
+    parts = [f"Question: {query}"]
+    if instruction and instruction.strip():
+        parts.append(f"Instruction: {instruction.strip()}")
+    parts.append(f"CONTEXT:\n{build_context(passages)}")
+    user = "\n\n".join(parts)
     try:
         resp = client.chat.completions.create(
             model=LLM_MODEL,
             messages=[
-                {"role": "system", "content": _system_prompt(lang)},
+                {"role": "system", "content": system},
                 {"role": "user", "content": user},
             ],
             timeout=LLM_TIMEOUT,
@@ -118,4 +129,5 @@ def generate_answer(query: str, lang: str, passages: List[Dict[str, Any]]) -> st
     except Exception as exc:  # noqa: BLE001 - any LLM/network error → clean 503
         logger.warning("LLM request failed: %s", exc)
         raise LlmNotConfigured(f"LLM request failed: {exc}") from exc
-    return resp.choices[0].message.content or ""
+    answer = resp.choices[0].message.content or ""
+    return answer, {"system_prompt": system, "user_prompt": user}

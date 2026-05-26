@@ -48,6 +48,8 @@ class RagRequest(BaseModel):
     retrieval_mode: Mode = "hybrid_rerank"
     size: int = Field(5, ge=1, le=20)
     filters: Optional[SearchFilters] = None
+    instruction: Optional[str] = Field(None, max_length=2000)
+    system_prompt: Optional[str] = Field(None, max_length=4000)
     debug: bool = False
 
 

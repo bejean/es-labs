@@ -57,6 +57,17 @@
         .filters summary { padding: .55rem 1rem; cursor: pointer; font-size: .9rem; color: var(--muted); }
         .filters[open] summary { border-bottom: 1px solid var(--border); }
         .filters-inner { padding: .75rem 1rem; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; }
+        .rag-options { margin-top: .75rem; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; }
+        .rag-options summary { padding: .55rem 1rem; cursor: pointer; font-size: .9rem; color: var(--muted); }
+        .rag-options[open] summary { border-bottom: 1px solid var(--border); }
+        .rag-options-inner { padding: .75rem 1rem; display: flex; flex-direction: column; gap: .5rem; }
+        .rag-presets { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
+        .rag-presets-label { font-size: .8rem; color: var(--muted); }
+        .rag-preset { font-size: .75rem; padding: .15rem .6rem; border: 1px solid var(--border); border-radius: 999px; background: #fff; color: var(--accent); cursor: pointer; }
+        .rag-preset:hover { background: #eef2f7; }
+        #rag-instruction { width: 100%; padding: .5rem .6rem; border: 1px solid var(--border); border-radius: 4px; font-size: .95rem; }
+        .rag-opt-label { font-size: .8rem; color: var(--muted); margin-top: .25rem; }
+        #rag-system { width: 100%; padding: .5rem .6rem; border: 1px solid var(--border); border-radius: 4px; font-size: .85rem; font-family: inherit; resize: vertical; }
         .facet-title { font-size: .8rem; color: var(--muted); margin-bottom: .35rem; }
         .facet-list { max-height: 11rem; overflow-y: auto; border: 1px solid var(--border); border-radius: 4px; background: var(--panel); padding: .25rem; }
         .facet-list label { display: flex; align-items: center; gap: .4rem; font-size: .85rem; padding: .15rem .25rem; cursor: pointer; border-radius: 3px; }
@@ -172,6 +183,22 @@
                 <div class="facet-list" id="facet-host"></div></div>
             <div class="facet facet-years"><div class="facet-title">Publication year</div>
                 <div class="histogram" id="facet-years"></div></div>
+        </div>
+    </details>
+
+    <details class="rag-options" id="rag-options">
+        <summary>RAG options (consigne / system prompt)</summary>
+        <div class="rag-options-inner">
+            <div class="rag-presets">
+                <span class="rag-presets-label">Consigne :</span>
+                <button type="button" class="rag-preset" data-consigne="Fais une synthèse structurée des informations.">Synthèse</button>
+                <button type="button" class="rag-preset" data-consigne="Réponds sous forme de liste de points clés.">Points clés</button>
+                <button type="button" class="rag-preset" data-consigne="Réponds de façon directe et concise.">Réponse directe</button>
+            </div>
+            <input type="text" id="rag-instruction" placeholder="Consigne (optionnel) — comment répondre">
+            <label for="rag-system" class="rag-opt-label">System prompt (avancé)</label>
+            <textarea id="rag-system" rows="3"
+                placeholder="Laisser vide = prompt par défaut (réponds uniquement depuis le contexte, cite [n], langue auto). Écris ici pour le remplacer entièrement."></textarea>
         </div>
     </details>
 
@@ -393,7 +420,27 @@ function renderRagAnswer(answer, citations) {
     });
 }
 
-function renderRag(data, mode) {
+function renderRagDebug(dbg) {
+    const rag = dbg.rag;
+    if (!rag) return "";
+    const meta = [
+        `retrieval_mode: ${escapeHtml(rag.retrieval_mode)}`,
+        `size: ${rag.size}`,
+        `lang: ${escapeHtml(dbg.lang)}`,
+        `model: ${escapeHtml(rag.model || "?")}`,
+        `instruction: ${rag.instruction ? escapeHtml(rag.instruction) : "—"}`,
+    ].join(" · ");
+    return `<details class="debug">
+        <summary>🔧 Debug — prompts & paramètres</summary>
+        <div class="debug-inner">
+            <div class="debug-step"><div class="debug-label">Parameters</div><div class="debug-meta">${meta}</div></div>
+            <div class="debug-step"><div class="debug-label">System prompt</div><pre>${escapeHtml(rag.system_prompt)}</pre></div>
+            <div class="debug-step"><div class="debug-label">User prompt (question + consigne + contexte)</div><pre>${escapeHtml(rag.user_prompt)}</pre></div>
+        </div>
+    </details>`;
+}
+
+function renderRag(data, mode, instruction) {
     const panel = document.getElementById("rag-panel");
     panel.hidden = false;
     if (data.error) {
@@ -401,6 +448,7 @@ function renderRag(data, mode) {
         return;
     }
     const meta = `${data.took_ms} ms · ${escapeHtml(data.model || "?")} · lang=${escapeHtml(data.lang)}`;
+    const consigneLine = instruction ? `<div class="rag-sources-title">Consigne : ${escapeHtml(instruction)}</div>` : "";
     const sources = (data.citations || []).map(c => {
         const label = escapeHtml(c.title || c.url || c.id);
         const link = c.url ? `<a href="${escapeHtml(c.url)}" target="_blank" rel="noopener">${label}</a>` : label;
@@ -408,14 +456,21 @@ function renderRag(data, mode) {
     }).join("");
     panel.innerHTML = `
         <div class="rag-head"><span>🤖 RAG answer <span class="badge mode-tag-${mode}">${mode}</span></span><span class="took">${meta}</span></div>
+        ${consigneLine}
         <div class="rag-answer">${renderRagAnswer(data.answer, data.citations)}</div>
         <div class="rag-sources-title">Sources</div>
         <ol class="rag-sources">${sources}</ol>`;
+    if (data.debug) {
+        panel.insertAdjacentHTML("beforeend", renderRagDebug(data.debug));
+    }
 }
 
-async function runRag(query, lang, mode, filters) {
+async function runRag(query, lang, mode, filters, instruction, systemPrompt, debug) {
     const body = { query, lang, retrieval_mode: mode, size: 5 };
     if (filters) body.filters = filters;
+    if (instruction) body.instruction = instruction;
+    if (systemPrompt) body.system_prompt = systemPrompt;
+    if (debug) body.debug = true;
     const r = await fetch("/api/rag-proxy", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -431,19 +486,27 @@ async function runRag(query, lang, mode, filters) {
 
 async function runColumnRag(mode) {
     if (!lastSearch) return;
+    const instruction = document.getElementById("rag-instruction").value.trim();
+    const systemPrompt = document.getElementById("rag-system").value.trim();
+    const debug = document.getElementById("debug-mode").checked;
     const panel = document.getElementById("rag-panel");
     const btn = resultsEl.querySelector(`.column[data-mode="${mode}"] .rag-btn`);
     panel.hidden = false;
     panel.innerHTML = `<div class="rag-head"><span>🤖 RAG answer · ${mode}</span></div><div class="empty">Generating answer…</div>`;
     if (btn) btn.disabled = true;
-    const data = await runRag(lastSearch.query, lastSearch.lang, mode, lastSearch.filters);
-    renderRag(data, mode);
+    const data = await runRag(lastSearch.query, lastSearch.lang, mode, lastSearch.filters, instruction, systemPrompt, debug);
+    renderRag(data, mode, instruction);
     if (btn) btn.disabled = false;
 }
 
 resultsEl.addEventListener("click", (e) => {
     const btn = e.target.closest(".rag-btn");
     if (btn) runColumnRag(btn.dataset.mode);
+});
+
+document.querySelector(".rag-presets").addEventListener("click", (e) => {
+    const b = e.target.closest(".rag-preset");
+    if (b) document.getElementById("rag-instruction").value = b.dataset.consigne;
 });
 
 form.addEventListener("submit", async (e) => {

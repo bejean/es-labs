@@ -138,14 +138,29 @@ async def rag(req: RagRequest):
     passages, citations = fetch_passages(_es_client, index, hits)
 
     try:
-        answer = generate_answer(req.query, lang, passages)
+        answer, prompts = generate_answer(
+            req.query, lang, passages,
+            instruction=req.instruction, system_prompt=req.system_prompt,
+        )
     except LlmNotConfigured as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     took_ms = int((time.perf_counter() - started) * 1000)
 
     debug = None
     if req.debug:
-        debug = {"lang": lang, "index": index, "steps": retriever.debug_steps or []}
+        debug = {
+            "lang": lang,
+            "index": index,
+            "steps": retriever.debug_steps or [],
+            "rag": {
+                "retrieval_mode": req.retrieval_mode,
+                "size": req.size,
+                "model": LLM_MODEL,
+                "instruction": req.instruction or "",
+                "system_prompt": prompts["system_prompt"],
+                "user_prompt": prompts["user_prompt"],
+            },
+        }
 
     return RagResponse(
         answer=answer,
