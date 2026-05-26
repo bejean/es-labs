@@ -7,7 +7,30 @@ from datetime import datetime
 #from readability import Document
 #from bs4 import BeautifulSoup
 
+FRENCH_MONTHS = {
+    "janvier": 1, "février": 2, "fevrier": 2, "mars": 3, "avril": 4,
+    "mai": 5, "juin": 6, "juillet": 7, "août": 8, "aout": 8,
+    "septembre": 9, "octobre": 10, "novembre": 11,
+    "décembre": 12, "decembre": 12,
+}
+
 # --- Functions
+def parse_french_date(date_string):
+    """Parse a French literal date like '14 mars 2025' or '1er janvier 2025'.
+    Returns 'YYYY-MM-DD' or None. Locale-independent."""
+    match = re.search(r'(\d{1,2})(?:er)?\s+(\w+)\s+(\d{4})',
+                      date_string, re.IGNORECASE)
+    if not match:
+        return None
+    day, month_name, year = match.groups()
+    month = FRENCH_MONTHS.get(month_name.lower())
+    if not month:
+        return None
+    try:
+        return datetime(int(year), month, int(day)).strftime("%Y-%m-%d")
+    except ValueError:
+        return None
+
 def parse_date(date_string, default_date):
     """
     Attempts to parse a date string using multiple predefined formats.
@@ -53,6 +76,11 @@ def parse_date(date_string, default_date):
         except ValueError:
             # If parsing fails with the current format, try the next one
             continue
+
+    # Step 3 : French literal dates (e.g. "14 mars 2025") — locale-independent
+    french = parse_french_date(date_string)
+    if french:
+        return french
 
     # If no format matched, return None or raise an error
     return None
