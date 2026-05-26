@@ -168,7 +168,7 @@ stack in [`ollama/`](ollama/README.md) provides one — runnable on this machine
 (basic GPU) or copied to a remote GPU host.
 
 ```bash
-make ollama-up                   # start Ollama (GPU) + auto-pull llama3.2:3b
+make -C ollama up                # start Ollama (GPU) + auto-pull llama3.2:3b
 ```
 
 Then in `.env` point `search_api` at it and recreate it:

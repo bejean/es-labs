@@ -83,8 +83,12 @@
             min-height: 200px;
         }
         .column-head { padding: .6rem .9rem; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; font-weight: 600; font-size: .95rem; }
-        .column-head .badge { font-size: .75rem; color: #111; padding: .15rem .5rem; border-radius: 999px; background: #eef2f7; font-weight: 500; }
+        .column-head .badge, .rag-head .badge { font-size: .75rem; color: #111; padding: .15rem .5rem; border-radius: 999px; background: #eef2f7; font-weight: 500; }
         .column-head .took { color: var(--muted); font-weight: 400; font-size: .8rem; }
+        .column-head .head-right { display: flex; align-items: center; gap: .5rem; }
+        .rag-btn { font-size: .72rem; font-weight: 600; padding: .12rem .55rem; border: 1px solid var(--border); border-radius: 999px; background: #fff; color: var(--accent); cursor: pointer; }
+        .rag-btn:hover { background: #eef2f7; }
+        .rag-btn:disabled { opacity: .5; cursor: default; }
         .column-body { padding: .5rem 0; overflow-y: auto; }
         .hit { padding: .55rem .9rem; border-bottom: 1px solid #f1f5f9; }
         .hit:last-child { border-bottom: 0; }
@@ -156,7 +160,6 @@
         <label><input type="checkbox" value="semantic" checked> semantic</label>
         <label><input type="checkbox" value="hybrid" checked> hybrid</label>
         <label><input type="checkbox" value="hybrid_rerank" checked> hybrid_rerank</label>
-        <label><input type="checkbox" id="rag-mode"> 🤖 RAG (réponse générée)</label>
         <label><input type="checkbox" id="debug-mode"> 🔧 debug</label>
     </div>
 
@@ -184,8 +187,11 @@ const langSelect = document.getElementById("lang");
 const goButton = document.getElementById("go");
 const resultsEl = document.getElementById("results");
 
+// Search context that produced the current columns; reused by per-column RAG buttons.
+let lastSearch = null;
+
 function selectedModes() {
-    return Array.from(document.querySelectorAll(".modes input:checked:not(#debug-mode):not(#rag-mode)")).map(el => el.value);
+    return Array.from(document.querySelectorAll(".modes input:checked:not(#debug-mode)")).map(el => el.value);
 }
 
 // Facet selection state — updated on toggle, applied on the next Search click.
@@ -203,7 +209,10 @@ function renderColumn(mode) {
     return `<div class="column" data-mode="${mode}">
         <div class="column-head">
             <span><span class="badge mode-tag-${mode}">${mode}</span></span>
-            <span class="took"></span>
+            <span class="head-right">
+                <button type="button" class="rag-btn" data-mode="${mode}">🤖 RAG</button>
+                <span class="took"></span>
+            </span>
         </div>
         <div class="column-body"><div class="empty">Searching…</div></div>
     </div>`;
@@ -384,11 +393,11 @@ function renderRagAnswer(answer, citations) {
     });
 }
 
-function renderRag(data) {
+function renderRag(data, mode) {
     const panel = document.getElementById("rag-panel");
     panel.hidden = false;
     if (data.error) {
-        panel.innerHTML = `<div class="rag-head">🤖 RAG answer</div><div class="error">${escapeHtml(data.error)}</div>`;
+        panel.innerHTML = `<div class="rag-head"><span>🤖 RAG answer <span class="badge mode-tag-${mode}">${mode}</span></span></div><div class="error">${escapeHtml(data.error)}</div>`;
         return;
     }
     const meta = `${data.took_ms} ms · ${escapeHtml(data.model || "?")} · lang=${escapeHtml(data.lang)}`;
@@ -398,14 +407,14 @@ function renderRag(data) {
         return `<li>[${c.n}] ${link}</li>`;
     }).join("");
     panel.innerHTML = `
-        <div class="rag-head"><span>🤖 RAG answer</span><span class="took">${meta}</span></div>
+        <div class="rag-head"><span>🤖 RAG answer <span class="badge mode-tag-${mode}">${mode}</span></span><span class="took">${meta}</span></div>
         <div class="rag-answer">${renderRagAnswer(data.answer, data.citations)}</div>
         <div class="rag-sources-title">Sources</div>
         <ol class="rag-sources">${sources}</ol>`;
 }
 
-async function runRag(query, lang, filters) {
-    const body = { query, lang, retrieval_mode: "hybrid_rerank", size: 5 };
+async function runRag(query, lang, mode, filters) {
+    const body = { query, lang, retrieval_mode: mode, size: 5 };
     if (filters) body.filters = filters;
     const r = await fetch("/api/rag-proxy", {
         method: "POST",
@@ -419,6 +428,23 @@ async function runRag(query, lang, filters) {
     }
     return await r.json();
 }
+
+async function runColumnRag(mode) {
+    if (!lastSearch) return;
+    const panel = document.getElementById("rag-panel");
+    const btn = resultsEl.querySelector(`.column[data-mode="${mode}"] .rag-btn`);
+    panel.hidden = false;
+    panel.innerHTML = `<div class="rag-head"><span>🤖 RAG answer · ${mode}</span></div><div class="empty">Generating answer…</div>`;
+    if (btn) btn.disabled = true;
+    const data = await runRag(lastSearch.query, lastSearch.lang, mode, lastSearch.filters);
+    renderRag(data, mode);
+    if (btn) btn.disabled = false;
+}
+
+resultsEl.addEventListener("click", (e) => {
+    const btn = e.target.closest(".rag-btn");
+    if (btn) runColumnRag(btn.dataset.mode);
+});
 
 form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -435,7 +461,14 @@ form.addEventListener("submit", async (e) => {
 
     const lang = langSelect.value;
     const filters = buildFilters();
+    lastSearch = { query, lang, filters };
     const debug = document.getElementById("debug-mode").checked;
+
+    // Reset the shared RAG panel; it is (re)filled on demand via the per-column RAG buttons.
+    const p = document.getElementById("rag-panel");
+    p.hidden = true;
+    p.innerHTML = "";
+
     const modeTasks = modes.map(async (mode) => {
         const data = await runMode(mode, query, lang, filters, debug);
         const column = resultsEl.querySelector(`.column[data-mode="${mode}"]`);
@@ -443,17 +476,7 @@ form.addEventListener("submit", async (e) => {
     });
     const facetTask = runFacets(query, lang, filters).then(renderFacets);
 
-    const ragPanel = document.getElementById("rag-panel");
-    let ragTask = Promise.resolve();
-    if (document.getElementById("rag-mode").checked) {
-        ragPanel.hidden = false;
-        ragPanel.innerHTML = `<div class="rag-head">🤖 RAG answer</div><div class="empty">Generating answer…</div>`;
-        ragTask = runRag(query, lang, filters).then(renderRag);
-    } else {
-        ragPanel.hidden = true;
-    }
-
-    await Promise.all([...modeTasks, facetTask, ragTask]);
+    await Promise.all([...modeTasks, facetTask]);
     goButton.disabled = false;
 });
 </script>
