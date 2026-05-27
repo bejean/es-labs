@@ -28,12 +28,12 @@
             border: 1px solid var(--border);
             border-radius: 6px;
             display: grid;
-            grid-template-columns: 1fr 8rem auto;
+            grid-template-columns: 1fr 8rem 6rem auto;
             gap: .75rem;
             align-items: end;
         }
         form.search-form label { display: block; font-size: .8rem; color: var(--muted); margin-bottom: .25rem; }
-        form.search-form input[type=text], form.search-form select {
+        form.search-form input[type=text], form.search-form input[type=number], form.search-form select {
             width: 100%;
             padding: .5rem .6rem;
             border: 1px solid var(--border);
@@ -66,6 +66,7 @@
         .rag-preset { font-size: .75rem; padding: .15rem .6rem; border: 1px solid var(--border); border-radius: 999px; background: #fff; color: var(--accent); cursor: pointer; }
         .rag-preset:hover { background: #eef2f7; }
         #rag-instruction { width: 100%; padding: .5rem .6rem; border: 1px solid var(--border); border-radius: 4px; font-size: .95rem; }
+        #rag-size { width: 6rem; padding: .5rem .6rem; border: 1px solid var(--border); border-radius: 4px; font-size: .95rem; }
         .rag-opt-label { font-size: .8rem; color: var(--muted); margin-top: .25rem; }
         #rag-system { width: 100%; padding: .5rem .6rem; border: 1px solid var(--border); border-radius: 4px; font-size: .85rem; font-family: inherit; resize: vertical; }
         .facet-title { font-size: .8rem; color: var(--muted); margin-bottom: .35rem; }
@@ -161,6 +162,10 @@
                 <option value="fr">fr</option>
             </select>
         </div>
+        <div>
+            <label for="size">Results</label>
+            <input type="number" id="size" name="size" min="1" max="50" value="10">
+        </div>
         <button type="submit" id="go">Search</button>
     </form>
 
@@ -197,8 +202,10 @@
             </div>
             <input type="text" id="rag-instruction" placeholder="Consigne (optionnel) — comment répondre">
             <label for="rag-system" class="rag-opt-label">System prompt (avancé)</label>
-            <textarea id="rag-system" rows="3"
-                placeholder="Laisser vide = prompt par défaut (réponds uniquement depuis le contexte, cite [n], langue auto). Écris ici pour le remplacer entièrement."></textarea>
+            <textarea id="rag-system" rows="6"
+                placeholder="Prompt système — laisser vide = prompt par défaut. {lang_name} = langue auto.">{{ default_system_prompt }}</textarea>
+            <label for="rag-size" class="rag-opt-label">Passages utilisés (RAG)</label>
+            <input type="number" id="rag-size" min="1" max="20" value="5">
         </div>
     </details>
 
@@ -251,6 +258,12 @@ function escapeHtml(text) {
         .replaceAll("&", "&amp;")
         .replaceAll("<", "&lt;")
         .replaceAll(">", "&gt;");
+}
+
+function clampInt(value, min, max, fallback) {
+    const n = parseInt(value, 10);
+    if (Number.isNaN(n)) return fallback;
+    return Math.min(max, Math.max(min, n));
 }
 
 function renderSnippetWithMarks(text) {
@@ -391,8 +404,8 @@ async function runFacets(query, lang, filters) {
     return await r.json();
 }
 
-async function runMode(mode, query, lang, filters, debug) {
-    const body = { query, lang, mode, size: 10 };
+async function runMode(mode, query, lang, filters, debug, size) {
+    const body = { query, lang, mode, size };
     if (filters) body.filters = filters;
     if (debug) body.debug = true;
     const r = await fetch("/api/search-proxy", {
@@ -465,8 +478,8 @@ function renderRag(data, mode, instruction) {
     }
 }
 
-async function runRag(query, lang, mode, filters, instruction, systemPrompt, debug) {
-    const body = { query, lang, retrieval_mode: mode, size: 5 };
+async function runRag(query, lang, mode, filters, instruction, systemPrompt, debug, size) {
+    const body = { query, lang, retrieval_mode: mode, size };
     if (filters) body.filters = filters;
     if (instruction) body.instruction = instruction;
     if (systemPrompt) body.system_prompt = systemPrompt;
@@ -488,13 +501,14 @@ async function runColumnRag(mode) {
     if (!lastSearch) return;
     const instruction = document.getElementById("rag-instruction").value.trim();
     const systemPrompt = document.getElementById("rag-system").value.trim();
+    const ragSize = clampInt(document.getElementById("rag-size").value, 1, 20, 5);
     const debug = document.getElementById("debug-mode").checked;
     const panel = document.getElementById("rag-panel");
     const btn = resultsEl.querySelector(`.column[data-mode="${mode}"] .rag-btn`);
     panel.hidden = false;
     panel.innerHTML = `<div class="rag-head"><span>🤖 RAG answer · ${mode}</span></div><div class="empty">Generating answer…</div>`;
     if (btn) btn.disabled = true;
-    const data = await runRag(lastSearch.query, lastSearch.lang, mode, lastSearch.filters, instruction, systemPrompt, debug);
+    const data = await runRag(lastSearch.query, lastSearch.lang, mode, lastSearch.filters, instruction, systemPrompt, debug, ragSize);
     renderRag(data, mode, instruction);
     if (btn) btn.disabled = false;
 }
@@ -526,6 +540,7 @@ form.addEventListener("submit", async (e) => {
     const filters = buildFilters();
     lastSearch = { query, lang, filters };
     const debug = document.getElementById("debug-mode").checked;
+    const size = clampInt(document.getElementById("size").value, 1, 50, 10);
 
     // Reset the shared RAG panel; it is (re)filled on demand via the per-column RAG buttons.
     const p = document.getElementById("rag-panel");
@@ -533,7 +548,7 @@ form.addEventListener("submit", async (e) => {
     p.innerHTML = "";
 
     const modeTasks = modes.map(async (mode) => {
-        const data = await runMode(mode, query, lang, filters, debug);
+        const data = await runMode(mode, query, lang, filters, debug, size);
         const column = resultsEl.querySelector(`.column[data-mode="${mode}"]`);
         if (column) renderHits(column, data);
     });

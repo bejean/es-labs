@@ -9,6 +9,8 @@ import os
 import httpx
 from flask import Blueprint, jsonify, render_template, request
 
+from themes.semantic_search.rest_api.rag import default_system_prompt
+
 
 SEARCH_API_URL = os.environ.get("SEARCH_API_URL", "http://search_api:8001")
 PROXY_TIMEOUT_SECONDS = 60.0
@@ -24,7 +26,8 @@ search_bp = Blueprint(
 
 @search_bp.route("/")
 def index():
-    return render_template("index.html", api_base=SEARCH_API_URL)
+    return render_template("index.html", api_base=SEARCH_API_URL,
+                           default_system_prompt=default_system_prompt())
 
 
 @search_bp.route("/api/search-proxy", methods=["POST"])

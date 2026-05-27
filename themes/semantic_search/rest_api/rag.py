@@ -91,15 +91,25 @@ def build_context(passages: List[Dict[str, Any]]) -> str:
     return "\n\n".join(blocks)
 
 
-def _system_prompt(lang: str) -> str:
-    lang_name = "français" if lang == "fr" else "English"
-    return (
-        "You are a documentation search assistant. Answer the question using "
-        "ONLY the numbered CONTEXT passages below. Cite every statement with the "
-        "matching passage marker, e.g. [1] or [2]. If the answer is not in the "
-        "context, say so explicitly instead of guessing. "
-        f"Write your whole answer in {lang_name}."
-    )
+_PROMPT_PATH = os.path.join(os.path.dirname(__file__), "prompts", "rag_system_prompt.txt")
+_FALLBACK_SYSTEM_PROMPT = (
+    "You are a documentation search assistant. Answer the question using "
+    "ONLY the numbered CONTEXT passages below. Cite every statement with the "
+    "matching passage marker, e.g. [1] or [2]. If the answer is not in the "
+    "context, say so explicitly instead of guessing. "
+    "Write your whole answer in {lang_name}."
+)
+
+
+def default_system_prompt() -> str:
+    """Raw default system prompt template (keeps the {lang_name} token)."""
+    try:
+        with open(_PROMPT_PATH, encoding="utf-8") as f:
+            text = f.read().strip()
+            return text or _FALLBACK_SYSTEM_PROMPT
+    except OSError as exc:
+        logger.warning("RAG prompt file unreadable (%s); using built-in default", exc)
+        return _FALLBACK_SYSTEM_PROMPT
 
 
 def generate_answer(
@@ -111,7 +121,9 @@ def generate_answer(
 ) -> Tuple[str, Dict[str, str]]:
     """Ask the LLM to answer ``query`` from ``passages``; return ``(answer, prompts)``."""
     client = _get_llm_client()
-    system = (system_prompt or "").strip() or _system_prompt(lang)
+    lang_name = "français" if lang == "fr" else "English"
+    template = (system_prompt or "").strip() or default_system_prompt()
+    system = template.replace("{lang_name}", lang_name)
     parts = [f"Question: {query}"]
     if instruction and instruction.strip():
         parts.append(f"Instruction: {instruction.strip()}")
