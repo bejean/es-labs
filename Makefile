@@ -251,15 +251,16 @@ crawl-test-url:    ## Test a URL via crawler urltest and pretty-print the JSON o
 	echo "==> $$latest"; \
 	jq 'walk(if type == "string" and length > 50 then .[0:50] + "…" else . end)' "$$latest"
 
-crawl-post-process: ## Post-process crawler JSON output (interactive prompts for input + output)
+crawl-post-process: ## Post-process crawler JSON output (interactive prompts for input + output + optional log)
 	@read -e -r -p "Input directory (e.g. ./data/output/20-minutes-high-all): " inp; \
 	[ -n "$$inp" ] || { echo "ERROR: input directory is required." >&2; exit 1; }; \
 	[ -d "$$inp" ] || { echo "ERROR: input directory '$$inp' not found." >&2; exit 1; }; \
 	read -e -r -p "Output directory (e.g. ./data/output-clean/20-minutes-high-all): " outp; \
 	[ -n "$$outp" ] || { echo "ERROR: output directory is required." >&2; exit 1; }; \
+	read -e -r -p "Log file for pages with missing fields (optional, e.g. ./data/output-clean/20-minutes-high-all-missing.log): " logf; \
 	$(COMPOSE_DEV) run --rm --user "$$(id -u):$$(id -g)" runner \
 	    python shared/post_process/crawler_post_process.py \
-	    --input "$$inp" --output_directory "$$outp"
+	    --input "$$inp" --output_directory "$$outp" $${logf:+--log "$$logf"}
 
 # === Cleanup ====================================================================
 stack-reset-elastic: ## Wipe ONLY es-data + kibana-data volumes (preserves model caches) and restart ES + Kibana to renew the 30-day trial license

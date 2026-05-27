@@ -14,7 +14,7 @@ from models import (
     SearchRequest,
     SearchResponse,
 )
-from rag import LLM_MODEL, LlmNotConfigured, fetch_passages, generate_answer
+from rag import LLM_MODEL, LlmNotConfigured, default_system_prompt, fetch_passages, generate_answer
 from themes.semantic_search.modules.nlp_semantic_search.base_semantic_search import (
     BaseSemanticSearch,
 )
@@ -171,6 +171,12 @@ async def rag(req: RagRequest):
         model=LLM_MODEL,
         debug=debug,
     )
+
+
+@router.get("/api/rag/default-prompt")
+async def rag_default_prompt():
+    """Default RAG system prompt template (raw, keeps the {lang_name} token)."""
+    return {"system_prompt": default_system_prompt()}
 
 
 @router.post("/api/facets", response_model=FacetsResponse)

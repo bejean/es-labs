@@ -7,14 +7,13 @@ keeps a single auth surface inside the container network.
 import os
 
 import httpx
-from flask import Blueprint, jsonify, render_template, request
-
-from themes.semantic_search.rest_api.rag import default_system_prompt
+from flask import Blueprint, current_app, jsonify, render_template, request
 
 
 SEARCH_API_URL = os.environ.get("SEARCH_API_URL", "http://search_api:8001")
 PROXY_TIMEOUT_SECONDS = 60.0
 RAG_PROXY_TIMEOUT_SECONDS = 120.0
+DEFAULT_PROMPT_TIMEOUT_SECONDS = 5.0
 
 
 search_bp = Blueprint(
@@ -24,10 +23,22 @@ search_bp = Blueprint(
 )
 
 
+def _fetch_default_system_prompt() -> str:
+    """Fetch the default RAG system prompt from the API (server-side, at render)."""
+    try:
+        r = httpx.get(f"{SEARCH_API_URL}/api/rag/default-prompt",
+                      timeout=DEFAULT_PROMPT_TIMEOUT_SECONDS)
+        r.raise_for_status()
+        return r.json().get("system_prompt", "")
+    except (httpx.RequestError, httpx.HTTPStatusError, ValueError) as exc:
+        current_app.logger.warning("default prompt fetch failed: %s", exc)
+        return ""
+
+
 @search_bp.route("/")
 def index():
     return render_template("index.html", api_base=SEARCH_API_URL,
-                           default_system_prompt=default_system_prompt())
+                           default_system_prompt=_fetch_default_system_prompt())
 
 
 @search_bp.route("/api/search-proxy", methods=["POST"])
