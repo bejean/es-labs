@@ -142,6 +142,10 @@ services:
       - LLM_API_KEY=${LLM_API_KEY:-}
       - LLM_MODEL=${LLM_MODEL:-}
       - LLM_TIMEOUT=${LLM_TIMEOUT:-60}
+      # Remote-provider keys for the in-UI model selector (empty = option greyed out).
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
     # Reach an Ollama published on the host (same-machine LLM_BASE_URL).
     # Linux needs this for host.docker.internal; no effect for a remote IP.
     extra_hosts:

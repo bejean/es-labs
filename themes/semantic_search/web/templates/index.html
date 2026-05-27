@@ -67,6 +67,7 @@
         .rag-preset:hover { background: #eef2f7; }
         #rag-instruction { width: 100%; padding: .5rem .6rem; border: 1px solid var(--border); border-radius: 4px; font-size: .95rem; }
         #rag-size { width: 6rem; padding: .5rem .6rem; border: 1px solid var(--border); border-radius: 4px; font-size: .95rem; }
+        #rag-model { width: 100%; max-width: 24rem; padding: .5rem .6rem; border: 1px solid var(--border); border-radius: 4px; font-size: .95rem; background: #fff; }
         .rag-opt-label { font-size: .8rem; color: var(--muted); margin-top: .25rem; }
         #rag-system { width: 100%; padding: .5rem .6rem; border: 1px solid var(--border); border-radius: 4px; font-size: .85rem; font-family: inherit; resize: vertical; }
         .facet-title { font-size: .8rem; color: var(--muted); margin-bottom: .35rem; }
@@ -206,6 +207,21 @@
                 placeholder="Prompt système — laisser vide = prompt par défaut. {lang_name} = langue auto.">{{ default_system_prompt }}</textarea>
             <label for="rag-size" class="rag-opt-label">Passages utilisés (RAG)</label>
             <input type="number" id="rag-size" min="1" max="20" value="5">
+            <label for="rag-model" class="rag-opt-label">Modèle LLM</label>
+            <select id="rag-model">
+                <option value="">Défaut (env)</option>
+                {% set provider_labels = {"ollama": "Ollama (local)", "openai": "OpenAI", "gemini": "Gemini", "anthropic": "Anthropic"} %}
+                {% for provider in ["ollama", "openai", "gemini", "anthropic"] %}
+                {% set group = rag_models | selectattr("provider", "equalto", provider) | list %}
+                {% if group %}
+                <optgroup label="{{ provider_labels[provider] }}">
+                    {% for m in group %}
+                    <option value="{{ m.id }}"{% if not m.available %} disabled{% endif %}>{{ m.label }}{% if not m.available %}{% if provider == "ollama" %} (non pull){% else %} (clé manquante){% endif %}{% endif %}</option>
+                    {% endfor %}
+                </optgroup>
+                {% endif %}
+                {% endfor %}
+            </select>
         </div>
     </details>
 
@@ -478,11 +494,12 @@ function renderRag(data, mode, instruction) {
     }
 }
 
-async function runRag(query, lang, mode, filters, instruction, systemPrompt, debug, size) {
+async function runRag(query, lang, mode, filters, instruction, systemPrompt, debug, size, model) {
     const body = { query, lang, retrieval_mode: mode, size };
     if (filters) body.filters = filters;
     if (instruction) body.instruction = instruction;
     if (systemPrompt) body.system_prompt = systemPrompt;
+    if (model) body.model = model;
     if (debug) body.debug = true;
     const r = await fetch("/api/rag-proxy", {
         method: "POST",
@@ -502,13 +519,14 @@ async function runColumnRag(mode) {
     const instruction = document.getElementById("rag-instruction").value.trim();
     const systemPrompt = document.getElementById("rag-system").value.trim();
     const ragSize = clampInt(document.getElementById("rag-size").value, 1, 20, 5);
+    const model = document.getElementById("rag-model").value;
     const debug = document.getElementById("debug-mode").checked;
     const panel = document.getElementById("rag-panel");
     const btn = resultsEl.querySelector(`.column[data-mode="${mode}"] .rag-btn`);
     panel.hidden = false;
     panel.innerHTML = `<div class="rag-head"><span>🤖 RAG answer · ${mode}</span></div><div class="empty">Generating answer…</div>`;
     if (btn) btn.disabled = true;
-    const data = await runRag(lastSearch.query, lastSearch.lang, mode, lastSearch.filters, instruction, systemPrompt, debug, ragSize);
+    const data = await runRag(lastSearch.query, lastSearch.lang, mode, lastSearch.filters, instruction, systemPrompt, debug, ragSize, model);
     renderRag(data, mode, instruction);
     if (btn) btn.disabled = false;
 }

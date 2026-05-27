@@ -14,7 +14,14 @@ from models import (
     SearchRequest,
     SearchResponse,
 )
-from rag import LLM_MODEL, LlmNotConfigured, default_system_prompt, fetch_passages, generate_answer
+from rag import (
+    LLM_MODEL,
+    LlmNotConfigured,
+    default_system_prompt,
+    fetch_passages,
+    generate_answer,
+    list_models,
+)
 from themes.semantic_search.modules.nlp_semantic_search.base_semantic_search import (
     BaseSemanticSearch,
 )
@@ -138,9 +145,10 @@ async def rag(req: RagRequest):
     passages, citations = fetch_passages(_es_client, index, hits)
 
     try:
-        answer, prompts = generate_answer(
+        answer, model, prompts = generate_answer(
             req.query, lang, passages,
             instruction=req.instruction, system_prompt=req.system_prompt,
+            model_id=req.model,
         )
     except LlmNotConfigured as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -155,7 +163,7 @@ async def rag(req: RagRequest):
             "rag": {
                 "retrieval_mode": req.retrieval_mode,
                 "size": req.size,
-                "model": LLM_MODEL,
+                "model": model,
                 "instruction": req.instruction or "",
                 "system_prompt": prompts["system_prompt"],
                 "user_prompt": prompts["user_prompt"],
@@ -168,7 +176,7 @@ async def rag(req: RagRequest):
         retrieval_mode=req.retrieval_mode,
         lang=lang,
         took_ms=took_ms,
-        model=LLM_MODEL,
+        model=model,
         debug=debug,
     )
 
@@ -177,6 +185,12 @@ async def rag(req: RagRequest):
 async def rag_default_prompt():
     """Default RAG system prompt template (raw, keeps the {lang_name} token)."""
     return {"system_prompt": default_system_prompt()}
+
+
+@router.get("/api/rag/models")
+async def rag_models():
+    """Selectable RAG models (discovered Ollama ∪ catalog) + the env default."""
+    return {"default": LLM_MODEL, "models": list_models()}
 
 
 @router.post("/api/facets", response_model=FacetsResponse)

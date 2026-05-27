@@ -50,6 +50,7 @@ class RagRequest(BaseModel):
     filters: Optional[SearchFilters] = None
     instruction: Optional[str] = Field(None, max_length=2000)
     system_prompt: Optional[str] = Field(None, max_length=4000)
+    model: Optional[str] = Field(None, max_length=128)
     debug: bool = False
 
 

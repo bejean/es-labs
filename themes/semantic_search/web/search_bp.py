@@ -35,10 +35,26 @@ def _fetch_default_system_prompt() -> str:
         return ""
 
 
+def _fetch_models() -> dict:
+    """Fetch the selectable RAG models from the API (server-side, at render)."""
+    try:
+        r = httpx.get(f"{SEARCH_API_URL}/api/rag/models",
+                      timeout=DEFAULT_PROMPT_TIMEOUT_SECONDS)
+        r.raise_for_status()
+        data = r.json()
+        return {"default": data.get("default", ""), "models": data.get("models", [])}
+    except (httpx.RequestError, httpx.HTTPStatusError, ValueError) as exc:
+        current_app.logger.warning("models fetch failed: %s", exc)
+        return {"default": "", "models": []}
+
+
 @search_bp.route("/")
 def index():
+    models = _fetch_models()
     return render_template("index.html", api_base=SEARCH_API_URL,
-                           default_system_prompt=_fetch_default_system_prompt())
+                           default_system_prompt=_fetch_default_system_prompt(),
+                           rag_models=models["models"],
+                           rag_default_model=models["default"])
 
 
 @search_bp.route("/api/search-proxy", methods=["POST"])
