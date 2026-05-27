@@ -117,7 +117,7 @@ def get_after_patterns(text, patterns):
 
 
 def fix_authors(data):
-    authors = data["author"]
+    authors = data.get("author") or []
     tmp = []
     patterns = ["pour"]
     for author in authors:
@@ -139,6 +139,21 @@ def fix_authors(data):
     authors = tmp
     return authors
 
+def fill_from_variants(data, base):
+    """If `base` is empty, fall back to the first non-empty suffixed variant
+    (base_2, base_3, ...). The crawler emits these when several extraction
+    rules target the same field, and may omit some suffixes (gaps possible).
+    Variant keys are popped so they don't leak into the output."""
+    variants = sorted(
+        (int(k.rsplit("_", 1)[1]), k)
+        for k in list(data)
+        if re.fullmatch(rf"{re.escape(base)}_\d+", k)
+    )
+    for _, k in variants:
+        value = data.pop(k)
+        if value and not data.get(base):
+            data[base] = value
+
 def write_output_files(output_list, output_directory, output_count):
     """Writes data to a JSON file."""
     if len(output_list) > 0:
@@ -149,7 +164,7 @@ def write_output_files(output_list, output_directory, output_count):
 
 
 # --- Main Processing
-def main(directory_input, directory_output, items_by_output_file):
+def main(directory_input, directory_output, items_by_output_file, log_file=None):
     """Main function"""
 
     print(f"Starting Crawl post processing {directory_input}")
@@ -170,6 +185,7 @@ def main(directory_input, directory_output, items_by_output_file):
 
     output_count = 0
     output_list = []
+    missing_log = []
     for filename in sorted(os.listdir(directory_input)):
         if filename.endswith(".json"):
             processed_count +=1
@@ -177,15 +193,34 @@ def main(directory_input, directory_output, items_by_output_file):
             with open(filepath, 'r', encoding='utf-8') as file:
                 try:
                     data = json.load(file)
+
+                    for base in ("article", "author", "publication_date"):
+                        fill_from_variants(data, base)
+
                     if "article" in data:
                         data["body"] = data.pop("article")
 
-                    if not "body" in data or not data["body"]:
-                        processed_skipped += 1
-                        continue
-
                     data["publication_date"] = fix_publication_date (data)
                     data["author"] = fix_authors(data)
+
+                    # article checked last so a skipped (empty body) page still
+                    # records its other missing fields before the continue
+                    body_missing = not "body" in data or not data["body"]
+
+                    if log_file:
+                        missing = []
+                        if not data["publication_date"]:
+                            missing.append("publication_date")
+                        if not data["author"]:
+                            missing.append("author")
+                        if body_missing:
+                            missing.append("article")
+                        if missing:
+                            missing_log.append(f"{data.get('url', '')} - missing: {', '.join(missing)}")
+
+                    if body_missing:
+                        processed_skipped += 1
+                        continue
 
                     if "full_html" in data and data["full_html"]:
                         #full_html = data.pop("full_html")
@@ -212,15 +247,24 @@ def main(directory_input, directory_output, items_by_output_file):
     if len(output_list) > 0:
         write_output_files(output_list, directory_output, output_count)
 
+    if log_file:
+        with open(log_file, 'w', encoding='utf-8') as f:
+            for line in missing_log:
+                f.write(line + "\n")
+        print(f"Logged {len(missing_log)} pages with missing fields to {log_file}")
+
     print(f"Terminating Crawl post processing (Processed : {processed_count} - Accepted : {processed_output} - Skipped : {processed_skipped})")
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Crawler post process script.")
     parser.add_argument("-i", "--input", required=True, type=str, help="Input directory")
     parser.add_argument("-o", "--output_directory", required=True, type=str, help="Output directory")
+    parser.add_argument("-l", "--log", type=str, default=None,
+        help="Log file for pages with empty publication_date, author or article")
     args = parser.parse_args()
     directory_input = args.input
     directory_output = args.output_directory
+    log_file = args.log
 
     ITEMS_BY_OUTPUT_FILE = 10
-    main(directory_input, directory_output, ITEMS_BY_OUTPUT_FILE)
+    main(directory_input, directory_output, ITEMS_BY_OUTPUT_FILE, log_file)

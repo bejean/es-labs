@@ -47,6 +47,11 @@ domains:
             selector: "body > div.site-wrapper > div:nth-child(6) > div > div > main > div.mb-48"
             join_as: string         
             source: html
+          - action: extract
+            field_name: article_2
+            selector: ".article-content"
+            join_as: string
+            source: html
 
 
 # Where to send the results. Possible values are console, file, or elasticsearch
@@ -58,7 +63,7 @@ output_sink: file
 output_dir: /output/elastic-search-labs-blog-fr
 
 # Crawl tuning
-max_crawl_depth: 2
+max_crawl_depth: 3
 
 # Crawl result field size limits
 max_title_size: 500
