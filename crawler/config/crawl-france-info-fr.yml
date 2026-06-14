@@ -1,0 +1,95 @@
+# Domains allowed for the crawl
+domains:
+  - url: https://www.franceinfo.fr
+    seed_urls:
+      - https://www.franceinfo.fr/monde/
+      - https://www.franceinfo.fr/politique/
+      - https://www.franceinfo.fr/environnement/
+      - https://www.franceinfo.fr/sports/
+      - https://www.franceinfo.fr/culture/
+      - https://www.franceinfo.fr/sciences/
+    crawl_rules:
+      - policy: allow
+        type: begins
+        pattern: /monde
+      - policy: allow
+        type: begins
+        pattern: /politique
+      - policy: allow
+        type: begins
+        pattern: /economie
+      - policy: allow
+        type: begins
+        pattern: /environnement
+      - policy: allow
+        type: begins
+        pattern: /sports
+      - policy: allow
+        type: begins
+        pattern: /culture
+      - policy: allow
+        type: begins
+        pattern: /sciences
+      - policy: deny
+        type: regex
+        pattern: .*
+
+    extraction_rulesets:
+      - url_filters:
+          - type: begins
+            pattern: /monde
+          - type: begins
+            pattern: /politique
+          - type: begins
+            pattern: /economie
+          - type: begins
+            pattern: /environnement
+          - type: begins
+            pattern: /sports
+          - type: begins
+            pattern: /culture
+          - type: begins
+            pattern: /sciences
+        rules:
+          - action: extract
+            field_name: publication_date
+            selector: ".publication-date__published > time"
+            join_as: string         
+            source: html
+          - action: extract        
+            field_name: author     
+            selector: ".author-link"
+            join_as: array         
+            source: html
+          - action: extract        
+            field_name: article     
+            selector: ".c-body"
+            join_as: string
+            source: html
+
+# Where to send the results. Possible values are console, file, or elasticsearch
+output_sink: file
+
+# Whether or not to include the full HTML in the crawl result
+full_html_extraction_enabled: false
+
+
+## Local directory to output crawl results. The defult value is ./crawled_docs
+##   This will appear at the top level of your Open Crawler directory if running from source,
+##   and under the home/app/ directory inside your container if running via Docker.
+output_dir: /output/franceinfo-fr
+
+# Crawl tuning
+max_crawl_depth: 3
+
+# Crawl result field size limits
+max_title_size: 500
+max_body_size: 5_242_880 # 5 megabytes
+max_keywords_size: 512
+max_description_size: 512
+max_indexed_links_count: 5
+max_headings_count: 5
+
+## The maximum number of in-flight URLs the in-memory queue can hold.
+##   Default value is 10000.
+url_queue_size_limit: 1000000

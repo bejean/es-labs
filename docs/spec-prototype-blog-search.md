@@ -1,0 +1,256 @@
+# Prototype moteur de recherche — Blog Elastic FR/EN
+
+> **Cible** : Claude Code
+> **Stack** : Elasticsearch **9.4.1** mono-node (tous rôles), modèles ML natifs Elastic.
+
+## 1. Objectif
+
+Démontrer 4 stratégies de recherche sur un corpus d'articles de blog Elastic bilingue (FR + EN), avec API (et optionnellement UI) permettant la comparaison des stratégies.
+
+## 2. Données
+
+### Source
+
+Articles de blog Elastic au format JSON (crawl existant). Exemple de document :
+
+```json
+{
+  "id": "9a81a1b071b31132ef425b81ac77682854397aa5",
+  "last_crawled_at": "2025-06-16T08:39:06Z",
+  "title": "Scalar quantization optimized for vector databases",
+  "body": "Elasticsearch is packed with...",
+  "meta_description": "Optimizing scalar quantization...",
+  "headings": ["Scalar quantization optimized...", "Introduction", "..."],
+  "url": "https://www.elastic.co/search-labs/blog/...",
+  "url_host": "www.elastic.co",
+  "url_path": "/search-labs/blog/...",
+  "publication_date": "2024-04-25",
+  "author": ["Thomas Veasey", "Benjamin Trent"],
+  "links": ["...", "..."]
+}
+```
+
+### Champs utilisés
+
+- **Recherche full-text** : `title`, `body`, `meta_description`, `headings`
+- **Recherche sémantique** : `body` (chunking automatique par `semantic_text`)
+- **Métadonnées (filtres + affichage)** : `url`, `url_host`, `publication_date`, `author`
+- **Ignorés** : `links`, `url_port`, `url_scheme`, `url_path_dir*`, `last_crawled_at`
+
+### Langue
+
+Non fournie dans la source → **détection à l'ingest** (modèle natif ES `lang_ident_model_1`). Routage vers index `blog-en` ou `blog-fr`. Autres langues → rejet par défaut (sortie ingest).
+
+## 3. Fonctionnalités — 4 modes de recherche
+
+| Mode            | Description                                          | Couvert FR | Couvert EN |
+|-----------------|------------------------------------------------------|------------|------------|
+| `bm25`          | Lexical pur, multi_match sur title/body/headings     | ✓          | ✓          |
+| `bm25_rerank`   | BM25 puis rerank cross-encoder                       | ✗ (voir §6)| ✓          |
+| `semantic`      | Sémantique seule via `semantic_text`                 | ✓ (E5)     | ✓ (ELSER)  |
+| `hybrid`        | RRF : BM25 + semantic                                | ✓          | ✓          |
+
+### API attendue
+
+Entrée : `query`, `lang` (auto/en/fr), `mode`, `size`, `filters` (facultatif : `author`, `publication_date` range, `url_host`).
+
+Sortie : liste de hits `{id, title, url, snippet, score, publication_date, author}`.
+
+## 4. Choix techniques retenus (modèles 100% natifs Elastic)
+
+### Modèles
+
+- **EN sémantique** : ELSER v2 — sparse embeddings
+- **FR sémantique** : multilingual-E5-small (`.multilingual-e5-small`) — dense embeddings
+- **EN rerank** : Elastic Rerank (`.rerank-v1`)
+- **FR rerank** : voir §6 (limitation)
+- **Détection langue** : `lang_ident_model_1`
+
+### Inference endpoints à créer
+
+```
+PUT _inference/sparse_embedding/elser-en
+PUT _inference/text_embedding/e5-multi          (model .multilingual-e5-small)
+PUT _inference/rerank/rerank-en                 (model .rerank-v1)
+```
+
+Tous avec `num_allocations: 1`, `num_threads: 1` (mono-node dev).
+
+> Note ES 9.4 : les modèles ELSER, E5 multilingue et Elastic Rerank sont fournis nativement et téléchargés à la demande lors du `PUT _inference/...`. Aucune importation Eland nécessaire.
+
+## 5. Architecture indices
+
+### `blog-en`
+
+- `title` : `text`, analyzer `english`, sous-champ `.kw` keyword
+- `body` : `text`, analyzer `english`, `copy_to: body_semantic`
+- `body_semantic` : `semantic_text`, `inference_id: elser-en`
+- `meta_description` : `text`, analyzer `english`
+- `headings` : `text`, analyzer `english`
+- `url`, `url_host` : `keyword`
+- `publication_date` : `date`
+- `author` : `keyword` (multi-valeur)
+- `last_crawled_at` : `date`
+
+### `blog-fr`
+
+Identique mais analyzer `french` et `inference_id: e5-multi`.
+
+### Ingest pipeline `blog-router`
+
+1. Processor `inference` avec `lang_ident_model_1` sur `body` → produit `ml.inference.predicted_value`.
+2. Processor `set` : `_index = blog-{lang}` si `lang ∈ {en, fr}`, sinon `drop`.
+3. Processor `remove` : nettoyer `links`, `url_port`, `url_scheme`, `url_path_dir*`.
+
+## 6. Limitations connues à documenter
+
+### Rerank FR
+
+Elastic Rerank est entraîné principalement anglais. Pour le mode `bm25_rerank` côté FR, deux options à décider à l'implémentation :
+
+- **A (simple, retenue par défaut)** : désactiver `bm25_rerank` côté FR, l'UI/API renvoie une erreur ou grise le mode.
+- **B (variante future)** : importer `BAAI/bge-reranker-v2-m3` via Eland (sort du périmètre "tout natif Elastic").
+
+### Asymétrie ELSER (sparse) vs E5 (dense)
+
+Les scores et la qualité ne sont pas strictement comparables entre `blog-en` et `blog-fr`. À mentionner dans toute analyse de résultats.
+
+### E5-small
+
+Modèle léger choisi pour le mono-node. Qualité FR correcte mais perfectible — montée vers `.multilingual-e5-large` envisageable si RAM dispo.
+
+## 7. Impact cluster mono-node (tous rôles : master/data/ingest/ml)
+
+### Pré-requis matériel minimal (dev)
+
+- **RAM machine** : 16 Go (24 Go recommandé)
+- **CPU** : 4 cores minimum (8 recommandé, l'ingest ELSER est CPU-bound)
+- **Disque** : 10 Go libres
+- **GPU** : non requis
+
+### Allocation suggérée
+
+- Heap JVM ES : 4 Go (`-Xms4g -Xmx4g`)
+- ML node memory : laisser ES gérer, prévoir 6 Go disponibles hors heap
+- OS + cache disque : reste
+
+### Modèles en RAM simultanément
+
+- ELSER v2 : ~2 Go
+- multilingual-E5-small : ~500 Mo
+- Elastic Rerank : ~500 Mo
+- lang_ident : négligeable (~10 Mo)
+- **Total ML : ~3 Go**
+
+### Licence
+
+Le déploiement de modèles ML requiert une **licence Trial, Platinum ou Enterprise**. Activer la trial 30 jours en dev :
+
+```
+POST /_license/start_trial?acknowledge=true
+```
+
+### Performance attendue
+
+- Ingest : 50–150 ms/doc en CPU (ELSER), goulot principal
+- Pour 1000 articles : 10–30 min d'ingest
+- Query BM25 : < 20 ms
+- Query semantic : 50–150 ms (inférence query incluse)
+- Query hybrid : 80–200 ms
+- Query bm25_rerank (`rank_window_size=50`) : 200–500 ms
+
+### Risques mono-node
+
+- Pas de tolérance panne (acceptable en dev).
+- Contention si ingest + query en parallèle → désactiver l'ingest pendant les démos.
+- Circuit breakers ML peuvent se déclencher si plusieurs modèles requis en burst → surveiller `_cat/ml/trained_models` et `_nodes/stats/ml`.
+
+## 8. Stack applicative attendue
+
+Pas imposée, à proposer par Claude Code. Suggestion minimale :
+
+- **ES** : 9.4.1 (image officielle `docker.elastic.co/elasticsearch/elasticsearch:9.4.1`)
+- **Backend** : Python (FastAPI) ou Node — proxy vers ES, expose `/search?q=...&mode=...&lang=...`
+- **Frontend** : page HTML/JS simple avec sélecteur de mode et affichage côte-à-côte (comparaison de modes) — optionnel
+- **Loader** : script d'ingestion des JSON via `_bulk` avec pipeline `blog-router`
+
+## 9. Livrables attendus
+
+1. `docker-compose.yml` : ES 9.4.1 mono-node (+ Kibana optionnel).
+2. Script setup : activation trial, déploiement modèles, création endpoints, ingest pipeline, mappings.
+3. Script loader : ingestion d'un répertoire de JSON (un fichier par article ou NDJSON).
+4. Backend exposant l'API de recherche unifiée (un endpoint, paramètre `mode`).
+5. (Optionnel) UI minimale de comparaison.
+6. README : démarrage, activation trial, exemples curl pour chaque mode, commandes de vérification (status des modèles, count par index, latence).
+
+## 10. Hors périmètre (v1)
+
+- Recherche produits, similarité, reranking FR avancé.
+- Personnalisation, signaux business.
+- Évaluation quantitative (nDCG, recall) — à ajouter en v2 avec un set de jugements.
+- Tolérance de panne, scaling, sécurité production.
+
+## Annexe — Snippets de requêtes par mode
+
+### bm25
+```json
+{
+  "retriever": {
+    "standard": {
+      "query": {
+        "multi_match": {
+          "query": "<q>",
+          "fields": ["title^3", "headings^2", "body"],
+          "type": "best_fields"
+        }
+      }
+    }
+  }
+}
+```
+
+### bm25_rerank
+```json
+{
+  "retriever": {
+    "text_similarity_reranker": {
+      "retriever": { "standard": { "query": { "multi_match": { "...": "..." }}}},
+      "field": "body",
+      "inference_id": "rerank-en",
+      "rank_window_size": 50,
+      "min_score": 0.3
+    }
+  }
+}
+```
+
+### semantic
+```json
+{
+  "retriever": {
+    "standard": {
+      "query": {
+        "semantic": { "field": "body_semantic", "query": "<q>" }
+      }
+    }
+  }
+}
+```
+
+### hybrid (RRF)
+```json
+{
+  "retriever": {
+    "rrf": {
+      "retrievers": [
+        { "standard": { "query": { "multi_match": {
+            "query": "<q>", "fields": ["title^3", "headings^2", "body"]}}}},
+        { "standard": { "query": {
+            "semantic": { "field": "body_semantic", "query": "<q>" }}}}
+      ],
+      "rank_window_size": 50,
+      "rank_constant": 60
+    }
+  }
+}
+```

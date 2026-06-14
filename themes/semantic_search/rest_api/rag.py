@@ -8,12 +8,13 @@ The LLM is configured by env vars so the same code targets an external API
 (OpenAI/Azure/…) **or** a local Ollama instance (``/v1`` compatible):
 ``LLM_BASE_URL``, ``LLM_API_KEY``, ``LLM_MODEL``, ``LLM_TIMEOUT``.
 """
-import json
 import logging
 import os
 from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
+
+from rag_config import get_rag_config
 
 logger = logging.getLogger(__name__)
 
@@ -24,15 +25,8 @@ LLM_TIMEOUT = float(os.environ.get("LLM_TIMEOUT", "60"))
 
 BODY_TRUNCATE_CHARS = 2000
 
-# Remote-model catalog (no secrets — references env var *names*, not keys).
-_CATALOG_PATH = os.environ.get(
-    "MODELS_CATALOG_PATH",
-    os.path.join(os.path.dirname(__file__), "models_catalog.json"),
-)
-
 # One OpenAI-compatible client per base_url (Ollama + each remote endpoint).
 _clients: Dict[str, Any] = {}
-_remote_catalog: Optional[List[Dict[str, Any]]] = None
 
 
 class LlmNotConfigured(RuntimeError):
@@ -54,18 +48,8 @@ def _client_for(base_url: str, api_key: str):
 
 
 def load_remote_catalog() -> List[Dict[str, Any]]:
-    """Load the remote-model catalog (cached); unreadable → [] + warning."""
-    global _remote_catalog
-    if _remote_catalog is not None:
-        return _remote_catalog
-    try:
-        with open(_CATALOG_PATH, encoding="utf-8") as f:
-            data = json.load(f)
-        _remote_catalog = data.get("remote_models", []) or []
-    except (OSError, ValueError) as exc:
-        logger.warning("remote model catalog unreadable (%s); none loaded", exc)
-        _remote_catalog = []
-    return _remote_catalog
+    """Remote-model catalog as dicts (from the RAG config; unreadable → [])."""
+    return [m.model_dump() for m in get_rag_config().remote_models]
 
 
 def _ollama_root() -> str:
@@ -194,7 +178,6 @@ def build_context(passages: List[Dict[str, Any]]) -> str:
     return "\n\n".join(blocks)
 
 
-_PROMPT_PATH = os.path.join(os.path.dirname(__file__), "prompts", "rag_system_prompt.txt")
 _FALLBACK_SYSTEM_PROMPT = (
     "You are a documentation search assistant. Answer the question using "
     "ONLY the numbered CONTEXT passages below. Cite every statement with the "
@@ -206,13 +189,7 @@ _FALLBACK_SYSTEM_PROMPT = (
 
 def default_system_prompt() -> str:
     """Raw default system prompt template (keeps the {lang_name} token)."""
-    try:
-        with open(_PROMPT_PATH, encoding="utf-8") as f:
-            text = f.read().strip()
-            return text or _FALLBACK_SYSTEM_PROMPT
-    except OSError as exc:
-        logger.warning("RAG prompt file unreadable (%s); using built-in default", exc)
-        return _FALLBACK_SYSTEM_PROMPT
+    return get_rag_config().system_prompt.strip() or _FALLBACK_SYSTEM_PROMPT
 
 
 def generate_answer(

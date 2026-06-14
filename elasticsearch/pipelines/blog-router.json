@@ -1,0 +1,56 @@
+{
+  "description": "Detect blog language with lang_ident_model_1, route to blog-{en,fr}, drop other languages, clean up crawler scaffolding.",
+  "processors": [
+    {
+      "inference": {
+        "model_id": "lang_ident_model_1",
+        "target_field": "ml.lang",
+        "field_map": { "body": "text" },
+        "inference_config": {
+          "classification": {
+            "num_top_classes": 1
+          }
+        }
+      }
+    },
+    {
+      "set": {
+        "if": "ctx?.ml?.lang?.predicted_value == 'en'",
+        "field": "_index",
+        "value": "blog-en"
+      }
+    },
+    {
+      "set": {
+        "if": "ctx?.ml?.lang?.predicted_value == 'fr'",
+        "field": "_index",
+        "value": "blog-fr"
+      }
+    },
+    {
+      "drop": {
+        "if": "ctx?.ml?.lang?.predicted_value != 'en' && ctx?.ml?.lang?.predicted_value != 'fr'"
+      }
+    },
+    {
+      "remove": {
+        "field": ["links", "url_port", "url_scheme", "url_path_dir1", "url_path_dir2", "url_path_dir3", "ml"],
+        "ignore_missing": true
+      }
+    }
+  ],
+  "on_failure": [
+    {
+      "set": {
+        "field": "_index",
+        "value": "failed-blog"
+      }
+    },
+    {
+      "set": {
+        "field": "ingest.failure",
+        "value": "{{_ingest.on_failure_message}}"
+      }
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+# Configuration RAG du prototype de recherche blog bilingue.
+# Chargée au démarrage de l'API. AUCUN secret ici : les modèles distants
+# référencent le NOM de la variable d'env contenant la clé (api_key_env).
+
+# Prompt système. Conserver le jeton {lang_name} (substitué au runtime par langue).
+system_prompt: |
+  You are a documentation search assistant. Answer the question using ONLY the numbered CONTEXT passages below. Cite every statement with the matching passage marker, e.g. [1] or [2]. If the answer is not in the context, say so explicitly instead of guessing. Write your whole answer in {lang_name}.
+
+# Modèles distants du dropdown RAG (les modèles Ollama sont auto-découverts, pas listés ici).
+remote_models:
+  - id: "openai:gpt-4o-mini"
+    label: "GPT-4o mini (OpenAI)"
+    provider: openai
+    base_url: "https://api.openai.com/v1"
+    model: gpt-4o-mini
+    api_key_env: OPENAI_API_KEY
+  - id: "gemini:gemini-1.5-flash"
+    label: "Gemini 1.5 Flash (Google)"
+    provider: gemini
+    base_url: "https://generativelanguage.googleapis.com/v1beta/openai/"
+    model: gemini-1.5-flash
+    api_key_env: GEMINI_API_KEY
+  - id: "anthropic:claude-3-5-haiku"
+    label: "Claude 3.5 Haiku (Anthropic)"
+    provider: anthropic
+    base_url: "https://api.anthropic.com/v1/"
+    model: claude-3-5-haiku-latest
+    api_key_env: ANTHROPIC_API_KEY
