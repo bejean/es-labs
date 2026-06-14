@@ -1,7 +1,0 @@
-{
-  "index_patterns": ["crawler_ner-*"],
-  "composed_of":   ["crawler-settings", "crawler-mappings-base", "crawler-mappings-ner"],
-  "priority": 200,
-  "version": 1,
-  "_meta": { "description": "Crawler index enriched with NER tags (paired with the crawler-ner ingest pipeline)" }
-}

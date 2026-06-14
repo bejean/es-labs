@@ -48,83 +48,45 @@ curl -sS $ES_AUTH "$ES_URL/_license" | jq '.license | {status,type,expiry_date}'
 docker volume ls | grep eslabs-                  # hf-cache / flair-cache / spacy-cache still present
 ```
 
-## 2. Reinstall the `crawler-*` templates
+## 2. Reinstall the crawler stacks
 
-### 2.1 Install — `make crawler-setup`
+The artefacts are organised as **source (crawl) → feature → index target** per
+language. Install the feature stack(s) you need — each is idempotent and
+re-installs the base components it depends on.
+
+### 2.1 Install — `make crawl-setup-{minimal,ner,semantic}`
 
 ```bash
-make crawler-setup
+make crawl-setup-minimal     # base components + crawl-{en,fr} templates
+make crawl-setup-ner         # + NER mapping/templates + crawler-ner pipeline
+make crawl-setup-semantic    # + semantic mappings/templates + rerank-text pipeline + inference endpoints
+make crawl-setup-rerank-fr   # optional FR reranker — ~5–10 min: Eland pulls BAAI/bge-reranker-v2-m3 from HF
 ```
 
-Equivalent shell (what the target runs against ES):
+Equivalent shell for the semantic stack (what the target runs against ES):
 
 ```bash
-# 1. Component templates (4)
-for f in elasticsearch/components/crawler-*.json; do
-  name=$(basename "$f" .json)
-  curl -sS $ES_AUTH -X PUT "$ES_URL/_component_template/$name" \
-       -H 'Content-Type: application/json' -d @"$f"
-done
-
-# 2. Index templates (3)
-curl -sS $ES_AUTH -X PUT "$ES_URL/_index_template/crawler-minimal" \
-     -H 'Content-Type: application/json' \
-     -d @elasticsearch/index-templates/es-crawler-template-minimal.json
-curl -sS $ES_AUTH -X PUT "$ES_URL/_index_template/crawler-ner" \
-     -H 'Content-Type: application/json' \
-     -d @elasticsearch/index-templates/es-crawler-template-ner.json
-curl -sS $ES_AUTH -X PUT "$ES_URL/_index_template/crawler-semantic" \
-     -H 'Content-Type: application/json' \
-     -d @elasticsearch/index-templates/es-crawler-template-semantic.json
-
-# 3. Ingest pipeline NER
-curl -sS $ES_AUTH -X PUT "$ES_URL/_ingest/pipeline/crawler-ner" \
-     -H 'Content-Type: application/json' \
-     -d @elasticsearch/pipelines/crawler-ner.json
-```
-
-### 2.2 Check — `make crawler-status`
-
-```bash
-make crawler-status
-```
-
-Equivalent shell:
-
-```bash
-curl -sS $ES_AUTH -X POST "$ES_URL/_index_template/_simulate_index/crawler-foo"
-curl -sS $ES_AUTH -X POST "$ES_URL/_index_template/_simulate_index/crawler_ner-foo"
-curl -sS $ES_AUTH -X POST "$ES_URL/_index_template/_simulate_index/crawler_semantic-foo"
-curl -sS $ES_AUTH "$ES_URL/_index_template/crawler-*"
-```
-
-## 3. Reinstall the `blog-*` artefacts (semantic_search prototype)
-
-### 3.1 Install — `make blog-setup-templates`
-
-```bash
-make blog-setup-templates
-```
-
-Equivalent shell (what the target runs against ES):
-
-```bash
-# 1. Component templates (4)
-for f in blog-settings blog-mappings-common blog-mappings-en blog-mappings-fr; do
+# 1. Base + semantic component templates
+for f in crawler-settings crawler-mappings-en crawler-mappings-fr \
+         crawler-mappings-semantic-en crawler-mappings-semantic-fr; do
   curl -sS $ES_AUTH -X PUT "$ES_URL/_component_template/$f" \
-       -H 'Content-Type: application/json' \
-       -d @elasticsearch/components/${f}.json
+       -H 'Content-Type: application/json' -d @elasticsearch/components/${f}.json
 done
 
-# 2. Index templates (2)
-curl -sS $ES_AUTH -X PUT "$ES_URL/_index_template/blog-en-template" \
+# 2. Index templates
+curl -sS $ES_AUTH -X PUT "$ES_URL/_index_template/crawl-en-semantic-template" \
      -H 'Content-Type: application/json' \
-     -d @elasticsearch/index-templates/blog-en-template.json
-curl -sS $ES_AUTH -X PUT "$ES_URL/_index_template/blog-fr-template" \
+     -d @elasticsearch/index-templates/crawl-en-semantic-template.json
+curl -sS $ES_AUTH -X PUT "$ES_URL/_index_template/crawl-fr-semantic-template" \
      -H 'Content-Type: application/json' \
-     -d @elasticsearch/index-templates/blog-fr-template.json
+     -d @elasticsearch/index-templates/crawl-fr-semantic-template.json
 
-# 3. Inference endpoints (downloads native models on first PUT — 5–15 min)
+# 3. Ingest pipeline rerank-text (default_pipeline → derives rerank_text at index time)
+curl -sS $ES_AUTH -X PUT "$ES_URL/_ingest/pipeline/rerank-text" \
+     -H 'Content-Type: application/json' \
+     -d @elasticsearch/pipelines/rerank-text.json
+
+# 4. Inference endpoints (downloads native models on first PUT — 5–15 min)
 curl -sS $ES_AUTH -X PUT "$ES_URL/_inference/sparse_embedding/elser-en" \
      -H 'Content-Type: application/json' \
      -d @elasticsearch/inference-endpoints/elser-en.json
@@ -134,59 +96,46 @@ curl -sS $ES_AUTH -X PUT "$ES_URL/_inference/text_embedding/e5-multi" \
 curl -sS $ES_AUTH -X PUT "$ES_URL/_inference/rerank/rerank-en" \
      -H 'Content-Type: application/json' \
      -d @elasticsearch/inference-endpoints/rerank-en.json
-
-# 4. Ingest pipeline rerank-text (default_pipeline → derives rerank_text at index time)
-curl -sS $ES_AUTH -X PUT "$ES_URL/_ingest/pipeline/rerank-text" \
-     -H 'Content-Type: application/json' \
-     -d @elasticsearch/pipelines/rerank-text.json
 ```
 
-### 3.2 FR reranker (optional, via Eland) — `make blog-setup-rerank-fr`
+### 2.2 Check — `make crawl-status`
 
 ```bash
-make blog-setup-rerank-fr   # ~5–10 min: Eland pulls BAAI/bge-reranker-v2-m3 from HF
+make crawl-status
 ```
 
-Skip if you do not need the French reranker.
-
-### 3.3 Check — `make blog-status`
+Equivalent shell (simulate the 6 mutually-exclusive patterns + list templates):
 
 ```bash
-make blog-status
-```
-
-Equivalent shell:
-
-```bash
-curl -sS $ES_AUTH "$ES_URL/_cat/indices/blog-*?v"
+for p in crawl-en crawl-fr crawl-ner-en crawl-ner-fr crawl-semantic-en crawl-semantic-fr; do
+  curl -sS $ES_AUTH -X POST "$ES_URL/_index_template/_simulate_index/x-$p"
+done
+curl -sS $ES_AUTH "$ES_URL/_index_template/crawl-*"
 curl -sS $ES_AUTH "$ES_URL/_cat/ml/trained_models?v&h=id,state,description"
 curl -sS $ES_AUTH "$ES_URL/_inference/_all?pretty"
 ```
 
-## 4. Re-index the legacy crawler corpus
-
-```bash
-make index \
-    INPUT=data/output-clean/elastic-search-labs-blog-en \
-    INDEX=elastic-search-labs-blog-en
-```
-
-## 5. Re-index the blog corpus (EN + FR)
-
-```bash
-make index INPUT=<dir-EN> INDEX=blog-en
-make index INPUT=<dir-FR> INDEX=blog-fr
-```
+## 3. Re-index the corpus (EN + FR)
 
 Each source directory holds documents of a single language, so they are indexed
-directly into the already-typed `blog-en` / `blog-fr` indices — no ingest
-pipeline and no language detection. The `body_semantic` (`semantic_text`) field
-triggers ELSER / E5 embedding generation automatically at index time.
+directly into the typed target index following the naming convention
+(`*-crawl-{en,fr}` minimal, `*-crawl-ner-{en,fr}`, `*-crawl-semantic-{en,fr}`):
+
+```bash
+make index INPUT=<dir-EN> INDEX=elastic-search-labs-crawl-semantic-en
+make index INPUT=<dir-FR> INDEX=elastic-search-labs-crawl-semantic-fr
+```
+
+For the semantic indices, the `body_semantic` (`semantic_text`) field triggers
+ELSER / E5 embedding generation automatically at index time, and the
+`rerank-text` default_pipeline derives `rerank_text`. For the NER feature
+(`*-crawl-ner-{en,fr}`), the `crawler-ner` default_pipeline fills `tags.*` (the
+NER trained model must be deployed).
 
 Verify:
 
 ```bash
-curl -sS $ES_AUTH "$ES_URL/_cat/indices/blog-*?v"
+curl -sS $ES_AUTH "$ES_URL/_cat/indices/*-crawl-*?v"
 ```
 
 End-to-end smoke test (if `make up-dev-search` is up):
@@ -199,7 +148,7 @@ curl -sS -X POST http://localhost:8001/api/search \
 
 `mode` ∈ {`bm25`, `bm25_rerank`, `semantic`, `hybrid`}, `lang` ∈ {`auto`, `en`, `fr`}.
 
-## 6. (Optional) Re-create the Kibana data view
+## 4. (Optional) Re-create the Kibana data view
 
 Kibana stores its data views inside `kibana-data`, which the wipe destroyed.
 Re-create them through the Kibana UI, or with the snippet below:
@@ -210,8 +159,8 @@ curl -X POST "http://localhost:5601/api/data_views/data_view" \
   -H "kbn-xsrf: true" \
   -d '{
     "data_view": {
-      "title": "crawler-elastic-search-labs-blog",
-      "name": "crawler-elastic-search-labs-blog",
+      "title": "*-crawl-*",
+      "name": "all crawl indices",
       "timeFieldName": "publication_date"
     }
   }' \
@@ -222,8 +171,8 @@ curl -X POST "http://localhost:5601/api/data_views/data_view" \
   -H "kbn-xsrf: true" \
   -d '{
     "data_view": {
-      "title": "elastic-search-labs-blog-en",
-      "name": "elastic-search-labs-blog-en",
+      "title": "elastic-search-labs-crawl-semantic-en",
+      "name": "elastic-search-labs-crawl-semantic-en",
       "timeFieldName": "publication_date"
     }
   }' \
@@ -234,8 +183,8 @@ curl -X POST "http://localhost:5601/api/data_views/data_view" \
   -H "kbn-xsrf: true" \
   -d '{
     "data_view": {
-      "title": "elastic-search-labs-blog-fr",
-      "name": "elastic-search-labs-blog-fr",
+      "title": "elastic-search-labs-crawl-semantic-fr",
+      "name": "elastic-search-labs-crawl-semantic-fr",
       "timeFieldName": "publication_date"
     }
   }' \

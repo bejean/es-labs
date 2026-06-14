@@ -84,11 +84,11 @@ ElasticStack_ia/labs/
 │
 ├── crawler/                             # Elastic Open Crawler config + launcher
 ├── elasticsearch/                       # Composable ES templates + ingest pipelines + inference
-│   ├── components/                      # Reusable component templates (crawler-* + blog-*)
-│   ├── index-templates/                 # crawler-*, crawler_ner-*, crawler_semantic-*, blog-{en,fr}-template
+│   ├── components/                      # Reusable component templates (crawler-settings, crawler-mappings-{en,fr,ner,semantic-en,semantic-fr})
+│   ├── index-templates/                 # crawl-{en,fr}[-ner|-semantic]-template (6 patterns *-crawl-…)
 │   ├── inference-endpoints/             # elser-en, e5-multi, rerank-en, rerank-fr, lang-ident
-│   ├── pipelines/                       # crawler-ner.json
-│   ├── scripts/setup-blog-stack.sh      # Bootstrap of every artefact above
+│   ├── pipelines/                       # crawler-ner.json, rerank-text.json
+│   ├── scripts/setup-{minimal,ner,semantic}-stack.sh  # Per-feature bootstrap (+ shared lib.sh)
 │   └── README.md                        # Install order + curl commands
 ├── elastic-start-local/                 # Standalone ES/Kibana stack (kept for reference)
 ├── data/                                # Input / processed data (gitignored)
@@ -152,9 +152,10 @@ delivered, what remains, next step) :
 cp .env.example .env             # set ES_PASSWORD, KIBANA_PASSWORD, etc.
 make build-dev
 make up-dev-search               # adds search-api (8001) + search-ui (5001)
-make blog-setup                  # templates + inference endpoints + FR reranker (Eland)
-make index INPUT=<dir-EN> INDEX=blog-en   # ingest the EN corpus (embeddings auto via semantic_text)
-make index INPUT=<dir-FR> INDEX=blog-fr   # ingest the FR corpus
+make crawl-setup-semantic        # semantic templates + inference endpoints (elser-en/e5-multi/rerank-en)
+make crawl-setup-rerank-fr       # optional: FR reranker (Eland)
+make index INPUT=<dir-EN> INDEX=elastic-search-labs-crawl-semantic-en   # ingest the EN corpus (embeddings auto via semantic_text)
+make index INPUT=<dir-FR> INDEX=elastic-search-labs-crawl-semantic-fr   # ingest the FR corpus
 ```
 
 Open <http://localhost:5001>. Functional details: see

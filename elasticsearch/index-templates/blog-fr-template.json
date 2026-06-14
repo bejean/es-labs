@@ -1,7 +1,0 @@
-{
-  "index_patterns": ["*-blog-fr"],
-  "composed_of":   ["blog-settings", "blog-mappings-common", "blog-mappings-fr"],
-  "priority": 300,
-  "version": 1,
-  "_meta": { "description": "French blog index template (BM25 french + multilingual-E5 semantic_text)" }
-}

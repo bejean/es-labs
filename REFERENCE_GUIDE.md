@@ -58,18 +58,28 @@ curl http://localhost:5601
 
 First run is slow because models are downloaded into these volumes. Subsequent runs are instant. Use `make stack-reset-all` to wipe them.
 
-### 1.5 Index templates + ingest pipeline NER
+### 1.5 Crawler index templates + ingest pipelines
 
-Crawler index templates and the NER ingest pipeline live under [`elasticsearch/`](elasticsearch/README.md), split into composable component templates and three index templates that match these patterns:
+Crawler index templates, ingest pipelines and inference endpoints live under
+[`elasticsearch/`](elasticsearch/README.md), organised as **source (crawl) →
+feature → index target** per language. A single base data model is shared by
+every feature; the `en`/`fr` variants differ only by their analyzer (and the
+embedding endpoint for semantic). The 6 patterns are mutually exclusive:
 
-| Pattern              | Template name      | Mapping                                  |
-| -------------------- | ------------------ | ---------------------------------------- |
-| `crawler-*`          | `crawler-minimal`  | base fields                              |
-| `crawler_ner-*`      | `crawler-ner`      | base + `tags.{MISC,ORG,PER,LOC}`         |
-| `crawler_semantic-*` | `crawler-semantic` | base + `title.semantic` (`semantic_text`)|
+| Pattern               | Feature   | Mapping                                             | default_pipeline |
+| --------------------- | --------- | --------------------------------------------------- | ---------------- |
+| `*-crawl-en`          | minimal   | base (english)                                      | —                |
+| `*-crawl-fr`          | minimal   | base (french)                                       | —                |
+| `*-crawl-ner-en`      | +ner      | base + `tags.{MISC,ORG,PER,LOC}`                    | `crawler-ner`    |
+| `*-crawl-ner-fr`      | +ner      | base + `tags.{MISC,ORG,PER,LOC}`                    | `crawler-ner`    |
+| `*-crawl-semantic-en` | +semantic | base + `body_semantic` (ELSER) + `rerank_text`      | `rerank-text`    |
+| `*-crawl-semantic-fr` | +semantic | base + `body_semantic` (E5) + `rerank_text`         | `rerank-text`    |
 
 Install order and curl commands are documented in [`elasticsearch/README.md`](elasticsearch/README.md).
-Use `make crawler-setup` to (re)install all crawler component + index templates and the `crawler-ner` ingest pipeline; `make crawler-status` simulates each index pattern and lists what is installed.
+Use `make crawl-setup-minimal` / `crawl-setup-ner` / `crawl-setup-semantic` to
+(re)install each feature stack (idempotent; each re-installs the base
+components); `make crawl-status` simulates the 6 patterns and lists the
+installed `crawl-*` templates.
 
 ---
 
@@ -139,8 +149,8 @@ make crawl CONFIG=crawler/config/example.yml OUTPUT=./data/output
 ### 2.5 Semantic / hybrid search prototype (blog Elastic)
 
 The `themes/semantic_search/` family implements a bilingual EN/FR search demo
-over the `elastic-search-labs-blog-{en,fr}` corpus. Four retrieval modes are
-exposed by the same `POST /api/search` endpoint:
+over the `elastic-search-labs-crawl-semantic-{en,fr}` corpus. Four retrieval
+modes are exposed by the same `POST /api/search` endpoint:
 
 | Mode          | Stage 1                                           | Stage 2 (re-ranking)                                    |
 | ------------- | ------------------------------------------------- | -------------------------------------------------------- |
@@ -152,7 +162,7 @@ exposed by the same `POST /api/search` endpoint:
 At **query** time, language is auto-detected by `lang_ident_model_1` (or forced
 to `en`/`fr`) to pick the target index. At **index** time there is no language
 detection: each source directory is already single-language and indexed directly
-into `blog-en` or `blog-fr`.
+into a `*-crawl-semantic-en` or `*-crawl-semantic-fr` index.
 
 **Ports**
 
@@ -163,10 +173,11 @@ into `blog-en` or `blog-fr`.
 
 ```bash
 make up-dev-search          # ES + Kibana + enrichment API/UI + search-api/search-ui
-make blog-setup             # templates + inference endpoints + FR reranker via Eland
-make index INPUT=<dir-EN> INDEX=blog-en   # ingest EN corpus (embeddings auto via semantic_text)
-make index INPUT=<dir-FR> INDEX=blog-fr   # ingest FR corpus
-make blog-status            # green
+make crawl-setup-semantic   # semantic templates + inference endpoints (elser-en/e5-multi/rerank-en)
+make crawl-setup-rerank-fr  # optional: FR reranker via Eland
+make index INPUT=<dir-EN> INDEX=elastic-search-labs-crawl-semantic-en   # ingest EN (embeddings auto via semantic_text)
+make index INPUT=<dir-FR> INDEX=elastic-search-labs-crawl-semantic-fr   # ingest FR
+make crawl-status           # simulate patterns + list templates
 open http://localhost:5001
 ```
 

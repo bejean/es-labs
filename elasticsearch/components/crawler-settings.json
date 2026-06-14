@@ -2,10 +2,9 @@
   "template": {
     "settings": {
       "number_of_shards": 1,
-      "number_of_replicas": 1,
-      "index.default_pipeline": "rerank-text"
+      "number_of_replicas": 1
     }
   },
   "version": 1,
-  "_meta": { "description": "Default ES settings for crawler indices (single-node lab)" }
+  "_meta": { "description": "Default ES settings for crawler indices (single-node lab — default_pipeline lives on the ner/semantic index templates)" }
 }

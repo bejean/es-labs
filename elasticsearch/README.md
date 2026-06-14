@@ -1,168 +1,133 @@
 # Elasticsearch templates & pipelines
 
-This directory holds the Elasticsearch artefacts used by the crawler indexing flow:
+This directory holds the Elasticsearch artefacts used to index crawler output:
 **composable index templates** (the current API, since ES 7.8) decomposed into
-**component templates**, plus the NER ingest pipeline.
+**component templates**, the ingest pipelines, and the inference endpoints.
+
+The model is organised as **source (crawl) → feature → index target**, declined
+per language (`en`/`fr`). A single base data model is shared by every feature;
+the `en`/`fr` variants only differ by their analyzer (and, for semantic, the
+embedding inference endpoint).
 
 ## Layout
 
 ```
 elasticsearch/
-├── components/                       # Reusable building blocks (component templates)
-│   ├── crawler-settings.json         # shards/replicas
-│   ├── crawler-mappings-base.json    # 16 common crawler fields (body, headings, url_*, dates…)
-│   ├── crawler-mappings-ner.json     # tags.{MISC,ORG,PER,LOC}
-│   └── crawler-mappings-semantic.json# title with semantic_text sub-field (+ keeps .keyword)
-├── index-templates/                  # Compositions matching index patterns
-│   ├── es-crawler-template-minimal.json   # crawler-*            (priority 100)
-│   ├── es-crawler-template-ner.json       # crawler_ner-*        (priority 200)
-│   └── es-crawler-template-semantic.json  # crawler_semantic-*   (priority 200)
-└── pipelines/
-    └── crawler-ner.json              # Ingest pipeline: distilroberta NER → tags.*
+├── components/                          # Reusable building blocks (component templates)
+│   ├── crawler-settings.json            # shards / replicas (no default_pipeline)
+│   ├── crawler-mappings-en.json         # base model, english analyzer
+│   ├── crawler-mappings-fr.json         # base model, french analyzer
+│   ├── crawler-mappings-ner.json        # tags.{MISC,ORG,PER,LOC}
+│   ├── crawler-mappings-semantic-en.json# body(+copy_to) + body_semantic→elser-en + rerank_text
+│   └── crawler-mappings-semantic-fr.json# body(+copy_to) + body_semantic→e5-multi + rerank_text
+├── index-templates/                     # Compositions matching index patterns
+│   ├── crawl-en-template.json           # *-crawl-en           (priority 100)
+│   ├── crawl-fr-template.json           # *-crawl-fr           (priority 100)
+│   ├── crawl-en-ner-template.json       # *-crawl-ner-en       (priority 200, default_pipeline=crawler-ner)
+│   ├── crawl-fr-ner-template.json       # *-crawl-ner-fr       (priority 200, default_pipeline=crawler-ner)
+│   ├── crawl-en-semantic-template.json  # *-crawl-semantic-en  (priority 200, default_pipeline=rerank-text)
+│   └── crawl-fr-semantic-template.json  # *-crawl-semantic-fr  (priority 200, default_pipeline=rerank-text)
+├── inference-endpoints/                 # elser-en, e5-multi, rerank-en, rerank-fr, lang-ident
+├── pipelines/
+│   ├── crawler-ner.json                 # distilroberta NER → tags.*
+│   └── rerank-text.json                 # title + meta_description → rerank_text
+└── scripts/
+    ├── lib.sh                           # shared helpers (put, ensure_inference, install_base_components)
+    ├── setup-minimal-stack.sh           # base + crawl-{en,fr} templates
+    ├── setup-ner-stack.sh               # base + NER mapping/templates + crawler-ner pipeline
+    └── setup-semantic-stack.sh          # base + semantic mappings/templates + rerank-text + inference
 ```
 
 ## Index patterns and what they produce
 
-| Pattern              | Index template       | Mappings included                                   | Typical use                              |
-| -------------------- | -------------------- | --------------------------------------------------- | ---------------------------------------- |
-| `crawler-*`          | `crawler-minimal`    | base                                                | Plain crawler output                     |
-| `crawler_ner-*`      | `crawler-ner`        | base + NER tags                                     | Crawler + NER pipeline (`crawler-ner`)   |
-| `crawler_semantic-*` | `crawler-semantic`   | base + `title.semantic` (`semantic_text`)           | KNN / semantic search on titles          |
+| Feature   | Pattern                | Mappings included                          | default_pipeline | Index target example                     |
+| --------- | ---------------------- | ------------------------------------------ | ---------------- | ---------------------------------------- |
+| minimal   | `*-crawl-en`           | base (EN)                                  | —                | `elastic-blog-crawl-en`                  |
+| minimal   | `*-crawl-fr`           | base (FR)                                  | —                | `france-info-crawl-fr`                   |
+| +ner      | `*-crawl-ner-en`       | base (EN) + `tags.*`                       | `crawler-ner`    | `elastic-blog-crawl-ner-en`              |
+| +ner      | `*-crawl-ner-fr`       | base (FR) + `tags.*`                       | `crawler-ner`    | `france-info-crawl-ner-fr`               |
+| +semantic | `*-crawl-semantic-en`  | base (EN) + `body_semantic` (ELSER) + `rerank_text` | `rerank-text` | `elastic-search-labs-crawl-semantic-en`  |
+| +semantic | `*-crawl-semantic-fr`  | base (FR) + `body_semantic` (E5) + `rerank_text`    | `rerank-text` | `elastic-search-labs-crawl-semantic-fr`  |
 
-Because `crawler-*` also matches `crawler_ner-foo` and `crawler_semantic-foo`,
-the specialised templates use `priority: 200` and the plain one uses `100`, so
-Elasticsearch picks the right composition automatically.
+The 6 patterns are **mutually exclusive** (`*-crawl-en` does not match
+`…-crawl-ner-en` nor `…-crawl-semantic-en`), so each index resolves to exactly
+one template. Priorities (100 for minimal, 200 for the others) are kept only for
+clarity.
 
-## Install (legacy workflow — manual, curl)
+## Install
 
-> Standard install: `make crawler-setup`. The curl steps below document what runs under the hood.
-
-Component templates must be uploaded **before** any index template that references them.
+Three stacks, each idempotent (PUT = upsert) and each re-installs the base
+components it depends on. Pick the feature(s) you need:
 
 ```bash
-ES_URL=http://localhost:9200
-ES_AUTH="-u elastic:elastic"
-
-# 1. Component templates
-for f in elasticsearch/components/*.json; do
-  name=$(basename "$f" .json)
-  curl -sS -X PUT "$ES_URL/_component_template/$name" $ES_AUTH \
-       -H 'Content-Type: application/json' -d @"$f"
-done
-
-# 2. Index templates
-declare -A NAMES=(
-  [es-crawler-template-minimal.json]=crawler-minimal
-  [es-crawler-template-ner.json]=crawler-ner
-  [es-crawler-template-semantic.json]=crawler-semantic
-)
-for f in elasticsearch/index-templates/*.json; do
-  name=${NAMES[$(basename "$f")]}
-  curl -sS -X PUT "$ES_URL/_index_template/$name" $ES_AUTH \
-       -H 'Content-Type: application/json' -d @"$f"
-done
-
-# 3. Ingest pipeline NER
-curl -sS -X PUT "$ES_URL/_ingest/pipeline/crawler-ner" $ES_AUTH \
-     -H 'Content-Type: application/json' -d @elasticsearch/pipelines/crawler-ner.json
-
-# 4. Clean up the old legacy template if it still exists
-curl -sS -X DELETE "$ES_URL/_template/crawler" $ES_AUTH || true
+ES_URL=http://localhost:9200 ES_PASSWORD=elastic \
+  bash elasticsearch/scripts/setup-minimal-stack.sh    # base + crawl-{en,fr}
+ES_URL=http://localhost:9200 ES_PASSWORD=elastic \
+  bash elasticsearch/scripts/setup-ner-stack.sh        # + NER (model must be deployed)
+ES_URL=http://localhost:9200 ES_PASSWORD=elastic \
+  bash elasticsearch/scripts/setup-semantic-stack.sh   # + semantic + inference endpoints
 ```
 
-## Verify (quick check)
-
-> Standard check: `make crawler-status`. The curl commands below show the underlying queries.
+Standard install via the Makefile:
 
 ```bash
-# Dry-run: see what mapping each pattern resolves to.
-curl -sS $ES_AUTH "$ES_URL/_index_template/_simulate_index_template/crawler-foo"
-curl -sS $ES_AUTH "$ES_URL/_index_template/_simulate_index_template/crawler_ner-foo"
-curl -sS $ES_AUTH "$ES_URL/_index_template/_simulate_index_template/crawler_semantic-foo"
+make crawl-setup-minimal
+make crawl-setup-ner
+make crawl-setup-semantic
+make crawl-setup-rerank-fr   # optional: FR reranker (bge-reranker-v2-m3 via Eland)
+```
 
-# List installed index templates
-curl -sS $ES_AUTH "$ES_URL/_index_template/crawler-*"
+- The NER stack requires the trained model
+  `philschmid__distilroberta-base-ner-conll2003` to be deployed.
+- The semantic stack creates the native inference endpoints `elser-en`
+  (sparse), `e5-multi` (dense) and `rerank-en` (rerank). The FR reranker
+  `rerank-fr` is a Hugging Face model imported via Eland (`make
+  crawl-setup-rerank-fr`) because the native stack only ships an English
+  reranker.
+- Trial license is required for ELSER + Elastic Rerank (already enabled via
+  `xpack.license.self_generated.type=trial` in `docker-compose.yml`).
+
+## Index a corpus
+
+Each source directory is already single-language and indexed directly into the
+target index, following the naming convention above:
+
+```bash
+make index INPUT=<dir-EN> INDEX=elastic-search-labs-crawl-semantic-en
+make index INPUT=<dir-FR> INDEX=france-info-crawl-ner-fr
+```
+
+`semantic_text` triggers automatic inference at index time; the `rerank-text`
+default_pipeline derives `rerank_text` (title + meta_description) for the
+semantic feature, and the `crawler-ner` default_pipeline fills `tags.*` for the
+NER feature.
+
+## Verify
+
+```bash
+# Standard check: simulate the 6 patterns + list crawl-* templates
+make crawl-status
+
+# Targeted manual check — resolves default_pipeline + body_semantic inference_id
+curl -u elastic:$ES_PASSWORD -XPOST \
+  localhost:9200/_index_template/_simulate_index/x-crawl-semantic-fr \
+  | jq '.template.settings, .template.mappings.properties.body_semantic'
+# → default_pipeline=rerank-text and body_semantic.inference_id=e5-multi
+
+# Inference endpoints + trained models
+curl -sS -u elastic:$ES_PASSWORD "$ES_URL/_inference/_all?pretty"
+curl -sS -u elastic:$ES_PASSWORD "$ES_URL/_cat/ml/trained_models?v&h=id,state"
 ```
 
 ## Adding a new component
 
-1. Drop a new JSON in `components/`, e.g. `crawler-mappings-vectors.json`, wrapping the
-   mapping in `{ "template": { "mappings": { "properties": { … } } }, "version": 1, "_meta": {…} }`.
-2. Upload it: `curl -X PUT $ES_URL/_component_template/crawler-mappings-vectors -d @…`.
-3. Reference it from an index template's `composed_of` array, bumping `version` and
-   re-PUTting the index template.
+1. Drop a new JSON in `components/`, wrapping the mapping in
+   `{ "template": { "mappings": { "properties": { … } } }, "version": 1, "_meta": {…} }`.
+2. Upload it: `curl -X PUT $ES_URL/_component_template/<name> -d @…`.
+3. Reference it from an index template's `composed_of` array, bumping `version`
+   and re-PUTting the index template.
 
-Keep in mind that when two components define the same property, the later component
-**replaces** that property entirely — there is no deep merge on `fields`. That's why
-`crawler-mappings-semantic` redefines `title` in full (to preserve `.keyword`).
-
----
-
-## Blog search prototype (semantic_search family)
-
-Dedicated artefacts for the bilingual blog search demo. Sibling layout under
-the same dirs:
-
-```
-elasticsearch/
-├── components/
-│   ├── blog-settings.json           # 1 shard, 0 replicas
-│   ├── blog-mappings-common.json    # url, author, dates…
-│   ├── blog-mappings-en.json        # english analyzer + body_semantic→elser-en
-│   └── blog-mappings-fr.json        # french analyzer  + body_semantic→e5-multi
-├── index-templates/
-│   ├── blog-en-template.json        # pattern blog-en*  (priority 300)
-│   └── blog-fr-template.json        # pattern blog-fr*  (priority 300)
-├── inference-endpoints/
-│   ├── elser-en.json                # .elser_model_2     (sparse_embedding)
-│   ├── e5-multi.json                # .multilingual-e5-small (text_embedding)
-│   ├── rerank-en.json               # .rerank-v1         (rerank)
-│   ├── rerank-fr.json               # bge-reranker-v2-m3 (rerank — Eland)
-│   └── lang-ident.json              # lang_ident_model_1 (query-time language detection)
-└── scripts/
-    └── setup-blog-stack.sh          # bootstraps everything above (idempotent)
-```
-
-### Install order
-
-```bash
-# 1. Templates + inference endpoints
-ES_URL=http://localhost:9200 ES_PASSWORD=elastic \
-  bash elasticsearch/scripts/setup-blog-stack.sh
-
-# 2. (optional) FR reranker via Eland — NOT part of the 100% native stack (see spec §6)
-make blog-setup-rerank-fr
-
-# 3. Index each single-language corpus directly (embeddings auto via semantic_text)
-make index INPUT=<dir-EN> INDEX=blog-en
-make index INPUT=<dir-FR> INDEX=blog-fr
-
-# 4. Verify
-make blog-status
-```
-
-### Verify
-
-```bash
-# All 4 native inference endpoints (rerank-fr appears once M5 has run)
-curl -sS -u elastic:$ES_PASSWORD "$ES_URL/_inference/_all?pretty"
-
-# Trained models must be `started`
-curl -sS -u elastic:$ES_PASSWORD "$ES_URL/_cat/ml/trained_models?v&h=id,state"
-
-# Templates simulate
-curl -sS -u elastic:$ES_PASSWORD \
-     "$ES_URL/_index_template/_simulate_index_template/blog-en-test?pretty"
-curl -sS -u elastic:$ES_PASSWORD \
-     "$ES_URL/_index_template/_simulate_index_template/blog-fr-test?pretty"
-```
-
-### Notes
-
-- `blog-mappings-{en,fr}.json` use `copy_to: body_semantic` so the same `body`
-  field feeds both the analyzed BM25 index and the `semantic_text` field that
-  triggers automatic inference at index time.
-- Trial license is required for ELSER + Elastic Rerank (already enabled via
-  `xpack.license.self_generated.type=trial` in `docker-compose.yml`).
-- `rerank-fr` deliberately uses a Hugging Face model imported via Eland — it
-  exists because the 100% native stack only ships an English reranker.
+Keep in mind that when two components define the same property, the later
+component **replaces** that property entirely — there is no deep merge on
+`fields`. That's why `crawler-mappings-semantic-{en,fr}` redefines `body` in
+full (to preserve `.keyword` while adding `copy_to: body_semantic`).
