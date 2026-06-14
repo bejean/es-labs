@@ -4,7 +4,7 @@
 # Installs:
 #   1. Base components  : crawler-settings, crawler-mappings-{en,fr}
 #   2. NER mapping      : crawler-mappings-ner
-#   3. Index templates  : crawl-{en,fr}-ner-template  (patterns *-crawl-ner-{en,fr})
+#   3. Index templates  : crawl-{en,fr}-ner-template  (patterns crawl-ner-{en,fr}-*)
 #   4. Ingest pipeline  : crawler-ner  (default_pipeline of the templates above)
 #
 # Prerequisite: the NER trained model `philschmid__distilroberta-base-ner-conll2003`
@@ -26,4 +26,4 @@ echo "==> Ingest pipeline NER"
 put "/_ingest/pipeline/crawler-ner" "${ROOT}/pipelines/crawler-ner.json"
 
 echo
-echo "Done. Target indices: *-crawl-ner-en / *-crawl-ner-fr"
+echo "Done. Target indices: crawl-ner-en-* / crawl-ner-fr-*"

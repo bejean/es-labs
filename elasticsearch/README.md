@@ -21,12 +21,12 @@ elasticsearch/
 │   ├── crawler-mappings-semantic-en.json# body(+copy_to) + body_semantic→elser-en + rerank_text
 │   └── crawler-mappings-semantic-fr.json# body(+copy_to) + body_semantic→e5-multi + rerank_text
 ├── index-templates/                     # Compositions matching index patterns
-│   ├── crawl-en-template.json           # *-crawl-en           (priority 100)
-│   ├── crawl-fr-template.json           # *-crawl-fr           (priority 100)
-│   ├── crawl-en-ner-template.json       # *-crawl-ner-en       (priority 200, default_pipeline=crawler-ner)
-│   ├── crawl-fr-ner-template.json       # *-crawl-ner-fr       (priority 200, default_pipeline=crawler-ner)
-│   ├── crawl-en-semantic-template.json  # *-crawl-semantic-en  (priority 200, default_pipeline=rerank-text)
-│   └── crawl-fr-semantic-template.json  # *-crawl-semantic-fr  (priority 200, default_pipeline=rerank-text)
+│   ├── crawl-en-template.json           # crawl-en-*           (priority 100)
+│   ├── crawl-fr-template.json           # crawl-fr-*           (priority 100)
+│   ├── crawl-en-ner-template.json       # crawl-ner-en-*       (priority 200, default_pipeline=crawler-ner)
+│   ├── crawl-fr-ner-template.json       # crawl-ner-fr-*       (priority 200, default_pipeline=crawler-ner)
+│   ├── crawl-en-semantic-template.json  # crawl-semantic-en-*  (priority 200, default_pipeline=rerank-text)
+│   └── crawl-fr-semantic-template.json  # crawl-semantic-fr-*  (priority 200, default_pipeline=rerank-text)
 ├── inference-endpoints/                 # elser-en, e5-multi, rerank-en, rerank-fr, lang-ident
 ├── pipelines/
 │   ├── crawler-ner.json                 # distilroberta NER → tags.*
@@ -42,17 +42,21 @@ elasticsearch/
 
 | Feature   | Pattern                | Mappings included                          | default_pipeline | Index target example                     |
 | --------- | ---------------------- | ------------------------------------------ | ---------------- | ---------------------------------------- |
-| minimal   | `*-crawl-en`           | base (EN)                                  | —                | `elastic-blog-crawl-en`                  |
-| minimal   | `*-crawl-fr`           | base (FR)                                  | —                | `france-info-crawl-fr`                   |
-| +ner      | `*-crawl-ner-en`       | base (EN) + `tags.*`                       | `crawler-ner`    | `elastic-blog-crawl-ner-en`              |
-| +ner      | `*-crawl-ner-fr`       | base (FR) + `tags.*`                       | `crawler-ner`    | `france-info-crawl-ner-fr`               |
-| +semantic | `*-crawl-semantic-en`  | base (EN) + `body_semantic` (ELSER) + `rerank_text` | `rerank-text` | `elastic-search-labs-crawl-semantic-en`  |
-| +semantic | `*-crawl-semantic-fr`  | base (FR) + `body_semantic` (E5) + `rerank_text`    | `rerank-text` | `elastic-search-labs-crawl-semantic-fr`  |
+| minimal   | `crawl-en-*`           | base (EN)                                  | —                | `crawl-en-elastic-blog`                  |
+| minimal   | `crawl-fr-*`           | base (FR)                                  | —                | `crawl-fr-france-info`                   |
+| +ner      | `crawl-ner-en-*`       | base (EN) + `tags.*`                       | `crawler-ner`    | `crawl-ner-en-elastic-blog`              |
+| +ner      | `crawl-ner-fr-*`       | base (FR) + `tags.*`                       | `crawler-ner`    | `crawl-ner-fr-france-info`               |
+| +semantic | `crawl-semantic-en-*`  | base (EN) + `body_semantic` (ELSER) + `rerank_text` | `rerank-text` | `crawl-semantic-en-elastic-search-labs`  |
+| +semantic | `crawl-semantic-fr-*`  | base (FR) + `body_semantic` (E5) + `rerank_text`    | `rerank-text` | `crawl-semantic-fr-elastic-search-labs`  |
 
-The 6 patterns are **mutually exclusive** (`*-crawl-en` does not match
-`…-crawl-ner-en` nor `…-crawl-semantic-en`), so each index resolves to exactly
-one template. Priorities (100 for minimal, 200 for the others) are kept only for
-clarity.
+All patterns use a literal `crawl-` **prefix**: since no built-in Elasticsearch
+template starts with `crawl`, these patterns cannot collide with the built-ins
+(`logs-*`, `metrics-*`, `synthetics-*`, …) at any priority — a leading-wildcard
+pattern like `*-crawl-en` would overlap them and be rejected. The 6 patterns are
+also **mutually exclusive** (`crawl-en-*` does not match `crawl-ner-en-x` nor
+`crawl-semantic-en-x` — the segment after `crawl-` is `ner-…`/`semantic-…`, not
+`en-…`), so each index resolves to exactly one template. Priorities (100 for
+minimal, 200 for the others) are kept only for clarity.
 
 ## Install
 
@@ -93,8 +97,8 @@ Each source directory is already single-language and indexed directly into the
 target index, following the naming convention above:
 
 ```bash
-make index INPUT=<dir-EN> INDEX=elastic-search-labs-crawl-semantic-en
-make index INPUT=<dir-FR> INDEX=france-info-crawl-ner-fr
+make index INPUT=<dir-EN> INDEX=crawl-semantic-en-elastic-search-labs
+make index INPUT=<dir-FR> INDEX=crawl-ner-fr-france-info
 ```
 
 `semantic_text` triggers automatic inference at index time; the `rerank-text`
@@ -110,7 +114,7 @@ make crawl-status
 
 # Targeted manual check — resolves default_pipeline + body_semantic inference_id
 curl -u elastic:$ES_PASSWORD -XPOST \
-  localhost:9200/_index_template/_simulate_index/x-crawl-semantic-fr \
+  localhost:9200/_index_template/_simulate_index/crawl-semantic-fr-x \
   | jq '.template.settings, .template.mappings.properties.body_semantic'
 # → default_pipeline=rerank-text and body_semantic.inference_id=e5-multi
 

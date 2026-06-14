@@ -38,16 +38,13 @@ ensure_inference() {
   code="$(curl -sS -o /dev/null -w '%{http_code}' "${AUTH[@]}" \
             "${ES_URL}/_inference/${kind}/${name}")"
   if [[ "$code" == "200" ]]; then
-    echo "  POST _inference/${kind}/${name}/_update  ←  ${file##*/}"
-    curl -sS -X POST "${ES_URL}/_inference/${kind}/${name}/_update" "${AUTH[@]}" "${HDR[@]}" \
-         --data-binary "@${file}" \
-         --fail-with-body \
-      || echo "  WARN: _update rejected — run 'make crawl-reset-inference' if you bumped num_threads"
+    echo "  _inference/${kind}/${name} exists — skipping  (${file##*/})"
+    echo "    (run 'make crawl-reset-inference' to change model_id/num_threads)"
     echo
     return
   fi
   echo "  PUT _inference/${kind}/${name}  ←  ${file##*/}  (downloading trained model — be patient)"
-  curl -sS -X PUT "${ES_URL}/_inference/${kind}/${name}" "${AUTH[@]}" "${HDR[@]}" \
+  curl -sS -X PUT "${ES_URL}/_inference/${kind}/${name}?timeout=5m" "${AUTH[@]}" "${HDR[@]}" \
        --data-binary "@${file}" \
        --fail-with-body
   echo

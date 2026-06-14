@@ -68,8 +68,8 @@ Swagger UI: <http://localhost:8001/docs>.
 | `semantic`    | `semantic` query on `body_semantic` (ELSER for en, multilingual-E5 for fr)                              |
 | `hybrid`      | `rrf` retriever over [BM25 standard, semantic standard]; rank_window=50, rank_constant=60               |
 
-Index pick is implicit: `BLOG_INDEX_EN` (default `*-crawl-semantic-en`) for
-`lang=en`, `BLOG_INDEX_FR` (default `*-crawl-semantic-fr`) for `lang=fr`.
+Index pick is implicit: `BLOG_INDEX_EN` (default `crawl-semantic-en-*`) for
+`lang=en`, `BLOG_INDEX_FR` (default `crawl-semantic-fr-*`) for `lang=fr`.
 `rerank-fr` is only created if `make crawl-setup-rerank-fr` has been run (Eland
 import — see `elasticsearch/README.md`).
 

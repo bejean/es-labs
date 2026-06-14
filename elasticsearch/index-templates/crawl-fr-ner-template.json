@@ -1,5 +1,5 @@
 {
-  "index_patterns": ["*-crawl-ner-fr"],
+  "index_patterns": ["crawl-ner-fr-*"],
   "composed_of":   ["crawler-settings", "crawler-mappings-fr", "crawler-mappings-ner"],
   "template": {
     "settings": { "index.default_pipeline": "crawler-ner" }

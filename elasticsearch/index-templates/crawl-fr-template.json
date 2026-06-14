@@ -1,5 +1,5 @@
 {
-  "index_patterns": ["*-crawl-fr"],
+  "index_patterns": ["crawl-fr-*"],
   "composed_of":   ["crawler-settings", "crawler-mappings-fr"],
   "priority": 100,
   "version": 1,

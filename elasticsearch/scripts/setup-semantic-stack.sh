@@ -4,7 +4,7 @@
 # Installs:
 #   1. Base components    : crawler-settings, crawler-mappings-{en,fr}
 #   2. Semantic mappings  : crawler-mappings-semantic-{en,fr}
-#   3. Index templates    : crawl-{en,fr}-semantic-template  (patterns *-crawl-semantic-{en,fr})
+#   3. Index templates    : crawl-{en,fr}-semantic-template  (patterns crawl-semantic-{en,fr}-*)
 #   4. Ingest pipeline    : rerank-text  (default_pipeline of the templates above)
 #   5. Inference endpoints: elser-en (sparse), e5-multi (dense), rerank-en (rerank)
 #
@@ -33,5 +33,5 @@ ensure_inference "text_embedding"   "e5-multi"  "${ROOT}/inference-endpoints/e5-
 ensure_inference "rerank"           "rerank-en" "${ROOT}/inference-endpoints/rerank-en.json"
 
 echo
-echo "Done. Target indices: *-crawl-semantic-en / *-crawl-semantic-fr"
+echo "Done. Target indices: crawl-semantic-en-* / crawl-semantic-fr-*"
 echo "FR reranker (optional): make crawl-setup-rerank-fr"

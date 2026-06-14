@@ -175,7 +175,7 @@ crawl-post-process: ## Post-process crawler JSON output (interactive prompts for
 
 # === Crawler indexing ===========================================================
 # source (crawl) → feature (minimal | +ner | +semantic) → index target, per lang.
-# Index naming: *-crawl-{en,fr} / *-crawl-ner-{en,fr} / *-crawl-semantic-{en,fr}
+# Index naming: crawl-{en,fr}-* / crawl-ner-{en,fr}-* / crawl-semantic-{en,fr}-*
 crawl-setup-minimal:  ## Install base components + crawl-{en,fr} templates (no pipeline)
 	$(COMPOSE_DEV) run --rm \
 	  -e ES_URL="$(ES_URL_INTERNAL)" -e ES_USER=elastic -e ES_PASSWORD="$(ES_PASSWORD_VALUE)" \
@@ -209,28 +209,28 @@ crawl-setup-rerank-fr: ## Import BAAI/bge-reranker-v2-m3 via Eland + create/upda
 
 crawl-status:      ## Simulate the 6 crawl-* patterns and list installed crawl-* templates
 	@for p in crawl-en crawl-fr crawl-ner-en crawl-ner-fr crawl-semantic-en crawl-semantic-fr; do \
-	  echo "==> Simulate x-$$p" ; \
-	  curl -sS -X POST -u elastic:$(ES_PASSWORD) "http://localhost:9200/_index_template/_simulate_index/x-$$p" ; echo ; \
+	  echo "==> Simulate $$p-x" ; \
+	  curl -sS -X POST -u elastic:$(ES_PASSWORD) "http://localhost:9200/_index_template/_simulate_index/$$p-x" ; echo ; \
 	done
 	@echo "==> Installed crawl-* index templates" ;\
 	  curl -sS -u elastic:$(ES_PASSWORD) "http://localhost:9200/_index_template/crawl-*" ; echo
 
-crawl-backfill-rerank-text: ## Backfill rerank_text on EXISTING *-crawl-semantic-{en,fr} indices (new indices get it automatically via the rerank-text default_pipeline)
+crawl-backfill-rerank-text: ## Backfill rerank_text on EXISTING crawl-semantic-{en,fr}-* indices (new indices get it automatically via the rerank-text default_pipeline)
 	@for lang in en fr; do \
 	  if [ "$$lang" = en ]; then analyzer=english; else analyzer=french; fi; \
-	  echo "==> *-crawl-semantic-$$lang : PUT _mapping rerank_text (text, $$analyzer)" ; \
+	  echo "==> crawl-semantic-$$lang-* : PUT _mapping rerank_text (text, $$analyzer)" ; \
 	  curl -sS -X PUT -u elastic:$(ES_PASSWORD) -H 'Content-Type: application/json' \
-	    "http://localhost:9200/*-crawl-semantic-$$lang/_mapping" --fail-with-body \
+	    "http://localhost:9200/crawl-semantic-$$lang-*/_mapping" --fail-with-body \
 	    -d "{\"properties\":{\"rerank_text\":{\"type\":\"text\",\"analyzer\":\"$$analyzer\"}}}" ; echo ; \
-	  echo "==> *-crawl-semantic-$$lang : _update_by_query via rerank-text pipeline" ; \
+	  echo "==> crawl-semantic-$$lang-* : _update_by_query via rerank-text pipeline" ; \
 	  curl -sS -X POST -u elastic:$(ES_PASSWORD) \
-	    "http://localhost:9200/*-crawl-semantic-$$lang/_update_by_query?conflicts=proceed&pipeline=rerank-text" --fail-with-body ; echo ; \
+	    "http://localhost:9200/crawl-semantic-$$lang-*/_update_by_query?conflicts=proceed&pipeline=rerank-text" --fail-with-body ; echo ; \
 	done
 
 crawl-reset:       ## DELETE crawl indices, templates and components (asks for confirmation; inference endpoints kept)
-	@printf "\033[31mWARNING\033[0m: deletes *-crawl-* indices, crawl-* index templates and crawler-* component templates.\n"
+	@printf "\033[31mWARNING\033[0m: deletes crawl-* indices, crawl-* index templates and crawler-* component templates.\n"
 	@read -e -r -p "Type 'yes' to continue: " ans && [ "$$ans" = "yes" ] || (echo "Aborted." && exit 1)
-	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/*-crawl-*"
+	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/crawl-*"
 	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_index_template/crawl-*"
 	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_component_template/crawler-*"
 	@echo

@@ -108,7 +108,7 @@ Equivalent shell (simulate the 6 mutually-exclusive patterns + list templates):
 
 ```bash
 for p in crawl-en crawl-fr crawl-ner-en crawl-ner-fr crawl-semantic-en crawl-semantic-fr; do
-  curl -sS $ES_AUTH -X POST "$ES_URL/_index_template/_simulate_index/x-$p"
+  curl -sS $ES_AUTH -X POST "$ES_URL/_index_template/_simulate_index/$p-x"
 done
 curl -sS $ES_AUTH "$ES_URL/_index_template/crawl-*"
 curl -sS $ES_AUTH "$ES_URL/_cat/ml/trained_models?v&h=id,state,description"
@@ -119,23 +119,23 @@ curl -sS $ES_AUTH "$ES_URL/_inference/_all?pretty"
 
 Each source directory holds documents of a single language, so they are indexed
 directly into the typed target index following the naming convention
-(`*-crawl-{en,fr}` minimal, `*-crawl-ner-{en,fr}`, `*-crawl-semantic-{en,fr}`):
+(`crawl-{en,fr}-*` minimal, `crawl-ner-{en,fr}-*`, `crawl-semantic-{en,fr}-*`):
 
 ```bash
-make index INPUT=<dir-EN> INDEX=elastic-search-labs-crawl-semantic-en
-make index INPUT=<dir-FR> INDEX=elastic-search-labs-crawl-semantic-fr
+make index INPUT=<dir-EN> INDEX=crawl-semantic-en-elastic-search-labs
+make index INPUT=<dir-FR> INDEX=crawl-semantic-fr-elastic-search-labs
 ```
 
 For the semantic indices, the `body_semantic` (`semantic_text`) field triggers
 ELSER / E5 embedding generation automatically at index time, and the
 `rerank-text` default_pipeline derives `rerank_text`. For the NER feature
-(`*-crawl-ner-{en,fr}`), the `crawler-ner` default_pipeline fills `tags.*` (the
+(`crawl-ner-{en,fr}-*`), the `crawler-ner` default_pipeline fills `tags.*` (the
 NER trained model must be deployed).
 
 Verify:
 
 ```bash
-curl -sS $ES_AUTH "$ES_URL/_cat/indices/*-crawl-*?v"
+curl -sS $ES_AUTH "$ES_URL/_cat/indices/crawl-*?v"
 ```
 
 End-to-end smoke test (if `make up-dev-search` is up):
@@ -159,7 +159,7 @@ curl -X POST "http://localhost:5601/api/data_views/data_view" \
   -H "kbn-xsrf: true" \
   -d '{
     "data_view": {
-      "title": "*-crawl-*",
+      "title": "crawl-*",
       "name": "all crawl indices",
       "timeFieldName": "publication_date"
     }
@@ -171,8 +171,8 @@ curl -X POST "http://localhost:5601/api/data_views/data_view" \
   -H "kbn-xsrf: true" \
   -d '{
     "data_view": {
-      "title": "elastic-search-labs-crawl-semantic-en",
-      "name": "elastic-search-labs-crawl-semantic-en",
+      "title": "crawl-semantic-en-elastic-search-labs",
+      "name": "crawl-semantic-en-elastic-search-labs",
       "timeFieldName": "publication_date"
     }
   }' \
@@ -183,8 +183,8 @@ curl -X POST "http://localhost:5601/api/data_views/data_view" \
   -H "kbn-xsrf: true" \
   -d '{
     "data_view": {
-      "title": "elastic-search-labs-crawl-semantic-fr",
-      "name": "elastic-search-labs-crawl-semantic-fr",
+      "title": "crawl-semantic-fr-elastic-search-labs",
+      "name": "crawl-semantic-fr-elastic-search-labs",
       "timeFieldName": "publication_date"
     }
   }' \

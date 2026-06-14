@@ -68,12 +68,12 @@ embedding endpoint for semantic). The 6 patterns are mutually exclusive:
 
 | Pattern               | Feature   | Mapping                                             | default_pipeline |
 | --------------------- | --------- | --------------------------------------------------- | ---------------- |
-| `*-crawl-en`          | minimal   | base (english)                                      | —                |
-| `*-crawl-fr`          | minimal   | base (french)                                       | —                |
-| `*-crawl-ner-en`      | +ner      | base + `tags.{MISC,ORG,PER,LOC}`                    | `crawler-ner`    |
-| `*-crawl-ner-fr`      | +ner      | base + `tags.{MISC,ORG,PER,LOC}`                    | `crawler-ner`    |
-| `*-crawl-semantic-en` | +semantic | base + `body_semantic` (ELSER) + `rerank_text`      | `rerank-text`    |
-| `*-crawl-semantic-fr` | +semantic | base + `body_semantic` (E5) + `rerank_text`         | `rerank-text`    |
+| `crawl-en-*`          | minimal   | base (english)                                      | —                |
+| `crawl-fr-*`          | minimal   | base (french)                                       | —                |
+| `crawl-ner-en-*`      | +ner      | base + `tags.{MISC,ORG,PER,LOC}`                    | `crawler-ner`    |
+| `crawl-ner-fr-*`      | +ner      | base + `tags.{MISC,ORG,PER,LOC}`                    | `crawler-ner`    |
+| `crawl-semantic-en-*` | +semantic | base + `body_semantic` (ELSER) + `rerank_text`      | `rerank-text`    |
+| `crawl-semantic-fr-*` | +semantic | base + `body_semantic` (E5) + `rerank_text`         | `rerank-text`    |
 
 Install order and curl commands are documented in [`elasticsearch/README.md`](elasticsearch/README.md).
 Use `make crawl-setup-minimal` / `crawl-setup-ner` / `crawl-setup-semantic` to
@@ -149,7 +149,7 @@ make crawl CONFIG=crawler/config/example.yml OUTPUT=./data/output
 ### 2.5 Semantic / hybrid search prototype (blog Elastic)
 
 The `themes/semantic_search/` family implements a bilingual EN/FR search demo
-over the `elastic-search-labs-crawl-semantic-{en,fr}` corpus. Four retrieval
+over the `crawl-semantic-{en,fr}-elastic-search-labs` corpus. Four retrieval
 modes are exposed by the same `POST /api/search` endpoint:
 
 | Mode          | Stage 1                                           | Stage 2 (re-ranking)                                    |
@@ -162,7 +162,7 @@ modes are exposed by the same `POST /api/search` endpoint:
 At **query** time, language is auto-detected by `lang_ident_model_1` (or forced
 to `en`/`fr`) to pick the target index. At **index** time there is no language
 detection: each source directory is already single-language and indexed directly
-into a `*-crawl-semantic-en` or `*-crawl-semantic-fr` index.
+into a `crawl-semantic-en-*` or `crawl-semantic-fr-*` index.
 
 **Ports**
 
@@ -175,8 +175,8 @@ into a `*-crawl-semantic-en` or `*-crawl-semantic-fr` index.
 make up-dev-search          # ES + Kibana + enrichment API/UI + search-api/search-ui
 make crawl-setup-semantic   # semantic templates + inference endpoints (elser-en/e5-multi/rerank-en)
 make crawl-setup-rerank-fr  # optional: FR reranker via Eland
-make index INPUT=<dir-EN> INDEX=elastic-search-labs-crawl-semantic-en   # ingest EN (embeddings auto via semantic_text)
-make index INPUT=<dir-FR> INDEX=elastic-search-labs-crawl-semantic-fr   # ingest FR
+make index INPUT=<dir-EN> INDEX=crawl-semantic-en-elastic-search-labs   # ingest EN (embeddings auto via semantic_text)
+make index INPUT=<dir-FR> INDEX=crawl-semantic-fr-elastic-search-labs   # ingest FR
 make crawl-status           # simulate patterns + list templates
 open http://localhost:5001
 ```
