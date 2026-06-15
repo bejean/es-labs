@@ -4,7 +4,7 @@ import time
 from typing import Optional
 
 from elasticsearch import Elasticsearch
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 
 from models import (
     FacetsRequest,
@@ -20,7 +20,8 @@ from rag import (
     default_system_prompt,
     fetch_passages,
     generate_answer,
-    list_models,
+    list_servers,
+    models_for_server,
 )
 from themes.semantic_search.modules.nlp_semantic_search.base_semantic_search import (
     BaseSemanticSearch,
@@ -148,7 +149,7 @@ async def rag(req: RagRequest):
         answer, model, prompts = generate_answer(
             req.query, lang, passages,
             instruction=req.instruction, system_prompt=req.system_prompt,
-            model_id=req.model,
+            model_id=req.model, server_id=req.server,
         )
     except LlmNotConfigured as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -164,6 +165,8 @@ async def rag(req: RagRequest):
                 "retrieval_mode": req.retrieval_mode,
                 "size": req.size,
                 "model": model,
+                "server": req.server or "",
+                "endpoint": prompts.get("base_url", ""),
                 "instruction": req.instruction or "",
                 "system_prompt": prompts["system_prompt"],
                 "user_prompt": prompts["user_prompt"],
@@ -187,10 +190,16 @@ async def rag_default_prompt():
     return {"system_prompt": default_system_prompt()}
 
 
+@router.get("/api/rag/servers")
+async def rag_servers():
+    """LLM servers for the UI (Ollama hosts ∪ remote providers) + default id."""
+    return list_servers()
+
+
 @router.get("/api/rag/models")
-async def rag_models():
-    """Selectable RAG models (discovered Ollama ∪ catalog) + the env default."""
-    return {"default": LLM_MODEL, "models": list_models()}
+async def rag_models(server: Optional[str] = Query(None)):
+    """Selectable RAG models for ``server`` (Ollama host or provider) + env default."""
+    return {"default": LLM_MODEL, "models": models_for_server(server)}
 
 
 @router.post("/api/facets", response_model=FacetsResponse)

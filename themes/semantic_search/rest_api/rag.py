@@ -22,6 +22,10 @@ LLM_BASE_URL = os.environ.get("LLM_BASE_URL", "")
 LLM_API_KEY = os.environ.get("LLM_API_KEY", "")
 LLM_MODEL = os.environ.get("LLM_MODEL", "")
 LLM_TIMEOUT = float(os.environ.get("LLM_TIMEOUT", "60"))
+OLLAMA_SERVERS = os.environ.get("OLLAMA_SERVERS", "")
+
+# Display names for remote providers surfaced as "servers" in the UI.
+_PROVIDER_LABELS = {"openai": "OpenAI", "gemini": "Gemini", "anthropic": "Anthropic"}
 
 BODY_TRUNCATE_CHARS = 2000
 
@@ -60,17 +64,46 @@ def _ollama_root() -> str:
     return base
 
 
-def discover_ollama_models() -> List[Dict[str, Any]]:
-    """List local Ollama models via ``GET /api/tags``; any error → []."""
-    root = _ollama_root()
+def _v1(root: str) -> str:
+    """OpenAI-compatible endpoint for an Ollama root URL."""
+    return root.rstrip("/") + "/v1"
+
+
+def _tags(root: str) -> str:
+    """Ollama model-listing endpoint for an Ollama root URL."""
+    return root.rstrip("/") + "/api/tags"
+
+
+def ollama_servers() -> List[Dict[str, str]]:
+    """Configured Ollama servers from ``OLLAMA_SERVERS`` (``name=url,name2=url2``).
+
+    URLs are root URLs (no ``/v1``). Empty/unset → a single ``default`` server
+    derived from ``LLM_BASE_URL`` (backward compatible).
+    """
+    out: List[Dict[str, str]] = []
+    for chunk in OLLAMA_SERVERS.split(","):
+        chunk = chunk.strip()
+        if not chunk or "=" not in chunk:
+            continue
+        name, _, url = chunk.partition("=")
+        name, url = name.strip(), url.strip().rstrip("/")
+        if name and url:
+            out.append({"id": name, "label": name, "root": url})
+    if not out:
+        out.append({"id": "default", "label": "Défaut (env)", "root": _ollama_root()})
+    return out
+
+
+def discover_ollama_models(root: str) -> List[Dict[str, Any]]:
+    """List a server's Ollama models via ``GET <root>/api/tags``; any error → []."""
     if not root:
         return []
     try:
-        resp = httpx.get(f"{root}/api/tags", timeout=5.0)
+        resp = httpx.get(_tags(root), timeout=5.0)
         resp.raise_for_status()
         models = resp.json().get("models", [])
     except (httpx.HTTPError, ValueError) as exc:
-        logger.warning("Ollama model discovery failed (%s); none listed", exc)
+        logger.warning("Ollama model discovery failed at %s (%s); none listed", root, exc)
         return []
     out = []
     for m in models:
@@ -81,28 +114,57 @@ def discover_ollama_models() -> List[Dict[str, Any]]:
     return out
 
 
-def list_models() -> List[Dict[str, Any]]:
-    """Selectable models for the UI: discovered Ollama ∪ catalog (no secrets).
-
-    Each entry carries ``available`` — Ollama: pulled; remote: API-key env set.
-    """
-    models = discover_ollama_models()
+def remote_providers() -> List[Dict[str, Any]]:
+    """Distinct remote providers from the catalog; ``available`` if a key env is set."""
+    avail: Dict[str, bool] = {}
     for entry in load_remote_catalog():
-        models.append({
-            "id": entry["id"],
-            "label": entry.get("label", entry["id"]),
-            "provider": entry.get("provider", "remote"),
-            "available": bool(os.environ.get(entry.get("api_key_env", ""))),
-        })
-    return models
+        provider = entry.get("provider", "remote")
+        has_key = bool(os.environ.get(entry.get("api_key_env", "")))
+        avail[provider] = avail.get(provider, False) or has_key
+    return [{"id": p, "label": _PROVIDER_LABELS.get(p, p), "available": a}
+            for p, a in avail.items()]
 
 
-def resolve_model(model_id: Optional[str]) -> Tuple[str, str, str]:
+def list_servers() -> Dict[str, Any]:
+    """LLM servers for the UI: Ollama servers ∪ remote providers + default id."""
+    servers = [{"id": s["id"], "label": s["label"], "kind": "ollama", "available": True}
+               for s in ollama_servers()]
+    default = servers[0]["id"] if servers else ""
+    for p in remote_providers():
+        servers.append({"id": p["id"], "label": p["label"],
+                        "kind": "remote", "available": p["available"]})
+    return {"servers": servers, "default": default}
+
+
+def models_for_server(server_id: Optional[str]) -> List[Dict[str, Any]]:
+    """Selectable models for one server (no secrets).
+
+    An Ollama server id → models discovered on that host. Otherwise the id is
+    treated as a remote provider → its catalog entries. Empty → default Ollama.
+    """
+    servers = {s["id"]: s for s in ollama_servers()}
+    if not server_id:
+        server_id = next(iter(servers), "")
+    if server_id in servers:
+        return discover_ollama_models(servers[server_id]["root"])
+    out = []
+    for entry in load_remote_catalog():
+        if entry.get("provider") == server_id:
+            out.append({
+                "id": entry["id"],
+                "label": entry.get("label", entry["id"]),
+                "provider": entry.get("provider", "remote"),
+                "available": bool(os.environ.get(entry.get("api_key_env", ""))),
+            })
+    return out
+
+
+def resolve_model(model_id: Optional[str], server_id: Optional[str] = None) -> Tuple[str, str, str]:
     """Resolve a model id → ``(base_url, api_key, model)`` (no discovery).
 
-    Empty/None → env default (``LLM_*``). ``ollama:<name>`` → local Ollama via
-    ``LLM_BASE_URL``. A remote id → catalog entry + key read from the
-    environment at call time. Any missing requirement raises ``LlmNotConfigured``.
+    Empty/None → env default (``LLM_*``). ``ollama:<name>`` → the Ollama server
+    named by ``server_id`` (else ``LLM_BASE_URL``). A remote id → catalog entry +
+    key read from the environment at call time. Missing requirement → ``LlmNotConfigured``.
     """
     if not model_id:
         if not LLM_BASE_URL or not LLM_MODEL:
@@ -113,11 +175,13 @@ def resolve_model(model_id: Optional[str]) -> Tuple[str, str, str]:
         return LLM_BASE_URL, LLM_API_KEY, LLM_MODEL
 
     if model_id.startswith("ollama:"):
-        if not LLM_BASE_URL:
+        servers = {s["id"]: s for s in ollama_servers()}
+        root = servers[server_id]["root"] if server_id in servers else _ollama_root()
+        if not root:
             raise LlmNotConfigured(
-                "Ollama not configured: set LLM_BASE_URL to the Ollama /v1 endpoint."
+                "Ollama not configured: set LLM_BASE_URL or OLLAMA_SERVERS."
             )
-        return LLM_BASE_URL, LLM_API_KEY or "ollama", model_id[len("ollama:"):]
+        return _v1(root), LLM_API_KEY or "ollama", model_id[len("ollama:"):]
 
     for entry in load_remote_catalog():
         if entry.get("id") == model_id:
@@ -199,13 +263,15 @@ def generate_answer(
     instruction: Optional[str] = None,
     system_prompt: Optional[str] = None,
     model_id: Optional[str] = None,
+    server_id: Optional[str] = None,
 ) -> Tuple[str, str, Dict[str, str]]:
     """Ask the LLM to answer ``query`` from ``passages``.
 
-    ``model_id`` selects the target model (empty/None → env default); returns
+    ``model_id`` selects the target model (empty/None → env default) and
+    ``server_id`` the Ollama host for ``ollama:*`` ids; returns
     ``(answer, model, prompts)`` where ``model`` is the resolved model name.
     """
-    base_url, api_key, model = resolve_model(model_id)
+    base_url, api_key, model = resolve_model(model_id, server_id)
     client = _client_for(base_url, api_key)
     lang_name = "français" if lang == "fr" else "English"
     template = (system_prompt or "").strip() or default_system_prompt()
@@ -228,4 +294,5 @@ def generate_answer(
         logger.warning("LLM request failed: %s", exc)
         raise LlmNotConfigured(f"LLM request failed: {exc}") from exc
     answer = resp.choices[0].message.content or ""
-    return answer, model, {"system_prompt": system, "user_prompt": user}
+    return answer, model, {"system_prompt": system, "user_prompt": user,
+                           "base_url": base_url}

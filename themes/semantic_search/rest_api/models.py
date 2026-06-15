@@ -51,6 +51,7 @@ class RagRequest(BaseModel):
     instruction: Optional[str] = Field(None, max_length=2000)
     system_prompt: Optional[str] = Field(None, max_length=4000)
     model: Optional[str] = Field(None, max_length=128)
+    server: Optional[str] = Field(None, max_length=64)
     debug: bool = False
 
 

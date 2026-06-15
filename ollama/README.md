@@ -110,6 +110,15 @@ LLM_MODEL=qwen2.5:14b        # == OLLAMA_MODEL  (8 GB dev box → qwen2.5:7b)
 
 Then recreate the service: `docker compose up -d search_api`.
 
+To **compare several Ollama servers** in the RAG UI (e.g. this dev box vs. a
+remote GPU host), declare them in the main `.env` via `OLLAMA_SERVERS` (root
+URLs, no `/v1`) — each becomes a choice in the UI "serveur" menu, with its
+models auto-discovered:
+
+```dotenv
+OLLAMA_SERVERS="laumou=http://laumou:11434,gpu16=http://<gpu-host>:11434"
+```
+
 ## Stop
 
 ```bash
