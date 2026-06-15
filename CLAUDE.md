@@ -19,3 +19,7 @@ For project layout, commands, ports and Quick Starts, see
 See [`README.md`](README.md) (Components + Project structure) for the
 authoritative breakdown of modules, blueprints, scripts and shared
 infrastructure across both families.
+
+## Accès aux services des stacks docker
+
+- Pour acceder à un service, tu dois passer par le host docker host.docker.internal

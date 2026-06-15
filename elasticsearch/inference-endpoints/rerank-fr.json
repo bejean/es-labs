@@ -3,7 +3,7 @@
   "service_settings": {
     "model_id": "baai__bge-reranker-v2-m3",
     "num_allocations": 1,
-    "num_threads": 4
+    "num_threads": 2
   },
   "task_settings": {
     "return_documents": false

@@ -21,7 +21,8 @@ SHELL := /bin/bash
         search-logs \
         crawl-setup-minimal crawl-setup-ner crawl-setup-semantic crawl-setup-rerank-fr \
         crawl-status crawl-backfill-rerank-text crawl-reset crawl-reset-inference \
-        index crawl crawl-test-url crawl-post-process stack-reset-elastic stack-reset-all
+        index crawl crawl-test-url crawl-post-process stack-reset-elastic stack-reset-all \
+        push-ollama
 
 # === General ===================================================================
 help:              ## List available targets, grouped by theme
@@ -210,12 +211,18 @@ crawl-setup-semantic: ## Install base + semantic mappings + crawl-{en,fr}-semant
 	  -e ES_URL="$(ES_URL_INTERNAL)" -e ES_USER=elastic -e ES_PASSWORD="$(ES_PASSWORD_VALUE)" \
 	  runner bash elasticsearch/scripts/setup-semantic-stack.sh
 
-crawl-setup-rerank-fr: ## Import BAAI/bge-reranker-v2-m3 via Eland + create/update rerank-fr endpoint
-	$(COMPOSE_DEV) --profile tools run --rm \
-	  -e HUB_MODEL_ID=BAAI/bge-reranker-v2-m3 -e TASK_TYPE=text_similarity eland
+crawl-setup-rerank-fr: ## Import BAAI/bge-reranker-v2-m3 via Eland (1ʳᵉ fois) + create/update rerank-fr endpoint
+	@if curl -sS -o /dev/null -w '%{http_code}' -u elastic:$(ES_PASSWORD) \
+	    "http://localhost:9200/_ml/trained_models/baai__bge-reranker-v2-m3" | grep -q 200; then \
+	  echo "[crawl-setup-rerank-fr] modèle baai__bge-reranker-v2-m3 déjà importé — import Eland sauté (--clear-previous stopperait le déploiement et provoquerait des 409 au search). Pour forcer un ré-import : supprimer d'abord le trained model puis rejouer la cible." ; \
+	else \
+	  $(COMPOSE_DEV) --profile tools run --rm \
+	    -e HUB_MODEL_ID=BAAI/bge-reranker-v2-m3 -e TASK_TYPE=text_similarity eland \
+	    || echo "[crawl-setup-rerank-fr] Eland import non-zero — on continue vers la création de l'endpoint" ; \
+	fi
 	@if curl -sS -o /dev/null -w '%{http_code}' -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/rerank/rerank-fr" | grep -q 200; then \
-	  echo "POST _inference/rerank/rerank-fr/_update" ; \
-	  curl -sS -X POST "http://localhost:9200/_inference/rerank/rerank-fr/_update" \
+	  echo "PUT _inference/rerank/rerank-fr/_update" ; \
+	  curl -sS -X PUT "http://localhost:9200/_inference/rerank/rerank-fr/_update" \
 	    -u elastic:$(ES_PASSWORD) -H 'Content-Type: application/json' \
 	    --data-binary @elasticsearch/inference-endpoints/rerank-fr.json --fail-with-body ; \
 	else \
@@ -262,6 +269,14 @@ crawl-reset-inference: ## DELETE the 4 inference endpoints (force=true) — used
 	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/rerank/rerank-en?force=true"
 	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/rerank/rerank-fr?force=true"
 	@echo "Now run: make crawl-setup-semantic && make crawl-setup-rerank-fr"
+
+# === Déploiement Ollama =========================================================
+OLLAMA_HOST ?= 192.168.1.47
+OLLAMA_USER ?= dom
+OLLAMA_DEST ?= ~/ollama
+
+push-ollama:       ## Rsync le répertoire ollama/ vers $(OLLAMA_USER)@$(OLLAMA_HOST):$(OLLAMA_DEST) (mot de passe SSH demandé)
+	rsync -avz --progress ./ollama/ $(OLLAMA_USER)@$(OLLAMA_HOST):$(OLLAMA_DEST)/
 
 # === Cleanup ====================================================================
 stack-reset-elastic: ## Wipe ONLY es-data + kibana-data volumes (preserves model caches) and restart ES + Kibana to renew the 30-day trial license
