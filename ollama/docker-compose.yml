@@ -41,14 +41,18 @@ services:
         condition: service_healthy
     environment:
       - OLLAMA_HOST=http://ollama:11434
-    entrypoint: ["/bin/sh", "-c", "ollama pull ${OLLAMA_MODEL:-llama3.2:3b}"]
+      # Pull a whole list (space-separated) so several models coexist in the
+      # RAG dropdown for comparison. Defaults to OLLAMA_MODEL → unchanged behaviour.
+      - OLLAMA_MODELS_TO_PULL=${OLLAMA_MODELS:-${OLLAMA_MODEL:-llama3.2:3b}}
+    entrypoint: ["/bin/sh", "-c",
+      "for m in $${OLLAMA_MODELS_TO_PULL}; do echo \"== pull $$m ==\"; ollama pull $$m; done"]
     restart: "no"
 
   open-webui:
     image: ghcr.io/open-webui/open-webui:main
     container_name: ${PROJECT_NAME:-eslabs}-open-webui
     ports:
-      - "${OPEN_WEBUI_PORT:-3000}:8080"
+      - "${OPEN_WEBUI_PORT:-3080}:8080"
     volumes:
       - open-webui-data:/app/backend/data
     environment:

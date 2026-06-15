@@ -271,7 +271,7 @@ crawl-reset-inference: ## DELETE the 4 inference endpoints (force=true) — used
 	@echo "Now run: make crawl-setup-semantic && make crawl-setup-rerank-fr"
 
 # === Déploiement Ollama =========================================================
-OLLAMA_HOST ?= 192.168.1.47
+OLLAMA_HOST ?= laumou
 OLLAMA_USER ?= dom
 OLLAMA_DEST ?= ~/ollama
 
