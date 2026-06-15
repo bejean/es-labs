@@ -39,7 +39,7 @@ class HybridRerankRetriever(BaseSemanticSearch):
                     {"standard": {"query": bm25_query}},
                     {"standard": {"query": semantic_query}},
                 ],
-                "rank_window_size": RRF_RANK_WINDOW,
+                "rank_window_size": max(RRF_RANK_WINDOW, size),
                 "rank_constant": RRF_RANK_CONSTANT,
             }
         }
@@ -51,7 +51,7 @@ class HybridRerankRetriever(BaseSemanticSearch):
                     "field": "rerank_text",
                     "inference_id": inference_id,
                     "inference_text": query,
-                    "rank_window_size": RERANK_WINDOW,
+                    "rank_window_size": max(RERANK_WINDOW, size),
                 }
             },
             "highlight": HIGHLIGHT_CFG,

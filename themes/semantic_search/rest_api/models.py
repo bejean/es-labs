@@ -18,7 +18,7 @@ class SearchRequest(BaseModel):
     query: str = Field(..., min_length=1, max_length=2000)
     lang: Lang = "auto"
     mode: Mode = "hybrid"
-    size: int = Field(10, ge=1, le=50)
+    size: int = Field(10, ge=1)
     filters: Optional[SearchFilters] = None
     debug: bool = False
 
@@ -46,7 +46,7 @@ class RagRequest(BaseModel):
     query: str = Field(..., min_length=1, max_length=2000)
     lang: Lang = "auto"
     retrieval_mode: Mode = "hybrid_rerank"
-    size: int = Field(5, ge=1, le=20)
+    size: int = Field(5, ge=1)
     filters: Optional[SearchFilters] = None
     instruction: Optional[str] = Field(None, max_length=2000)
     system_prompt: Optional[str] = Field(None, max_length=4000)
