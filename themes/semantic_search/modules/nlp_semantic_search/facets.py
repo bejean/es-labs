@@ -23,9 +23,9 @@ def build_facets_body(query: str, filters):
         "size": 0,
         "aggs": {
             "author":   {"filter": ctx("author"),
-                         "aggs": {"v": {"terms": {"field": "author", "size": TERMS_SIZE}}}},
+                         "aggs": {"v": {"terms": {"field": "author.keyword", "size": TERMS_SIZE}}}},
             "url_host": {"filter": ctx("url_host"),
-                         "aggs": {"v": {"terms": {"field": "url_host", "size": TERMS_SIZE}}}},
+                         "aggs": {"v": {"terms": {"field": "url_host.keyword", "size": TERMS_SIZE}}}},
             "years":    {"filter": ctx("years"),
                          "aggs": {"v": {"date_histogram": {
                              "field": "publication_date", "calendar_interval": "year",

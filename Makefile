@@ -40,11 +40,26 @@ build-prod:        ## Build the prod image (deps + prod stage, code baked in)
 	$(COMPOSE_PROD) build
 
 # --- Lifecycle (dev) ---
+define STACK_URLS
+	@printf "\n\033[1;32m▸ Stack is up — access URLs:\033[0m\n"
+	@printf "    \033[36m%-20s\033[0m %s\n" "Enrichment API"    "http://localhost:8000 (docs /docs)"
+	@printf "    \033[36m%-20s\033[0m %s\n" "Enrichment Web UI" "http://localhost:5000"
+	@printf "    \033[36m%-20s\033[0m %s\n" "Kibana"            "http://localhost:5601"
+	@printf "    \033[36m%-20s\033[0m %s\n" "Elasticsearch"     "http://localhost:9200"
+endef
+
+define SEARCH_URLS
+	@printf "    \033[36m%-20s\033[0m %s\n" "Search API" "http://localhost:8001 (docs /docs)"
+	@printf "    \033[36m%-20s\033[0m %s\n" "Search UI"  "http://localhost:5001"
+endef
+
 up-dev:            ## Start the dev stack (ES + Kibana + API + Web, hot-reload)
 	$(COMPOSE_DEV) up -d elasticsearch kibana rest_api web_app
+	$(STACK_URLS)
 
 up-prod:           ## Start the prod stack (workers, healthchecks, no hot-reload)
 	$(COMPOSE_PROD) up -d elasticsearch kibana rest_api web_app
+	$(STACK_URLS)
 
 down:              ## Stop and remove containers
 	$(COMPOSE_DEV) down
@@ -112,9 +127,13 @@ ES_PASSWORD_VALUE  = $(ES_PASSWORD)
 
 up-dev-search:     ## Start the dev stack including search-api + search-ui
 	$(COMPOSE_DEV) up -d elasticsearch kibana rest_api web_app search_api search_ui
+	$(STACK_URLS)
+	$(SEARCH_URLS)
 
 up-prod-search:    ## Start the prod stack including search-api + search-ui
 	$(COMPOSE_PROD) up -d elasticsearch kibana rest_api web_app search_api search_ui
+	$(STACK_URLS)
+	$(SEARCH_URLS)
 
 reload-dev-search-front: ## Restart search-api + search-ui (reload code after edits)
 	$(COMPOSE_DEV) restart search_api search_ui

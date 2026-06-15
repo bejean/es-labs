@@ -34,9 +34,9 @@ class BaseSemanticSearch(ABC):
         if not filters:
             return out
         if filters.get("author"):
-            out["author"] = {"terms": {"author": filters["author"]}}
+            out["author"] = {"terms": {"author.keyword": filters["author"]}}
         if filters.get("url_host"):
-            out["url_host"] = {"terms": {"url_host": filters["url_host"]}}
+            out["url_host"] = {"terms": {"url_host.keyword": filters["url_host"]}}
         if filters.get("years"):
             out["years"] = {"bool": {"minimum_should_match": 1, "should": [
                 {"range": {"publication_date": {"gte": f"{y}-01-01", "lt": f"{y + 1}-01-01"}}}
