@@ -27,7 +27,10 @@ OLLAMA_SERVERS = os.environ.get("OLLAMA_SERVERS", "")
 # Display names for remote providers surfaced as "servers" in the UI.
 _PROVIDER_LABELS = {"openai": "OpenAI", "gemini": "Gemini", "anthropic": "Anthropic"}
 
-BODY_TRUNCATE_CHARS = 2000
+BODY_TRUNCATE_CHARS = int(os.environ.get("BODY_TRUNCATE_CHARS", "2000"))
+# Extra room (chars≈tokens) for query + system prompt + formatting + the answer,
+# added on top of the per-passage budget when sizing Ollama's num_ctx.
+CONTEXT_MARGIN_CHARS = 2048
 
 # One OpenAI-compatible client per base_url (Ollama + each remote endpoint).
 _clients: Dict[str, Any] = {}
@@ -231,13 +234,31 @@ def fetch_passages(es, index: str, hits: List[Dict[str, Any]]) -> Tuple[List[Dic
     return passages, citations
 
 
+def _truncate_on_word_boundary(text: str, limit: int) -> str:
+    """Cut ``text`` to at most ``limit`` chars at the last whitespace boundary
+    (space/newline) before the limit, so we never split a word. Fall back to a
+    hard cut when no boundary exists within the window."""
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    boundary = max(cut.rfind(" "), cut.rfind("\n"))
+    return cut[:boundary] if boundary > 0 else cut
+
+
+def _is_ollama_target(base_url: str, model_id: Optional[str]) -> bool:
+    if (model_id or "").startswith("ollama:"):
+        return True
+    target = base_url.rstrip("/")
+    return any(_v1(s["root"]).rstrip("/") == target for s in ollama_servers())
+
+
 def build_context(passages: List[Dict[str, Any]]) -> str:
     """Number the passages ``[1..k]`` with title + URL + truncated body."""
     blocks = []
     for n, p in enumerate(passages, start=1):
         title = p.get("title") or "(untitled)"
         url = p.get("url") or ""
-        body = (p.get("body") or "")[:BODY_TRUNCATE_CHARS]
+        body = _truncate_on_word_boundary(p.get("body") or "", BODY_TRUNCATE_CHARS)
         blocks.append(f"[{n}] {title}\nURL: {url}\n{body}")
     return "\n\n".join(blocks)
 
@@ -281,6 +302,10 @@ def generate_answer(
         parts.append(f"Instruction: {instruction.strip()}")
     parts.append(f"CONTEXT:\n{build_context(passages)}")
     user = "\n\n".join(parts)
+    kwargs: Dict[str, Any] = {"temperature": 0}
+    if _is_ollama_target(base_url, model_id):
+        num_ctx = BODY_TRUNCATE_CHARS * max(1, len(passages)) + CONTEXT_MARGIN_CHARS
+        kwargs["extra_body"] = {"options": {"num_ctx": num_ctx}}
     try:
         resp = client.chat.completions.create(
             model=model,
@@ -289,6 +314,7 @@ def generate_answer(
                 {"role": "user", "content": user},
             ],
             timeout=LLM_TIMEOUT,
+            **kwargs,
         )
     except Exception as exc:  # noqa: BLE001 - any LLM/network error → clean 503
         logger.warning("LLM request failed: %s", exc)

@@ -142,6 +142,7 @@ services:
       - LLM_API_KEY=${LLM_API_KEY:-}
       - LLM_MODEL=${LLM_MODEL:-}
       - LLM_TIMEOUT=${LLM_TIMEOUT:-60}
+      - BODY_TRUNCATE_CHARS=${BODY_TRUNCATE_CHARS:-2000}
       # Multiple Ollama hosts for the UI server selector (root URLs, no /v1).
       - OLLAMA_SERVERS=${OLLAMA_SERVERS:-}
       # Remote-provider keys for the in-UI model selector (empty = option greyed out).
