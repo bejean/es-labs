@@ -9,6 +9,7 @@ The LLM is configured by env vars so the same code targets an external API
 ``LLM_BASE_URL``, ``LLM_API_KEY``, ``LLM_MODEL``, ``LLM_TIMEOUT``.
 """
 import logging
+import math
 import os
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -28,9 +29,11 @@ OLLAMA_SERVERS = os.environ.get("OLLAMA_SERVERS", "")
 _PROVIDER_LABELS = {"openai": "OpenAI", "gemini": "Gemini", "anthropic": "Anthropic"}
 
 BODY_TRUNCATE_CHARS = int(os.environ.get("BODY_TRUNCATE_CHARS", "2000"))
-# Extra room (chars≈tokens) for query + system prompt + formatting + the answer,
-# added on top of the per-passage budget when sizing Ollama's num_ctx.
-CONTEXT_MARGIN_CHARS = 2048
+# num_ctx sizing (Ollama only). num_ctx is a TOKEN budget for prompt + answer;
+# Ollama has no pre-inference tokenizer, so we estimate tokens from the assembled
+# prompt's char length (~3.5 chars/token, FR/EN) and reserve room for the answer.
+CHARS_PER_TOKEN = 3.5
+CONTEXT_MARGIN_TOKENS = 1024
 
 # One OpenAI-compatible client per base_url (Ollama + each remote endpoint).
 _clients: Dict[str, Any] = {}
@@ -304,8 +307,8 @@ def generate_answer(
     user = "\n\n".join(parts)
     kwargs: Dict[str, Any] = {"temperature": 0}
     if _is_ollama_target(base_url, model_id):
-        num_ctx = BODY_TRUNCATE_CHARS * max(1, len(passages)) + CONTEXT_MARGIN_CHARS
-        kwargs["extra_body"] = {"options": {"num_ctx": num_ctx}}
+        prompt_tokens = math.ceil((len(system) + len(user)) / CHARS_PER_TOKEN)
+        kwargs["extra_body"] = {"options": {"num_ctx": prompt_tokens + CONTEXT_MARGIN_TOKENS}}
     try:
         resp = client.chat.completions.create(
             model=model,
