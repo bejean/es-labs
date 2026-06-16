@@ -266,18 +266,9 @@ def build_context(passages: List[Dict[str, Any]]) -> str:
     return "\n\n".join(blocks)
 
 
-_FALLBACK_SYSTEM_PROMPT = (
-    "You are a documentation search assistant. Answer the question using "
-    "ONLY the numbered CONTEXT passages below. Cite every statement with the "
-    "matching passage marker, e.g. [1] or [2]. If the answer is not in the "
-    "context, say so explicitly instead of guessing. "
-    "Write your whole answer in {lang_name}."
-)
-
-
 def default_system_prompt() -> str:
     """Raw default system prompt template (keeps the {lang_name} token)."""
-    return get_rag_config().system_prompt.strip() or _FALLBACK_SYSTEM_PROMPT
+    return get_rag_config().system_prompt.strip()
 
 
 def generate_answer(
