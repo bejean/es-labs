@@ -43,7 +43,7 @@ class Bm25RerankRetriever(BaseSemanticSearch):
             "highlight": HIGHLIGHT_CFG,
             "_source": {"excludes": ["body_semantic"]},
         }
-        resp = self.es.search(index=index, body=body)
+        resp = self._rerank_search(index=index, body=body)
         if debug:
             bm25_body = {
                 "size": RERANK_WINDOW,

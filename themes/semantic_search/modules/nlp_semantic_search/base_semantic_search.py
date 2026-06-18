@@ -1,7 +1,17 @@
 """Base class for the four blog search retrievers."""
+import logging
 import os
+import time
 from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional, Tuple
+
+from elasticsearch import ApiError
+
+logger = logging.getLogger(__name__)
+
+# Retry budget for the transient reranker-inference 409 (see _rerank_search).
+RERANK_RETRY_ATTEMPTS = 3
+RERANK_RETRY_BACKOFF = 0.6
 
 
 HIGHLIGHT_CFG = {
@@ -70,6 +80,29 @@ class BaseSemanticSearch(ABC):
         total = es_resp["hits"]["total"]
         total_value = total["value"] if isinstance(total, dict) else int(total)
         return hits, int(total_value)
+
+    def _rerank_search(self, *, index: str, body: Dict[str, Any]):
+        """Run a ``text_similarity_reranker`` search, retrying the transient 409.
+
+        When the rerank ML deployment is briefly unavailable (cluster restart,
+        adaptive-allocation re-plan), ES surfaces a ``409 status_exception`` from
+        the ``text_similarity_reranker`` retriever. The deployment recovers within
+        seconds, so we retry with a short linear backoff. Any other error — and the
+        final attempt — propagates unchanged.
+        """
+        for attempt in range(RERANK_RETRY_ATTEMPTS):
+            try:
+                return self.es.search(index=index, body=body)
+            except ApiError as exc:
+                message = str(getattr(exc, "message", "") or exc)
+                transient = exc.status_code == 409 and "text_similarity_reranker" in message
+                if not transient or attempt == RERANK_RETRY_ATTEMPTS - 1:
+                    raise
+                logger.warning(
+                    "rerank inference unavailable (409), retry %d/%d",
+                    attempt + 1, RERANK_RETRY_ATTEMPTS - 1,
+                )
+                time.sleep(RERANK_RETRY_BACKOFF * (attempt + 1))
 
     def _make_step(self, label, index, body, resp, *, final=False, limit=10):
         """Build one debug step from an executed ``_search`` response."""
