@@ -77,7 +77,7 @@ services:
   # ─── Profile: vllm ──────────────────────────────────────────────────
   # vLLM — high-performance inference engine, OpenAI-compatible API on /v1.
   vllm:
-    image: ${VLLM_IMAGE:-vllm/vllm-openai:v0.13.0}
+    image: vllm/vllm-openai:${VLLM_IMAGE_TAG:-0.13.0}
     container_name: ${PROJECT_NAME:-eslabs}-vllm
     profiles: [vllm]
     ports:
@@ -92,10 +92,6 @@ services:
       - HF_TOKEN=${HUGGING_FACE_HUB_TOKEN:-}
       # Fraction of VRAM allocated to the vLLM engine
       - VLLM_GPU_MEMORY_UTILIZATION=${VLLM_GPU_MEMORY_UTILIZATION:-0.90}
-      # Skip costly warmups
-      - VLLM_SKIP_WARMUP=true
-      # Disable FlashInfer if incompatible with the card/driver
-      - VLLM_DISABLE_FLASHINFER=1
       # Reduce CUDA memory fragmentation on the PyTorch side
       - PYTORCH_ALLOC_CONF=expandable_segments:True
       # Workaround for some driver/CUDA conflicts (Error 803)
@@ -114,8 +110,6 @@ services:
       - VLLM_MAX_NUM_SEQS=${VLLM_MAX_NUM_SEQS:-2}
       # Max prefill batched-tokens
       - VLLM_MAX_NUM_BATCHED_TOKENS=${VLLM_MAX_NUM_BATCHED_TOKENS:-64}
-      # CPU swap space (GB) to relieve VRAM
-      - VLLM_SWAP_SPACE=${VLLM_SWAP_SPACE:-4}
     entrypoint: []
     command: ["/bin/bash", "/usr/local/bin/start-vllm.sh"]
     deploy:

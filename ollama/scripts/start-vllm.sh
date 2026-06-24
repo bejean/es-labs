@@ -18,7 +18,6 @@ GPU_MEM_UTIL="${VLLM_GPU_MEMORY_UTILIZATION:-0.90}"
 MAX_MODEL_LEN="${VLLM_MAX_MODEL_LEN:-768}"
 MAX_NUM_SEQS="${VLLM_MAX_NUM_SEQS:-2}"
 MAX_BATCHED_TOKENS="${VLLM_MAX_NUM_BATCHED_TOKENS:-64}"
-SWAP_SPACE="${VLLM_SWAP_SPACE:-4}"
 DISABLE_CUDA_COMPAT="${VLLM_DISABLE_CUDA_COMPAT:-1}"
 
 log "NVIDIA state on container startup:"
@@ -60,5 +59,4 @@ exec vllm serve "${MODEL}" \
   --max-model-len="${MAX_MODEL_LEN}" \
   --max-num-seqs="${MAX_NUM_SEQS}" \
   --max-num-batched-tokens="${MAX_BATCHED_TOKENS}" \
-  --enforce-eager \
-  --swap-space="${SWAP_SPACE}"
+  --enforce-eager

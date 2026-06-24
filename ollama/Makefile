@@ -7,43 +7,103 @@ COMPOSE = docker compose -f docker-compose.yml
 MODEL  ?= llama3.2:3b
 VLLM_CONTAINER = $${PROJECT_NAME:-eslabs}-vllm
 VLLM_DIAG_IMAGE = $${VLLM_IMAGE:-vllm/vllm-openai:v0.13.0}
+OLLAMA_HOST ?= laumou
+OLLAMA_USER ?= dom
+OLLAMA_DEST ?= ~/ollama
 
-.PHONY: help ollama-up vllm-up ollama-exec vllm-exec down reset pull-model pull-all logs-ollama logs-vllm vllm-cuda-check vllm-assert-config
+# Colours for the help display
+BLUE   := \033[0;34m
+GREEN  := \033[0;32m
+YELLOW := \033[0;33m
+NC     := \033[0m
 
-help:   ## List available targets
-	@awk -F':.*##' '/^[a-zA-Z0-9_-]+:.*##/ { printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
+.PHONY: help status logs gpu down reset push-ollama \
+	ollama-up ollama-exec restart-ollama logs-ollama logs-webui-ollama pull-model pull-all \
+	vllm-up vllm-exec restart-vllm logs-vllm logs-webui-vllm vllm-cuda-check vllm-assert-config
 
-ollama-up: ## Start Ollama (GPU) + Open WebUI + auto-pull OLLAMA_MODELS
-	$(COMPOSE) --profile ollama up -d
+help:
+	@printf "\n$(BLUE)Ollama / vLLM stack — make targets$(NC)\n\n"
+	@printf "$(GREEN)Common:$(NC)\n"
+	@printf "  $(YELLOW)%-18s$(NC) %s\n" "help" "List available targets"
+	@printf "  $(YELLOW)%-18s$(NC) %s\n" "status" "Show running services"
+	@printf "  $(YELLOW)%-18s$(NC) %s\n" "logs" "Tail logs of all services"
+	@printf "  $(YELLOW)%-18s$(NC) %s\n" "gpu" "Show GPU usage (nvidia-smi)"
+	@printf "  $(YELLOW)%-18s$(NC) %s\n" "down" "Stop both profiles"
+	@printf "  $(YELLOW)%-18s$(NC) %s\n" "reset" "Stop both profiles + delete volumes"
+	@printf "  $(YELLOW)%-18s$(NC) %s\n" "push-ollama" "Rsync this dir to OLLAMA_USER@OLLAMA_HOST"
+	@printf "\n$(GREEN)Ollama:$(NC)\n"
+	@printf "  $(YELLOW)%-18s$(NC) %s\n" "ollama-up" "Start Ollama (GPU) + Open WebUI + auto-pull"
+	@printf "  $(YELLOW)%-18s$(NC) %s\n" "ollama-exec" "Bash shell in the Ollama container"
+	@printf "  $(YELLOW)%-18s$(NC) %s\n" "restart-ollama" "Restart the Ollama profile"
+	@printf "  $(YELLOW)%-18s$(NC) %s\n" "logs-ollama" "Tail Ollama logs"
+	@printf "  $(YELLOW)%-18s$(NC) %s\n" "logs-webui-ollama" "Tail Open WebUI (Ollama) logs"
+	@printf "  $(YELLOW)%-18s$(NC) %s\n" "pull-model" "Pull a model (MODEL=llama3.1)"
+	@printf "  $(YELLOW)%-18s$(NC) %s\n" "pull-all" "Pull every model in OLLAMA_MODELS"
+	@printf "\n$(GREEN)vLLM:$(NC)\n"
+	@printf "  $(YELLOW)%-18s$(NC) %s\n" "vllm-up" "Start vLLM (GPU) + Open WebUI"
+	@printf "  $(YELLOW)%-18s$(NC) %s\n" "vllm-exec" "Bash shell in the vLLM container"
+	@printf "  $(YELLOW)%-18s$(NC) %s\n" "restart-vllm" "Restart the vLLM profile"
+	@printf "  $(YELLOW)%-18s$(NC) %s\n" "logs-vllm" "Tail vLLM logs"
+	@printf "  $(YELLOW)%-18s$(NC) %s\n" "logs-webui-vllm" "Tail Open WebUI (vLLM) logs"
+	@printf "  $(YELLOW)%-18s$(NC) %s\n" "vllm-cuda-check" "Diagnose CUDA/driver compat (Error 803)"
+	@printf "  $(YELLOW)%-18s$(NC) %s\n" "vllm-assert-config" "Assert vLLM uses the repo wrapper/fix"
+	@printf "\n"
 
-vllm-up:   ## Start vLLM (GPU) + Open WebUI
-	$(COMPOSE) --profile vllm up -d
+status:
+	$(COMPOSE) ps
 
-ollama-exec:   ## Open a bash shell in the running Ollama container
-	$(COMPOSE) exec ollama /bin/bash
+logs:
+	$(COMPOSE) logs -f
 
-vllm-exec:   ## Open a bash shell in the running vLLM container
-	$(COMPOSE) exec vllm /bin/bash
+gpu:
+	nvidia-smi
 
-down:   ## Stop both profiles
+down:
 	$(COMPOSE) --profile ollama --profile vllm down
 
-reset:  ## Stop both profiles and delete their volumes (models + WebUI data)
+reset:
 	$(COMPOSE) --profile ollama --profile vllm down -v
 
-pull-model:   ## Pull a model into the running Ollama (MODEL=llama3.1)
-	$(COMPOSE) exec ollama ollama pull $(MODEL)
+push-ollama:
+	rsync -avz --progress ./ $(OLLAMA_USER)@$(OLLAMA_HOST):$(OLLAMA_DEST)/
 
-pull-all:   ## Pull every model in OLLAMA_MODELS (re-runs the ollama-pull init service)
-	$(COMPOSE) --profile ollama up ollama-pull
+ollama-up:
+	$(COMPOSE) --profile ollama up -d --remove-orphans
 
-logs-ollama:  ## Tail Ollama logs
+ollama-exec:
+	$(COMPOSE) exec ollama /bin/bash
+
+restart-ollama:
+	$(COMPOSE) --profile ollama restart
+
+logs-ollama:
 	$(COMPOSE) logs -f ollama
 
-logs-vllm:    ## Tail vLLM logs
+logs-webui-ollama:
+	$(COMPOSE) logs -f open-webui-ollama
+
+pull-model:
+	$(COMPOSE) exec ollama ollama pull $(MODEL)
+
+pull-all:
+	$(COMPOSE) --profile ollama up ollama-pull
+
+vllm-up:
+	$(COMPOSE) --profile vllm up -d --remove-orphans
+
+vllm-exec:
+	$(COMPOSE) exec vllm /bin/bash
+
+restart-vllm:
+	$(COMPOSE) --profile vllm restart
+
+logs-vllm:
 	$(COMPOSE) logs -f vllm
 
-vllm-cuda-check:   ## Diagnose CUDA/driver compat for vLLM (Error 803)
+logs-webui-vllm:
+	$(COMPOSE) logs -f open-webui-vllm
+
+vllm-cuda-check:
 	@echo "1) Host nvidia-smi"
 	@nvidia-smi
 	@echo "2) GPU visible from the reference CUDA image (CUDA_DIAG_IMAGE)"
@@ -57,7 +117,7 @@ vllm-cuda-check:   ## Diagnose CUDA/driver compat for vLLM (Error 803)
 	@docker run --rm --gpus all $(VLLM_DIAG_IMAGE) \
 		/bin/bash -lc "ldconfig -p | grep -m1 'libcuda.so.1' || (echo 'libcuda.so.1 introuvable' && exit 1)"
 
-vllm-assert-config:   ## Assert the running vLLM container uses the repo wrapper/fix
+vllm-assert-config:
 	@docker inspect $(VLLM_CONTAINER) >/dev/null 2>&1 || (echo "Conteneur $(VLLM_CONTAINER) introuvable. Lancez: make vllm-up" && exit 1)
 	@docker inspect $(VLLM_CONTAINER) --format '{{json .Config.Entrypoint}} {{json .Config.Cmd}}' | grep -q 'start-vllm.sh' || (echo "Entrypoint/Cmd invalide: start-vllm.sh absent" && exit 1)
 	@docker inspect $(VLLM_CONTAINER) --format '{{range .Mounts}}{{println .Destination}}{{end}}' | grep -q '^/usr/local/bin/start-vllm.sh$$' || (echo "Montage wrapper absent: /usr/local/bin/start-vllm.sh" && exit 1)
