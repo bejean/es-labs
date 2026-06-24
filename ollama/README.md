@@ -38,10 +38,14 @@ The `make` targets below are part of this folder's own `Makefile`; run them
 **from `ollama/`** (the folder is self-contained — no other repo file needed).
 
 ```bash
-make up                   # server + one-shot auto-pull of OLLAMA_MODEL (llama3.2:3b)
+make ollama-up            # server + one-shot auto-pull of OLLAMA_MODELS + Open WebUI
 # or, without the Makefile:
-docker compose -f ollama/docker-compose.yml up -d
+docker compose -f ollama/docker-compose.yml --profile ollama up -d
 ```
+
+> The stack has two mutually exclusive profiles: `make ollama-up` (default engine)
+> and `make vllm-up` (OpenAI-compatible vLLM on `:8000/v1`). See
+> [vLLM — dépannage Error 803](#vllm--dépannage-error-803) for the vLLM runbook.
 
 The `ollama-pull` init service pulls the model into the server's named volume,
 then exits 0. Check it:
@@ -77,7 +81,7 @@ OLLAMA_MAX_LOADED_MODELS=1 \
 
 ## Chat UI — Open WebUI (browser)
 
-`make up` also starts **Open WebUI**, a browser chat front-end wired to this Ollama
+`make ollama-up` also starts **Open WebUI**, a browser chat front-end wired to this Ollama
 server (`OLLAMA_BASE_URL=http://ollama:11434` on the stack's default network):
 
     open http://localhost:3000   # ${OPEN_WEBUI_PORT}, image tag :main (rolling latest)
@@ -88,7 +92,7 @@ Models pulled into Ollama (default `llama3.2:3b`) appear in the model picker.
 ## Pull another model ad-hoc
 
 ```bash
-make pull MODEL=llama3.1
+make pull-model MODEL=llama3.1
 # or
 docker compose -f ollama/docker-compose.yml exec ollama ollama pull llama3.1
 ```
@@ -119,10 +123,51 @@ models auto-discovered:
 OLLAMA_SERVERS="laumou=http://laumou:11434,gpu16=http://<gpu-host>:11434"
 ```
 
+## vLLM — dépannage Error 803
+
+The `vllm` profile (`make vllm-up`) serves an **OpenAI-compatible** API on
+`:8000/v1`. On some driver/GPU combos the engine fails to boot in a restart
+loop with:
+
+```text
+RuntimeError: Unexpected error from cudaGetDeviceCount()
+Error 803: system has unsupported display driver / cuda driver combination
+```
+
+**Cause** — a mismatch between the host NVIDIA driver and the `cuda-compat`
+libraries bundled in the vLLM image: the container resolves `libcuda.so.1` from
+the bundled `cuda-compat` stack instead of the host driver.
+
+**Fix applied in this stack** — the `vllm` service runs through
+`scripts/start-vllm.sh`. When `VLLM_DISABLE_CUDA_COMPAT=1` (the default), the
+wrapper removes `/etc/ld.so.conf.d/00-cuda-compat.conf` and refreshes the linker
+cache (`ldconfig`) before `exec`-ing `vllm serve`, so the container resolves the
+host driver's `libcuda`.
+
+### Runbook
+
+```bash
+# 1) Verify the CUDA chain (5 steps; libcuda.so.1 must resolve in the vLLM image)
+make vllm-cuda-check
+
+# 2) (Re)start the vLLM profile
+docker compose --profile vllm up -d --force-recreate vllm
+
+# 3) Assert the running container uses the wrapper + fix
+make vllm-assert-config
+
+# 4) Check the API is up
+curl -f http://localhost:8000/health        # → HTTP 200
+```
+
+If `make logs-vllm` still shows `Error 803`, keep `VLLM_DISABLE_CUDA_COMPAT=1`,
+pin `VLLM_IMAGE` to a newer vLLM tag, re-run the diagnostics, and as a last
+resort update the host NVIDIA driver.
+
 ## Stop
 
 ```bash
 make down
 # or
-docker compose -f ollama/docker-compose.yml down
+docker compose -f ollama/docker-compose.yml --profile ollama --profile vllm down
 ```
