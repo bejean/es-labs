@@ -21,8 +21,7 @@ SHELL := /bin/bash
         search-logs \
         crawl-setup-minimal crawl-setup-ner crawl-setup-semantic crawl-setup-rerank-fr \
         crawl-status crawl-backfill-rerank-text crawl-reset crawl-reset-inference \
-        index crawl crawl-test-url crawl-post-process stack-reset-elastic stack-reset-all \
-        push-ollama
+        index crawl crawl-test-url crawl-post-process stack-reset-elastic stack-reset-all
 
 # === General ===================================================================
 help:              ## List available targets, grouped by theme
@@ -269,14 +268,6 @@ crawl-reset-inference: ## DELETE the 4 inference endpoints (force=true) — used
 	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/rerank/rerank-en?force=true"
 	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/rerank/rerank-fr?force=true"
 	@echo "Now run: make crawl-setup-semantic && make crawl-setup-rerank-fr"
-
-# === Déploiement Ollama =========================================================
-OLLAMA_HOST ?= laumou
-OLLAMA_USER ?= dom
-OLLAMA_DEST ?= ~/ollama
-
-push-ollama:       ## Rsync le répertoire ollama/ vers $(OLLAMA_USER)@$(OLLAMA_HOST):$(OLLAMA_DEST) (mot de passe SSH demandé)
-	rsync -avz --progress ./ollama/ $(OLLAMA_USER)@$(OLLAMA_HOST):$(OLLAMA_DEST)/
 
 # === Cleanup ====================================================================
 stack-reset-elastic: ## Wipe ONLY es-data + kibana-data volumes (preserves model caches) and restart ES + Kibana to renew the 30-day trial license
