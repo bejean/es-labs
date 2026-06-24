@@ -187,6 +187,27 @@ docker compose up -d search_api
 Full prerequisites (NVIDIA Container Toolkit), CPU fallback and model choices:
 [`ollama/README.md`](ollama/README.md).
 
+### RAG avec vLLM
+
+The same stack also ships a vLLM backend (OpenAI-native, one served model, no
+API key). Start its profile and point the UI server selector at it:
+
+```bash
+make -C ollama vllm-up           # start vLLM (GPU), serves one model on :8000
+```
+
+```dotenv
+# In .env — root URL, NO /v1 (the model is auto-discovered via /v1/models):
+VLLM_SERVERS="vllm=http://host.docker.internal:8000"
+```
+
+```bash
+docker compose up -d search_api
+```
+
+A **"vLLM (local)"** server then appears in the RAG *Serveur LLM* dropdown; pick
+it and the served model is discovered automatically in *Modèle LLM*.
+
 ## Quick Start (without Docker — advanced)
 
 ```bash

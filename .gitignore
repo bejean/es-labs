@@ -25,3 +25,5 @@ elastic-start-local.0.9.0/
 graphify-out/
 
 .codex/
+
+ollama/ref/

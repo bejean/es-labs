@@ -145,6 +145,8 @@ services:
       - BODY_TRUNCATE_CHARS=${BODY_TRUNCATE_CHARS:-2000}
       # Multiple Ollama hosts for the UI server selector (root URLs, no /v1).
       - OLLAMA_SERVERS=${OLLAMA_SERVERS:-}
+      # Local vLLM hosts for the UI server selector (root URLs, no /v1; no key).
+      - VLLM_SERVERS=${VLLM_SERVERS:-}
       # Remote-provider keys for the in-UI model selector (empty = option greyed out).
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
