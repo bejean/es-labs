@@ -1,7 +1,9 @@
 services:
+  # ─── Profile: ollama ────────────────────────────────────────────────
   ollama:
     image: ollama/ollama:${OLLAMA_IMAGE_TAG:-0.24.0}
     container_name: ${PROJECT_NAME:-eslabs}-ollama
+    profiles: [ollama]
     ports:
       - "${OLLAMA_PORT:-11434}:11434"
     volumes:
@@ -36,6 +38,7 @@ services:
   ollama-pull:
     image: ollama/ollama:${OLLAMA_IMAGE_TAG:-0.24.0}
     container_name: ${PROJECT_NAME:-eslabs}-ollama-pull
+    profiles: [ollama]
     depends_on:
       ollama:
         condition: service_healthy
@@ -48,13 +51,14 @@ services:
       "for m in $${OLLAMA_MODELS_TO_PULL}; do echo \"== pull $$m ==\"; ollama pull $$m; done"]
     restart: "no"
 
-  open-webui:
+  open-webui-ollama:
     image: ghcr.io/open-webui/open-webui:main
-    container_name: ${PROJECT_NAME:-eslabs}-open-webui
+    container_name: ${PROJECT_NAME:-eslabs}-open-webui-ollama
+    profiles: [ollama]
     ports:
-      - "${OPEN_WEBUI_PORT:-3080}:8080"
+      - "${OPEN_WEBUI_PORT:-3000}:8080"
     volumes:
-      - open-webui-data:/app/backend/data
+      - open-webui-ollama-data:/app/backend/data
     environment:
       - OLLAMA_BASE_URL=http://ollama:11434   # service name on the default compose network
       - WEBUI_SECRET_KEY=${WEBUI_SECRET_KEY:-} # empty → auto-generated & persisted
@@ -70,8 +74,99 @@ services:
       retries: 3
       start_period: 45s
 
+  # ─── Profile: vllm ──────────────────────────────────────────────────
+  # vLLM — high-performance inference engine, OpenAI-compatible API on /v1.
+  vllm:
+    image: ${VLLM_IMAGE:-vllm/vllm-openai:v0.13.0}
+    container_name: ${PROJECT_NAME:-eslabs}-vllm
+    profiles: [vllm]
+    ports:
+      - "${VLLM_PORT:-8000}:8000"
+    volumes:
+      - vllm-models:/data/models
+      - vllm-hf-cache:/root/.cache/huggingface
+      - ./scripts/start-vllm.sh:/usr/local/bin/start-vllm.sh:ro
+    environment:
+      # Hugging Face token used to download gated/private models
+      - HUGGING_FACE_HUB_TOKEN=${HUGGING_FACE_HUB_TOKEN:-}
+      - HF_TOKEN=${HUGGING_FACE_HUB_TOKEN:-}
+      # Fraction of VRAM allocated to the vLLM engine
+      - VLLM_GPU_MEMORY_UTILIZATION=${VLLM_GPU_MEMORY_UTILIZATION:-0.90}
+      # Skip costly warmups
+      - VLLM_SKIP_WARMUP=true
+      # Disable FlashInfer if incompatible with the card/driver
+      - VLLM_DISABLE_FLASHINFER=1
+      # Reduce CUDA memory fragmentation on the PyTorch side
+      - PYTORCH_ALLOC_CONF=expandable_segments:True
+      # Workaround for some driver/CUDA conflicts (Error 803)
+      - VLLM_DISABLE_CUDA_COMPAT=${VLLM_DISABLE_CUDA_COMPAT:-1}
+      # Model served by the OpenAI-compatible API
+      - VLLM_MODEL=${VLLM_MODEL:-Qwen/Qwen2.5-1.5B-Instruct}
+      - VLLM_HOST=0.0.0.0
+      - VLLM_PORT=8000
+      # Weights/activations precision (VRAM/perf trade-off)
+      - VLLM_DTYPE=${VLLM_DTYPE:-half}
+      # Attention backend forced by the wrapper for GPU compatibility
+      - IA_STACK_VLLM_ATTENTION_BACKEND=${VLLM_ATTENTION_BACKEND:-TRITON_ATTN}
+      # Max context length per request
+      - VLLM_MAX_MODEL_LEN=${VLLM_MAX_MODEL_LEN:-768}
+      # Max number of sequences processed simultaneously
+      - VLLM_MAX_NUM_SEQS=${VLLM_MAX_NUM_SEQS:-2}
+      # Max prefill batched-tokens
+      - VLLM_MAX_NUM_BATCHED_TOKENS=${VLLM_MAX_NUM_BATCHED_TOKENS:-64}
+      # CPU swap space (GB) to relieve VRAM
+      - VLLM_SWAP_SPACE=${VLLM_SWAP_SPACE:-4}
+    entrypoint: []
+    command: ["/bin/bash", "/usr/local/bin/start-vllm.sh"]
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    ipc: host
+    shm_size: 8g
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+  open-webui-vllm:
+    image: ghcr.io/open-webui/open-webui:main
+    container_name: ${PROJECT_NAME:-eslabs}-open-webui-vllm
+    profiles: [vllm]
+    ports:
+      - "${OPEN_WEBUI_PORT:-3000}:8080"
+    volumes:
+      - open-webui-vllm-data:/app/backend/data
+    environment:
+      - OPENAI_API_BASE_URL=http://vllm:8000/v1   # service name on the default compose network
+      - OPENAI_API_KEY=EMPTY                       # vLLM ignores the key
+      - WEBUI_SECRET_KEY=${WEBUI_SECRET_KEY:-} # empty → auto-generated & persisted
+      - DATA_DIR=/app/backend/data
+    depends_on:
+      vllm:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 45s
+
 volumes:
   ollama-models:
     name: ${PROJECT_NAME:-eslabs}-ollama-models
-  open-webui-data:
-    name: ${PROJECT_NAME:-eslabs}-open-webui-data
+  open-webui-ollama-data:
+    name: ${PROJECT_NAME:-eslabs}-open-webui-ollama-data
+  open-webui-vllm-data:
+    name: ${PROJECT_NAME:-eslabs}-open-webui-vllm-data
+  vllm-models:
+    name: ${PROJECT_NAME:-eslabs}-vllm-models
+  vllm-hf-cache:
+    name: ${PROJECT_NAME:-eslabs}-vllm-hf-cache
