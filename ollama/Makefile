@@ -21,7 +21,7 @@ NC     := \033[0m
 .PHONY: help status logs gpu down reset push-to-remote \
 	ollama-up ollama-exec ollama-restart ollama-logs ollama-logs-webui ollama-pull-model ollama-pull-all \
 	vllm-up vllm-exec vllm-restart vllm-logs vllm-logs-webui vllm-cuda-check vllm-assert-config \
-	llamacpp-up llamacpp-pull llamacpp-exec llamacpp-restart llamacpp-logs llamacpp-logs-webui
+	llamacpp_image_build llamacpp-up llamacpp-pull llamacpp-models llamacpp-exec llamacpp-restart llamacpp-logs llamacpp-logs-webui
 
 help:
 	@printf "\n$(BLUE)Ollama / vLLM stack — make targets$(NC)\n\n"
@@ -52,10 +52,12 @@ help:
 	@printf "\n$(GREEN)llama.cpp:$(NC)\n"
 	@printf "  $(YELLOW)%-18s$(NC) %s\n" "llamacpp-up" "Start llama.cpp (GPU) + Open WebUI"
 	@printf "  $(YELLOW)%-18s$(NC) %s\n" "llamacpp-pull" "Download the GGUF model only (init service)"
+	@printf "  $(YELLOW)%-18s$(NC) %s\n" "llamacpp-models" "List GGUF models in the /cache volume"
 	@printf "  $(YELLOW)%-18s$(NC) %s\n" "llamacpp-exec" "Bash shell in the llama.cpp container"
 	@printf "  $(YELLOW)%-18s$(NC) %s\n" "llamacpp-restart" "Restart the llama.cpp profile"
 	@printf "  $(YELLOW)%-18s$(NC) %s\n" "llamacpp-logs" "Tail llama.cpp logs"
 	@printf "  $(YELLOW)%-18s$(NC) %s\n" "llamacpp-logs-webui" "Tail Open WebUI (llama.cpp) logs"
+	@printf "  $(YELLOW)%-18s$(NC) %s\n" "llamacpp_image_build" "Build the custom llama.cpp image (+ hf CLI)"
 	@printf "\n"
 
 status:
@@ -112,11 +114,18 @@ vllm-logs:
 vllm-logs-webui:
 	$(COMPOSE) logs -f open-webui-vllm
 
+llamacpp_image_build:
+	$(COMPOSE) --profile llamacpp build llamacpp
+
 llamacpp-up:
 	$(COMPOSE) --profile llamacpp up -d --remove-orphans
 
 llamacpp-pull:
 	$(COMPOSE) --profile llamacpp up llamacpp-pull
+
+llamacpp-models:
+	$(COMPOSE) exec llamacpp \
+		/bin/bash -lc 'ls -lh /cache/*.gguf 2>/dev/null || echo "Aucun modèle GGUF dans /cache"'
 
 llamacpp-exec:
 	$(COMPOSE) exec llamacpp /bin/bash
