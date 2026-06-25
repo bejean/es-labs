@@ -157,7 +157,14 @@ services:
   # The GGUF model is pre-downloaded by the `llamacpp-pull` init service into the
   # mounted volume, then `llama-server -m` serves that local file.
   llamacpp-pull:
-    image: ghcr.io/ggml-org/llama.cpp:${LLAMACPP_IMAGE_TAG:-server-cuda}
+    # Custom image = official llama.cpp + Hugging Face CLI (`hf`). See Dockerfile.llamacpp.
+    # Shared with the `llamacpp` service (same image tag → built once, reused).
+    image: ${PROJECT_NAME:-eslabs}-llamacpp:${LLAMACPP_IMAGE_TAG:-server-cuda}
+    build:
+      context: .
+      dockerfile: Dockerfile.llamacpp
+      args:
+        LLAMACPP_IMAGE_TAG: ${LLAMACPP_IMAGE_TAG:-server-cuda}
     container_name: ${PROJECT_NAME:-eslabs}-llamacpp-pull
     profiles: [llamacpp]
     volumes:
@@ -176,7 +183,13 @@ services:
     restart: "no"
 
   llamacpp:
-    image: ghcr.io/ggml-org/llama.cpp:${LLAMACPP_IMAGE_TAG:-server-cuda}
+    # Same custom image as llamacpp-pull (official llama.cpp + `hf` CLI).
+    image: ${PROJECT_NAME:-eslabs}-llamacpp:${LLAMACPP_IMAGE_TAG:-server-cuda}
+    build:
+      context: .
+      dockerfile: Dockerfile.llamacpp
+      args:
+        LLAMACPP_IMAGE_TAG: ${LLAMACPP_IMAGE_TAG:-server-cuda}
     container_name: ${PROJECT_NAME:-eslabs}-llamacpp
     profiles: [llamacpp]
     ports:

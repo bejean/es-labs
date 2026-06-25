@@ -51,3 +51,12 @@ remote_models:
     base_url: "https://api.anthropic.com/v1/"
     model: claude-opus-4-8
     api_key_env: ANTHROPIC_API_KEY
+
+# Modèles servis localement (Ollama, llama.cpp, vLLM) : surcharge la fabrication
+# du prompt selon un motif glob (fnmatch) sur le NOM du modèle résolu, 1er motif
+# gagnant. merge_system: true → le prompt système est fusionné dans le tour `user`
+# au lieu d'un message `role: system` séparé. Indispensable pour les chat templates
+# sans rôle système, comme la famille Gemma (<start_of_turn>user / <start_of_turn>model).
+local_models:
+  - pattern: "*gemma*"
+    merge_system: true

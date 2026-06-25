@@ -192,10 +192,26 @@ down to `1`, to shrink the KV-cache back to the single-request footprint).
 
 No `cuda-compat` fix (Error 803) is needed — that was specific to the vLLM image.
 
+Both llama.cpp services run a **custom image** (`Dockerfile.llamacpp`) = the official
+`ghcr.io/ggml-org/llama.cpp:${LLAMACPP_IMAGE_TAG}` plus the **Hugging Face CLI** (`hf`),
+so models can be fetched/inspected from inside the container (`docker compose exec
+llamacpp hf download …`, auth via `HF_TOKEN`). It builds automatically on the first
+`make llamacpp-up`; force a rebuild after editing the Dockerfile with
+`docker compose -f docker-compose.yml --profile llamacpp build`.
+
 ## Stop
 
 ```bash
 make down
 # or
 docker compose -f ollama/docker-compose.yml --profile ollama --profile vllm --profile llamacpp down
+```
+
+## Téléchargement de modèles 
+```bash
+make llamacpp-exec
+
+root@45ec98057cfc:/app#curl -L -C - \
+  https://huggingface.co/unsloth/gemma-3-4b-it-GGUF/resolve/main/gemma-3-4b-it-Q4_K_M.gguf \
+  -o /cache/gemma-3-4b-it-Q4_K_M.gguf
 ```

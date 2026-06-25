@@ -50,10 +50,22 @@ class RemoteModel(BaseModel):
     api_key_env: str
 
 
+class LocalModel(BaseModel):
+    """Prompt-handling override for a locally-served model (Ollama/llama.cpp/vLLM),
+    matched by a glob on the resolved model name (e.g. ``*gemma*``).
+
+    ``merge_system`` folds the system prompt into the first user turn instead of
+    sending a separate ``role: system`` message — required by chat templates with
+    no system role (Gemma family)."""
+    pattern: str
+    merge_system: bool = False
+
+
 class RagConfig(BaseSettings):
     """RAG config: system prompt + remote-model catalog (YAML + ``RAG_*`` env)."""
     system_prompt: str = ""
     remote_models: List[RemoteModel] = []
+    local_models: List[LocalModel] = []
 
     model_config = SettingsConfigDict(
         env_prefix="RAG_",
@@ -88,4 +100,4 @@ def get_rag_config() -> RagConfig:
             "RAG config unreadable at %s (%s); using empty config (fallbacks apply)",
             _config_path(), exc,
         )
-        return RagConfig.model_construct(system_prompt="", remote_models=[])
+        return RagConfig.model_construct(system_prompt="", remote_models=[], local_models=[])

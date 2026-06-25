@@ -8,6 +8,7 @@ The LLM is configured by env vars so the same code targets an external API
 (OpenAI/Azure/…) **or** a local Ollama instance (``/v1`` compatible):
 ``LLM_BASE_URL``, ``LLM_API_KEY``, ``LLM_MODEL``, ``LLM_TIMEOUT``.
 """
+import fnmatch
 import logging
 import math
 import os
@@ -372,6 +373,18 @@ def default_system_prompt() -> str:
     return get_rag_config().system_prompt.strip()
 
 
+def _merge_system_into_user(model: str) -> bool:
+    """Whether ``model`` needs the system prompt folded into the user turn rather
+    than a separate ``role: system`` message. Driven by the ``local_models`` glob
+    patterns in the RAG config (first match wins); e.g. Gemma's chat template has
+    no system role, so a separate system message is rejected/mishandled."""
+    name = (model or "").lower()
+    for lm in get_rag_config().local_models:
+        if fnmatch.fnmatch(name, lm.pattern.lower()):
+            return lm.merge_system
+    return False
+
+
 def generate_answer(
     query: str,
     lang: str,
@@ -401,13 +414,18 @@ def generate_answer(
     if _is_ollama_target(base_url, model_id):
         prompt_tokens = math.ceil((len(system) + len(user)) / CHARS_PER_TOKEN)
         kwargs["extra_body"] = {"options": {"num_ctx": prompt_tokens + CONTEXT_MARGIN_TOKENS}}
+    if _merge_system_into_user(model):
+        # No separate system role (e.g. Gemma): fold it into the user turn.
+        messages = [{"role": "user", "content": f"{system}\n\n{user}"}]
+    else:
+        messages = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ]
     try:
         resp = client.chat.completions.create(
             model=model,
-            messages=[
-                {"role": "system", "content": system},
-                {"role": "user", "content": user},
-            ],
+            messages=messages,
             timeout=LLM_TIMEOUT,
             **kwargs,
         )
