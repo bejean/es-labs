@@ -43,9 +43,11 @@ make ollama-up            # server + one-shot auto-pull of OLLAMA_MODELS + Open 
 docker compose -f ollama/docker-compose.yml --profile ollama up -d
 ```
 
-> The stack has two mutually exclusive profiles: `make ollama-up` (default engine)
-> and `make vllm-up` (OpenAI-compatible vLLM on `:8000/v1`). See
-> [vLLM — dépannage Error 803](#vllm--dépannage-error-803) for the vLLM runbook.
+> The stack has three mutually exclusive profiles: `make ollama-up` (default engine),
+> `make vllm-up` (OpenAI-compatible vLLM on `:8000/v1`), and `make llamacpp-up`
+> (OpenAI-compatible llama.cpp on `:8080/v1`). See
+> [vLLM — dépannage Error 803](#vllm--dépannage-error-803) for the vLLM runbook
+> and [llama.cpp](#llamacpp) for the lightweight alternative.
 
 The `ollama-pull` init service pulls the model into the server's named volume,
 then exits 0. Check it:
@@ -139,7 +141,7 @@ libraries bundled in the vLLM image: the container resolves `libcuda.so.1` from
 the bundled `cuda-compat` stack instead of the host driver.
 
 **Fix applied in this stack** — the `vllm` service runs through
-`scripts/start-vllm.sh`. When `VLLM_DISABLE_CUDA_COMPAT=1` (the default), the
+`scripts/start-vllm.sh`. When `IA_STACK_VLLM_DISABLE_CUDA_COMPAT=1` (the default), the
 wrapper removes `/etc/ld.so.conf.d/00-cuda-compat.conf` and refreshes the linker
 cache (`ldconfig`) before `exec`-ing `vllm serve`, so the container resolves the
 host driver's `libcuda`.
@@ -160,14 +162,36 @@ make vllm-assert-config
 curl -f http://localhost:8000/health        # → HTTP 200
 ```
 
-If `make logs-vllm` still shows `Error 803`, keep `VLLM_DISABLE_CUDA_COMPAT=1`,
+If `make logs-vllm` still shows `Error 803`, keep `IA_STACK_VLLM_DISABLE_CUDA_COMPAT=1`,
 pin `VLLM_IMAGE` to a newer vLLM tag, re-run the diagnostics, and as a last
 resort update the host NVIDIA driver.
+
+## llama.cpp
+
+The `llamacpp` profile (`make llamacpp-up`) serves an **OpenAI-compatible** API
+on `:8080/v1` via `llama-server` — a lightweight alternative to vLLM, with no API
+key and a single served model. The model download is **decoupled** from serving:
+the `llamacpp-pull` init service first downloads the GGUF (via `curl`, from the
+public Hugging Face `resolve/main` URL) into the `*-llamacpp-models` volume, then
+`llama-server -m <local file>` serves it. The GGUF is identified by two variables —
+`LLAMACPP_MODEL_REPO` (default `Qwen/Qwen2.5-1.5B-Instruct-GGUF`) and
+`LLAMACPP_MODEL_FILE` (default `qwen2.5-1.5b-instruct-q4_k_m.gguf`). The download is
+idempotent (skipped if the file is already present) and runs automatically before
+`llamacpp` via `depends_on: service_completed_successfully`. The id exposed in
+`/v1/models` is `LLAMACPP_ALIAS`.
+
+```bash
+make llamacpp-up                              # start llama.cpp (GPU) + Open WebUI
+curl -f http://localhost:8080/health          # → HTTP 200
+curl http://localhost:8080/v1/models          # OpenAI-compatible listing (the alias)
+```
+
+No `cuda-compat` fix (Error 803) is needed — that was specific to the vLLM image.
 
 ## Stop
 
 ```bash
 make down
 # or
-docker compose -f ollama/docker-compose.yml --profile ollama --profile vllm down
+docker compose -f ollama/docker-compose.yml --profile ollama --profile vllm --profile llamacpp down
 ```

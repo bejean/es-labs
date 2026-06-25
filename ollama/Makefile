@@ -1,8 +1,9 @@
 # Standalone Ollama / vLLM stack — autonomous & portable.
 # Run from this directory:  make ollama-up   (or from repo root:  make -C ollama ollama-up)
-# Two mutually exclusive profiles, each with its own Open WebUI + data volume:
-#   ollama → ollama + ollama-pull + open-webui-ollama
-#   vllm   → vllm   + open-webui-vllm
+# Three mutually exclusive profiles, each with its own Open WebUI + data volume:
+#   ollama   → ollama   + ollama-pull + open-webui-ollama
+#   vllm     → vllm     + open-webui-vllm
+#   llamacpp → llamacpp + open-webui-llamacpp
 COMPOSE = docker compose -f docker-compose.yml
 MODEL  ?= llama3.2:3b
 VLLM_CONTAINER = $${PROJECT_NAME:-eslabs}-vllm
@@ -17,36 +18,44 @@ GREEN  := \033[0;32m
 YELLOW := \033[0;33m
 NC     := \033[0m
 
-.PHONY: help status logs gpu down reset push-ollama \
-	ollama-up ollama-exec restart-ollama logs-ollama logs-webui-ollama pull-model pull-all \
-	vllm-up vllm-exec restart-vllm logs-vllm logs-webui-vllm vllm-cuda-check vllm-assert-config
+.PHONY: help status logs gpu down reset push-to-remote \
+	ollama-up ollama-exec ollama-restart ollama-logs ollama-logs-webui ollama-pull-model ollama-pull-all \
+	vllm-up vllm-exec vllm-restart vllm-logs vllm-logs-webui vllm-cuda-check vllm-assert-config \
+	llamacpp-up llamacpp-pull llamacpp-exec llamacpp-restart llamacpp-logs llamacpp-logs-webui
 
 help:
 	@printf "\n$(BLUE)Ollama / vLLM stack — make targets$(NC)\n\n"
 	@printf "$(GREEN)Common:$(NC)\n"
 	@printf "  $(YELLOW)%-18s$(NC) %s\n" "help" "List available targets"
+	@printf "  $(YELLOW)%-18s$(NC) %s\n" "down" "Stop all profiles"
 	@printf "  $(YELLOW)%-18s$(NC) %s\n" "status" "Show running services"
 	@printf "  $(YELLOW)%-18s$(NC) %s\n" "logs" "Tail logs of all services"
 	@printf "  $(YELLOW)%-18s$(NC) %s\n" "gpu" "Show GPU usage (nvidia-smi)"
-	@printf "  $(YELLOW)%-18s$(NC) %s\n" "down" "Stop both profiles"
-	@printf "  $(YELLOW)%-18s$(NC) %s\n" "reset" "Stop both profiles + delete volumes"
-	@printf "  $(YELLOW)%-18s$(NC) %s\n" "push-ollama" "Rsync this dir to OLLAMA_USER@OLLAMA_HOST"
+	@printf "  $(YELLOW)%-18s$(NC) %s\n" "reset" "Stop all profiles + delete volumes"
+	@printf "  $(YELLOW)%-18s$(NC) %s\n" "push-to-remote" "Rsync this dir to OLLAMA_USER@OLLAMA_HOST"
 	@printf "\n$(GREEN)Ollama:$(NC)\n"
 	@printf "  $(YELLOW)%-18s$(NC) %s\n" "ollama-up" "Start Ollama (GPU) + Open WebUI + auto-pull"
 	@printf "  $(YELLOW)%-18s$(NC) %s\n" "ollama-exec" "Bash shell in the Ollama container"
-	@printf "  $(YELLOW)%-18s$(NC) %s\n" "restart-ollama" "Restart the Ollama profile"
-	@printf "  $(YELLOW)%-18s$(NC) %s\n" "logs-ollama" "Tail Ollama logs"
-	@printf "  $(YELLOW)%-18s$(NC) %s\n" "logs-webui-ollama" "Tail Open WebUI (Ollama) logs"
-	@printf "  $(YELLOW)%-18s$(NC) %s\n" "pull-model" "Pull a model (MODEL=llama3.1)"
-	@printf "  $(YELLOW)%-18s$(NC) %s\n" "pull-all" "Pull every model in OLLAMA_MODELS"
+	@printf "  $(YELLOW)%-18s$(NC) %s\n" "ollama-restart" "Restart the Ollama profile"
+	@printf "  $(YELLOW)%-18s$(NC) %s\n" "ollama-logs" "Tail Ollama logs"
+	@printf "  $(YELLOW)%-18s$(NC) %s\n" "ollama-logs-webui" "Tail Open WebUI (Ollama) logs"
+	@printf "  $(YELLOW)%-18s$(NC) %s\n" "ollama-pull-model" "Pull a model (MODEL=llama3.1)"
+	@printf "  $(YELLOW)%-18s$(NC) %s\n" "ollama-pull-all" "Pull every model in OLLAMA_MODELS"
 	@printf "\n$(GREEN)vLLM:$(NC)\n"
 	@printf "  $(YELLOW)%-18s$(NC) %s\n" "vllm-up" "Start vLLM (GPU) + Open WebUI"
 	@printf "  $(YELLOW)%-18s$(NC) %s\n" "vllm-exec" "Bash shell in the vLLM container"
-	@printf "  $(YELLOW)%-18s$(NC) %s\n" "restart-vllm" "Restart the vLLM profile"
-	@printf "  $(YELLOW)%-18s$(NC) %s\n" "logs-vllm" "Tail vLLM logs"
-	@printf "  $(YELLOW)%-18s$(NC) %s\n" "logs-webui-vllm" "Tail Open WebUI (vLLM) logs"
+	@printf "  $(YELLOW)%-18s$(NC) %s\n" "vllm-restart" "Restart the vLLM profile"
+	@printf "  $(YELLOW)%-18s$(NC) %s\n" "vllm-logs" "Tail vLLM logs"
+	@printf "  $(YELLOW)%-18s$(NC) %s\n" "vllm-logs-webui" "Tail Open WebUI (vLLM) logs"
 	@printf "  $(YELLOW)%-18s$(NC) %s\n" "vllm-cuda-check" "Diagnose CUDA/driver compat (Error 803)"
 	@printf "  $(YELLOW)%-18s$(NC) %s\n" "vllm-assert-config" "Assert vLLM uses the repo wrapper/fix"
+	@printf "\n$(GREEN)llama.cpp:$(NC)\n"
+	@printf "  $(YELLOW)%-18s$(NC) %s\n" "llamacpp-up" "Start llama.cpp (GPU) + Open WebUI"
+	@printf "  $(YELLOW)%-18s$(NC) %s\n" "llamacpp-pull" "Download the GGUF model only (init service)"
+	@printf "  $(YELLOW)%-18s$(NC) %s\n" "llamacpp-exec" "Bash shell in the llama.cpp container"
+	@printf "  $(YELLOW)%-18s$(NC) %s\n" "llamacpp-restart" "Restart the llama.cpp profile"
+	@printf "  $(YELLOW)%-18s$(NC) %s\n" "llamacpp-logs" "Tail llama.cpp logs"
+	@printf "  $(YELLOW)%-18s$(NC) %s\n" "llamacpp-logs-webui" "Tail Open WebUI (llama.cpp) logs"
 	@printf "\n"
 
 status:
@@ -59,12 +68,12 @@ gpu:
 	nvidia-smi
 
 down:
-	$(COMPOSE) --profile ollama --profile vllm down
+	$(COMPOSE) --profile ollama --profile vllm --profile llamacpp down
 
 reset:
-	$(COMPOSE) --profile ollama --profile vllm down -v
+	$(COMPOSE) --profile ollama --profile vllm --profile llamacpp down -v
 
-push-ollama:
+push-to-remote:
 	rsync -avz --progress ./ $(OLLAMA_USER)@$(OLLAMA_HOST):$(OLLAMA_DEST)/
 
 ollama-up:
@@ -73,19 +82,19 @@ ollama-up:
 ollama-exec:
 	$(COMPOSE) exec ollama /bin/bash
 
-restart-ollama:
+ollama-restart:
 	$(COMPOSE) --profile ollama restart
 
-logs-ollama:
+ollama-logs:
 	$(COMPOSE) logs -f ollama
 
-logs-webui-ollama:
+ollama-logs-webui:
 	$(COMPOSE) logs -f open-webui-ollama
 
-pull-model:
+ollama-pull-model:
 	$(COMPOSE) exec ollama ollama pull $(MODEL)
 
-pull-all:
+ollama-pull-all:
 	$(COMPOSE) --profile ollama up ollama-pull
 
 vllm-up:
@@ -94,14 +103,32 @@ vllm-up:
 vllm-exec:
 	$(COMPOSE) exec vllm /bin/bash
 
-restart-vllm:
+vllm-restart:
 	$(COMPOSE) --profile vllm restart
 
-logs-vllm:
+vllm-logs:
 	$(COMPOSE) logs -f vllm
 
-logs-webui-vllm:
+vllm-logs-webui:
 	$(COMPOSE) logs -f open-webui-vllm
+
+llamacpp-up:
+	$(COMPOSE) --profile llamacpp up -d --remove-orphans
+
+llamacpp-pull:
+	$(COMPOSE) --profile llamacpp up llamacpp-pull
+
+llamacpp-exec:
+	$(COMPOSE) exec llamacpp /bin/bash
+
+llamacpp-restart:
+	$(COMPOSE) --profile llamacpp restart
+
+llamacpp-logs:
+	$(COMPOSE) logs -f llamacpp
+
+llamacpp-logs-webui:
+	$(COMPOSE) logs -f open-webui-llamacpp
 
 vllm-cuda-check:
 	@echo "1) Host nvidia-smi"
@@ -121,5 +148,5 @@ vllm-assert-config:
 	@docker inspect $(VLLM_CONTAINER) >/dev/null 2>&1 || (echo "Conteneur $(VLLM_CONTAINER) introuvable. Lancez: make vllm-up" && exit 1)
 	@docker inspect $(VLLM_CONTAINER) --format '{{json .Config.Entrypoint}} {{json .Config.Cmd}}' | grep -q 'start-vllm.sh' || (echo "Entrypoint/Cmd invalide: start-vllm.sh absent" && exit 1)
 	@docker inspect $(VLLM_CONTAINER) --format '{{range .Mounts}}{{println .Destination}}{{end}}' | grep -q '^/usr/local/bin/start-vllm.sh$$' || (echo "Montage wrapper absent: /usr/local/bin/start-vllm.sh" && exit 1)
-	@docker inspect $(VLLM_CONTAINER) --format '{{range .Config.Env}}{{println .}}{{end}}' | grep -q '^VLLM_DISABLE_CUDA_COMPAT=' || (echo "Variable VLLM_DISABLE_CUDA_COMPAT absente" && exit 1)
-	@echo "OK: vLLM utilise bien la configuration attendue (wrapper + VLLM_DISABLE_CUDA_COMPAT)"
+	@docker inspect $(VLLM_CONTAINER) --format '{{range .Config.Env}}{{println .}}{{end}}' | grep -q '^IA_STACK_VLLM_DISABLE_CUDA_COMPAT=' || (echo "Variable IA_STACK_VLLM_DISABLE_CUDA_COMPAT absente" && exit 1)
+	@echo "OK: vLLM utilise bien la configuration attendue (wrapper + IA_STACK_VLLM_DISABLE_CUDA_COMPAT)"

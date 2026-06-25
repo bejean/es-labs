@@ -77,11 +77,11 @@ services:
   # ─── Profile: vllm ──────────────────────────────────────────────────
   # vLLM — high-performance inference engine, OpenAI-compatible API on /v1.
   vllm:
-    image: vllm/vllm-openai:${VLLM_IMAGE_TAG:-0.13.0}
+    image: vllm/vllm-openai:${IA_STACK_VLLM_IMAGE_TAG:-0.13.0}
     container_name: ${PROJECT_NAME:-eslabs}-vllm
     profiles: [vllm]
     ports:
-      - "${VLLM_PORT:-8000}:8000"
+      - "${IA_STACK_VLLM_PORT:-8000}:8000"
     volumes:
       - vllm-models:/data/models
       - vllm-hf-cache:/root/.cache/huggingface
@@ -91,25 +91,25 @@ services:
       - HUGGING_FACE_HUB_TOKEN=${HUGGING_FACE_HUB_TOKEN:-}
       - HF_TOKEN=${HUGGING_FACE_HUB_TOKEN:-}
       # Fraction of VRAM allocated to the vLLM engine
-      - VLLM_GPU_MEMORY_UTILIZATION=${VLLM_GPU_MEMORY_UTILIZATION:-0.90}
+      - IA_STACK_VLLM_GPU_MEMORY_UTILIZATION=${IA_STACK_VLLM_GPU_MEMORY_UTILIZATION:-0.90}
       # Reduce CUDA memory fragmentation on the PyTorch side
       - PYTORCH_ALLOC_CONF=expandable_segments:True
       # Workaround for some driver/CUDA conflicts (Error 803)
-      - VLLM_DISABLE_CUDA_COMPAT=${VLLM_DISABLE_CUDA_COMPAT:-1}
+      - IA_STACK_VLLM_DISABLE_CUDA_COMPAT=${IA_STACK_VLLM_DISABLE_CUDA_COMPAT:-1}
       # Model served by the OpenAI-compatible API
-      - VLLM_MODEL=${VLLM_MODEL:-Qwen/Qwen2.5-1.5B-Instruct}
-      - VLLM_HOST=0.0.0.0
-      - VLLM_PORT=8000
+      - IA_STACK_VLLM_MODEL=${IA_STACK_VLLM_MODEL:-Qwen/Qwen2.5-1.5B-Instruct}
+      - IA_STACK_VLLM_HOST=0.0.0.0
+      - IA_STACK_VLLM_PORT=8000
       # Weights/activations precision (VRAM/perf trade-off)
-      - VLLM_DTYPE=${VLLM_DTYPE:-half}
+      - IA_STACK_VLLM_DTYPE=${IA_STACK_VLLM_DTYPE:-half}
       # Attention backend forced by the wrapper for GPU compatibility
-      - IA_STACK_VLLM_ATTENTION_BACKEND=${VLLM_ATTENTION_BACKEND:-TRITON_ATTN}
+      - IA_STACK_VLLM_ATTENTION_BACKEND=${IA_STACK_VLLM_ATTENTION_BACKEND:-TRITON_ATTN}
       # Max context length per request
-      - VLLM_MAX_MODEL_LEN=${VLLM_MAX_MODEL_LEN:-768}
+      - IA_STACK_VLLM_MAX_MODEL_LEN=${IA_STACK_VLLM_MAX_MODEL_LEN:-768}
       # Max number of sequences processed simultaneously
-      - VLLM_MAX_NUM_SEQS=${VLLM_MAX_NUM_SEQS:-2}
+      - IA_STACK_VLLM_MAX_NUM_SEQS=${IA_STACK_VLLM_MAX_NUM_SEQS:-2}
       # Max prefill batched-tokens
-      - VLLM_MAX_NUM_BATCHED_TOKENS=${VLLM_MAX_NUM_BATCHED_TOKENS:-64}
+      - IA_STACK_VLLM_MAX_NUM_BATCHED_TOKENS=${IA_STACK_VLLM_MAX_NUM_BATCHED_TOKENS:-64}
     entrypoint: []
     command: ["/bin/bash", "/usr/local/bin/start-vllm.sh"]
     deploy:
@@ -153,6 +153,99 @@ services:
       retries: 3
       start_period: 45s
 
+  # ─── Profile: llamacpp ──────────────────────────────────────────────
+  # llama.cpp — lightweight inference server, OpenAI-compatible API on /v1.
+  # The GGUF model is pre-downloaded by the `llamacpp-pull` init service into the
+  # mounted volume, then `llama-server -m` serves that local file.
+  llamacpp-pull:
+    image: ghcr.io/ggml-org/llama.cpp:${LLAMACPP_IMAGE_TAG:-server-cuda}
+    container_name: ${PROJECT_NAME:-eslabs}-llamacpp-pull
+    profiles: [llamacpp]
+    volumes:
+      - llamacpp-models:/cache   # GGUF download target (LLAMA_CACHE)
+      - ./scripts/download-llamacpp.sh:/usr/local/bin/download-llamacpp.sh:ro
+    environment:
+      # Hugging Face token used to download gated/private models (unused here)
+      - HUGGING_FACE_HUB_TOKEN=${HUGGING_FACE_HUB_TOKEN:-}
+      - HF_TOKEN=${HUGGING_FACE_HUB_TOKEN:-}
+      # Download cache directory (mounted volume)
+      - LLAMA_CACHE=/cache
+      # GGUF source repo + file downloaded from Hugging Face
+      - LLAMACPP_MODEL_REPO=${LLAMACPP_MODEL_REPO:-Qwen/Qwen2.5-1.5B-Instruct-GGUF}
+      - LLAMACPP_MODEL_FILE=${LLAMACPP_MODEL_FILE:-qwen2.5-1.5b-instruct-q4_k_m.gguf}
+    entrypoint: []
+    command: ["/bin/bash", "/usr/local/bin/download-llamacpp.sh"]
+    restart: "no"
+
+  llamacpp:
+    image: ghcr.io/ggml-org/llama.cpp:${LLAMACPP_IMAGE_TAG:-server-cuda}
+    container_name: ${PROJECT_NAME:-eslabs}-llamacpp
+    profiles: [llamacpp]
+    ports:
+      - "${LLAMACPP_PORT:-8080}:8080"
+    volumes:
+      - llamacpp-models:/cache   # HF GGUF download cache (LLAMA_CACHE)
+      - ./scripts/start-llamacpp.sh:/usr/local/bin/start-llamacpp.sh:ro
+    depends_on:
+      llamacpp-pull:
+        condition: service_completed_successfully
+    environment:
+      # Hugging Face token used to download gated/private models
+      - HUGGING_FACE_HUB_TOKEN=${HUGGING_FACE_HUB_TOKEN:-}
+      - HF_TOKEN=${HUGGING_FACE_HUB_TOKEN:-}
+      # Download cache directory (mounted volume)
+      - LLAMA_CACHE=/cache
+      # GGUF file served locally via -m (pre-downloaded by llamacpp-pull)
+      - LLAMACPP_MODEL_FILE=${LLAMACPP_MODEL_FILE:-qwen2.5-1.5b-instruct-q4_k_m.gguf}
+      # Clean model id exposed in /v1/models (--alias)
+      - LLAMACPP_ALIAS=${LLAMACPP_ALIAS:-qwen2.5-1.5b}
+      # Number of layers offloaded to the GPU (--n-gpu-layers)
+      - LLAMACPP_NGL=${LLAMACPP_NGL:-99}
+      # Context size per request (-c)
+      - LLAMACPP_CTX_SIZE=${LLAMACPP_CTX_SIZE:-4096}
+      - LLAMACPP_HOST=0.0.0.0
+      - LLAMACPP_PORT=8080
+    entrypoint: []
+    command: ["/bin/bash", "/usr/local/bin/start-llamacpp.sh"]
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+  open-webui-llamacpp:
+    image: ghcr.io/open-webui/open-webui:main
+    container_name: ${PROJECT_NAME:-eslabs}-open-webui-llamacpp
+    profiles: [llamacpp]
+    ports:
+      - "${OPEN_WEBUI_PORT:-3000}:8080"
+    volumes:
+      - open-webui-llamacpp-data:/app/backend/data
+    environment:
+      - OPENAI_API_BASE_URL=http://llamacpp:8080/v1   # service name on the default compose network
+      - OPENAI_API_KEY=EMPTY                           # llama.cpp ignores the key
+      - WEBUI_SECRET_KEY=${WEBUI_SECRET_KEY:-} # empty → auto-generated & persisted
+      - DATA_DIR=/app/backend/data
+    depends_on:
+      llamacpp:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 45s
+
 volumes:
   ollama-models:
     name: ${PROJECT_NAME:-eslabs}-ollama-models
@@ -160,6 +253,10 @@ volumes:
     name: ${PROJECT_NAME:-eslabs}-open-webui-ollama-data
   open-webui-vllm-data:
     name: ${PROJECT_NAME:-eslabs}-open-webui-vllm-data
+  open-webui-llamacpp-data:
+    name: ${PROJECT_NAME:-eslabs}-open-webui-llamacpp-data
+  llamacpp-models:
+    name: ${PROJECT_NAME:-eslabs}-llamacpp-models
   vllm-models:
     name: ${PROJECT_NAME:-eslabs}-vllm-models
   vllm-hf-cache:

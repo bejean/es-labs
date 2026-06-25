@@ -217,8 +217,8 @@
             <input type="number" id="rag-size" min="1" value="5">
             <label for="rag-server" class="rag-opt-label">Serveur LLM</label>
             <select id="rag-server">
-                {% set kind_labels = {"ollama": "Ollama", "vllm": "vLLM (local)", "remote": "Distant"} %}
-                {% for kind in ["ollama", "vllm", "remote"] %}
+                {% set kind_labels = {"ollama": "Ollama", "vllm": "vLLM (local)", "llamacpp": "llama.cpp (local)", "remote": "Distant"} %}
+                {% for kind in ["ollama", "vllm", "llamacpp", "remote"] %}
                 {% set sgroup = rag_servers | selectattr("kind", "equalto", kind) | list %}
                 {% if sgroup %}
                 <optgroup label="{{ kind_labels[kind] }}">
@@ -232,8 +232,8 @@
             <label for="rag-model" class="rag-opt-label">Modèle LLM</label>
             <select id="rag-model">
                 <option value="">Défaut (env)</option>
-                {% set provider_labels = {"ollama": "Ollama (local)", "vllm": "vLLM (local)", "openai": "OpenAI", "gemini": "Gemini", "anthropic": "Anthropic"} %}
-                {% for provider in ["ollama", "vllm", "openai", "gemini", "anthropic"] %}
+                {% set provider_labels = {"ollama": "Ollama (local)", "vllm": "vLLM (local)", "llamacpp": "llama.cpp (local)", "openai": "OpenAI", "gemini": "Gemini", "anthropic": "Anthropic"} %}
+                {% for provider in ["ollama", "vllm", "llamacpp", "openai", "gemini", "anthropic"] %}
                 {% set group = rag_models | selectattr("provider", "equalto", provider) | list %}
                 {% if group %}
                 <optgroup label="{{ provider_labels[provider] }}">
@@ -537,7 +537,7 @@ async function runRag(query, lang, mode, filters, instruction, systemPrompt, deb
     return await r.json();
 }
 
-const PROVIDER_LABELS = { ollama: "Ollama (local)", vllm: "vLLM (local)", openai: "OpenAI", gemini: "Gemini", anthropic: "Anthropic" };
+const PROVIDER_LABELS = { ollama: "Ollama (local)", vllm: "vLLM (local)", llamacpp: "llama.cpp (local)", openai: "OpenAI", gemini: "Gemini", anthropic: "Anthropic" };
 
 // Re-populate #rag-model with the models available on the chosen server (AJAX).
 async function populateModels(serverId) {
@@ -549,7 +549,7 @@ async function populateModels(serverId) {
         if (r.ok) models = (await r.json()).models || [];
     } catch (e) { /* unreachable API → empty list */ }
     let html = `<option value="">Défaut (env)</option>`;
-    for (const provider of ["ollama", "vllm", "openai", "gemini", "anthropic"]) {
+    for (const provider of ["ollama", "vllm", "llamacpp", "openai", "gemini", "anthropic"]) {
         const group = models.filter(m => m.provider === provider);
         if (!group.length) continue;
         html += `<optgroup label="${escapeHtml(PROVIDER_LABELS[provider] || provider)}">`;

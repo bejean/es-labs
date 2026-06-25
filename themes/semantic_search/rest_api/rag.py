@@ -25,6 +25,7 @@ LLM_MODEL = os.environ.get("LLM_MODEL", "")
 LLM_TIMEOUT = float(os.environ.get("LLM_TIMEOUT", "60"))
 OLLAMA_SERVERS = os.environ.get("OLLAMA_SERVERS", "")
 VLLM_SERVERS = os.environ.get("VLLM_SERVERS", "")
+LLAMACPP_SERVERS = os.environ.get("LLAMACPP_SERVERS", "")
 
 # Display names for remote providers surfaced as "servers" in the UI.
 _PROVIDER_LABELS = {"openai": "OpenAI", "gemini": "Gemini", "anthropic": "Anthropic"}
@@ -126,14 +127,15 @@ def discover_ollama_models(root: str) -> List[Dict[str, Any]]:
     return out
 
 
-def vllm_servers() -> List[Dict[str, str]]:
-    """Configured vLLM servers from ``VLLM_SERVERS`` (``name=url,name2=url2``).
+def _parse_servers(env_str: str) -> List[Dict[str, str]]:
+    """Parse a ``name=url,name2=url2`` server list into ``{id,label,root}`` dicts.
 
     URLs are root URLs (no ``/v1``), like Ollama. Empty/unset → ``[]`` (no
-    env-default fallback): a vLLM server only appears when explicitly listed.
+    env-default fallback): such a server only appears when explicitly listed.
+    Shared by ``vllm_servers`` and ``llamacpp_servers`` (identical parsing).
     """
     out: List[Dict[str, str]] = []
-    for chunk in VLLM_SERVERS.split(","):
+    for chunk in env_str.split(","):
         chunk = chunk.strip()
         if not chunk or "=" not in chunk:
             continue
@@ -144,8 +146,22 @@ def vllm_servers() -> List[Dict[str, str]]:
     return out
 
 
-def discover_vllm_models(root: str) -> List[Dict[str, Any]]:
-    """List a server's vLLM models via ``GET <root>/v1/models``; any error → []."""
+def vllm_servers() -> List[Dict[str, str]]:
+    """Configured vLLM servers from ``VLLM_SERVERS`` (``name=url,name2=url2``)."""
+    return _parse_servers(VLLM_SERVERS)
+
+
+def llamacpp_servers() -> List[Dict[str, str]]:
+    """Configured llama.cpp servers from ``LLAMACPP_SERVERS`` (``name=url,…``)."""
+    return _parse_servers(LLAMACPP_SERVERS)
+
+
+def discover_openai_models(root: str, provider: str) -> List[Dict[str, Any]]:
+    """List an OpenAI-compatible server's models via ``GET <root>/v1/models``.
+
+    Shared by vLLM and llama.cpp (byte-identical ``{"data":[{"id":…}]}`` shape);
+    ids are namespaced ``f"{provider}:{name}"``. Any error → ``[]``.
+    """
     if not root:
         return []
     try:
@@ -153,15 +169,25 @@ def discover_vllm_models(root: str) -> List[Dict[str, Any]]:
         resp.raise_for_status()
         models = resp.json().get("data", [])
     except (httpx.HTTPError, ValueError) as exc:
-        logger.warning("vLLM model discovery failed at %s (%s); none listed", root, exc)
+        logger.warning("%s model discovery failed at %s (%s); none listed", provider, root, exc)
         return []
     out = []
     for m in models:
         name = m.get("id")
         if name:
-            out.append({"id": f"vllm:{name}", "label": name,
-                        "provider": "vllm", "available": True})
+            out.append({"id": f"{provider}:{name}", "label": name,
+                        "provider": provider, "available": True})
     return out
+
+
+def discover_vllm_models(root: str) -> List[Dict[str, Any]]:
+    """List a server's vLLM models via ``GET <root>/v1/models``; any error → []."""
+    return discover_openai_models(root, "vllm")
+
+
+def discover_llamacpp_models(root: str) -> List[Dict[str, Any]]:
+    """List a server's llama.cpp models via ``GET <root>/v1/models``; any error → []."""
+    return discover_openai_models(root, "llamacpp")
 
 
 def remote_providers() -> List[Dict[str, Any]]:
@@ -183,6 +209,9 @@ def list_servers() -> Dict[str, Any]:
     for s in vllm_servers():
         servers.append({"id": s["id"], "label": s["label"],
                         "kind": "vllm", "available": True})
+    for s in llamacpp_servers():
+        servers.append({"id": s["id"], "label": s["label"],
+                        "kind": "llamacpp", "available": True})
     for p in remote_providers():
         servers.append({"id": p["id"], "label": p["label"],
                         "kind": "remote", "available": p["available"]})
@@ -197,12 +226,15 @@ def models_for_server(server_id: Optional[str]) -> List[Dict[str, Any]]:
     """
     servers = {s["id"]: s for s in ollama_servers()}
     vservers = {s["id"]: s for s in vllm_servers()}
+    lservers = {s["id"]: s for s in llamacpp_servers()}
     if not server_id:
         server_id = next(iter(servers), "")
     if server_id in servers:
         return discover_ollama_models(servers[server_id]["root"])
     if server_id in vservers:
         return discover_vllm_models(vservers[server_id]["root"])
+    if server_id in lservers:
+        return discover_llamacpp_models(lservers[server_id]["root"])
     out = []
     for entry in load_remote_catalog():
         if entry.get("provider") == server_id:
@@ -248,6 +280,15 @@ def resolve_model(model_id: Optional[str], server_id: Optional[str] = None) -> T
             )
         root = servers[server_id]["root"]
         return _v1(root), "not-needed", model_id[len("vllm:"):]
+
+    if model_id.startswith("llamacpp:"):
+        servers = {s["id"]: s for s in llamacpp_servers()}
+        if server_id not in servers:
+            raise LlmNotConfigured(
+                "llama.cpp not configured: set LLAMACPP_SERVERS."
+            )
+        root = servers[server_id]["root"]
+        return _v1(root), "not-needed", model_id[len("llamacpp:"):]
 
     for entry in load_remote_catalog():
         if entry.get("id") == model_id:

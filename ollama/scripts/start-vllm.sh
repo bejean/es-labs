@@ -9,16 +9,16 @@ log() {
   echo "[start-vllm] $*"
 }
 
-MODEL="${VLLM_MODEL:-Qwen/Qwen2.5-1.5B-Instruct}"
-HOST="${VLLM_HOST:-0.0.0.0}"
-PORT="${VLLM_PORT:-8000}"
-DTYPE="${VLLM_DTYPE:-half}"
+MODEL="${IA_STACK_VLLM_MODEL:-Qwen/Qwen2.5-1.5B-Instruct}"
+HOST="${IA_STACK_VLLM_HOST:-0.0.0.0}"
+PORT="${IA_STACK_VLLM_PORT:-8000}"
+DTYPE="${IA_STACK_VLLM_DTYPE:-half}"
 ATTENTION_BACKEND="${IA_STACK_VLLM_ATTENTION_BACKEND:-TRITON_ATTN}"
-GPU_MEM_UTIL="${VLLM_GPU_MEMORY_UTILIZATION:-0.90}"
-MAX_MODEL_LEN="${VLLM_MAX_MODEL_LEN:-768}"
-MAX_NUM_SEQS="${VLLM_MAX_NUM_SEQS:-2}"
-MAX_BATCHED_TOKENS="${VLLM_MAX_NUM_BATCHED_TOKENS:-64}"
-DISABLE_CUDA_COMPAT="${VLLM_DISABLE_CUDA_COMPAT:-1}"
+GPU_MEM_UTIL="${IA_STACK_VLLM_GPU_MEMORY_UTILIZATION:-0.90}"
+MAX_MODEL_LEN="${IA_STACK_VLLM_MAX_MODEL_LEN:-768}"
+MAX_NUM_SEQS="${IA_STACK_VLLM_MAX_NUM_SEQS:-2}"
+MAX_BATCHED_TOKENS="${IA_STACK_VLLM_MAX_NUM_BATCHED_TOKENS:-64}"
+DISABLE_CUDA_COMPAT="${IA_STACK_VLLM_DISABLE_CUDA_COMPAT:-1}"
 
 log "NVIDIA state on container startup:"
 nvidia-smi || true
@@ -27,9 +27,9 @@ log "vLLM version:"
 vllm --version || true
 
 log "Runtime config:"
-log "VLLM_DISABLE_CUDA_COMPAT=${DISABLE_CUDA_COMPAT}"
-log "VLLM_MODEL=${MODEL}"
-log "VLLM_DTYPE=${DTYPE}"
+log "IA_STACK_VLLM_DISABLE_CUDA_COMPAT=${DISABLE_CUDA_COMPAT}"
+log "IA_STACK_VLLM_MODEL=${MODEL}"
+log "IA_STACK_VLLM_DTYPE=${DTYPE}"
 log "IA_STACK_VLLM_ATTENTION_BACKEND=${ATTENTION_BACKEND}"
 
 log "libcuda resolution:"
@@ -46,8 +46,12 @@ if [ "${DISABLE_CUDA_COMPAT}" = "1" ]; then
     log "No /etc/ld.so.conf.d/00-cuda-compat.conf found"
   fi
 else
-  log "VLLM_DISABLE_CUDA_COMPAT=${DISABLE_CUDA_COMPAT}, keeping cuda-compat config"
+  log "IA_STACK_VLLM_DISABLE_CUDA_COMPAT=${DISABLE_CUDA_COMPAT}, keeping cuda-compat config"
 fi
+
+# Drop build-metadata env vars baked into the official vllm/vllm-openai image:
+# vLLM warns about any unknown VLLM_* var at boot, and these are inert at runtime.
+unset VLLM_BUILD_URL VLLM_BUILD_PIPELINE VLLM_BUILD_COMMIT VLLM_IMAGE_TAG
 
 log "Starting vLLM serve for model ${MODEL}"
 exec vllm serve "${MODEL}" \

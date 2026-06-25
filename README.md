@@ -208,6 +208,28 @@ docker compose up -d search_api
 A **"vLLM (local)"** server then appears in the RAG *Serveur LLM* dropdown; pick
 it and the served model is discovered automatically in *Modèle LLM*.
 
+### RAG avec llama.cpp
+
+The stack also ships a **llama.cpp** backend (`llama-server`, OpenAI-native, one
+served GGUF model, no API key) — a lightweight alternative to vLLM. Start its
+profile and point the UI server selector at it:
+
+```bash
+make -C ollama llamacpp-up       # start llama.cpp (GPU), serves one model on :8080
+```
+
+```dotenv
+# In .env — root URL, NO /v1 (the model is auto-discovered via /v1/models):
+LLAMACPP_SERVERS="llamacpp=http://host.docker.internal:8080"
+```
+
+```bash
+docker compose up -d search_api
+```
+
+A **"llama.cpp (local)"** server then appears in the RAG *Serveur LLM* dropdown;
+pick it and the served model is discovered automatically in *Modèle LLM*.
+
 ## Quick Start (without Docker — advanced)
 
 ```bash
