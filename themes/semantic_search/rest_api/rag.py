@@ -385,6 +385,26 @@ def _merge_system_into_user(model: str) -> bool:
     return False
 
 
+def _rearticulate_guard(model: str) -> bool:
+    """Whether to append a short anti-hallucination reminder at the end of the user
+    turn for ``model``. Driven by the same ``local_models`` globs (first match
+    wins); set for system-folded models where the top-of-prompt rule loses
+    salience over a long context (lost-in-the-middle)."""
+    name = (model or "").lower()
+    for lm in get_rag_config().local_models:
+        if fnmatch.fnmatch(name, lm.pattern.lower()):
+            return lm.rearticulate_guard
+    return False
+
+
+# Short reminder re-stated at the END of the user turn for system-folded models.
+GUARD_REMINDER = (
+    "Rappel : réponds UNIQUEMENT à partir des passages numérotés ci-dessus, "
+    "cite-les entre crochets (ex. [1]), et si l'information manque dis-le "
+    "explicitement sans rien inventer."
+)
+
+
 def generate_answer(
     query: str,
     lang: str,
@@ -411,6 +431,9 @@ def generate_answer(
         parts.append(f"Instruction: {instruction.strip()}")
     parts.append(f"CONTEXT:\n{build_context(passages)}")
     user = "\n\n".join(parts)
+    if _rearticulate_guard(model):
+        # System-folded model: re-state the key rule near the generation zone.
+        user = f"{user}\n\n{GUARD_REMINDER}"
     kwargs: Dict[str, Any] = {"temperature": 0}
     if _is_ollama_target(base_url, model_id):
         prompt_tokens = math.ceil((len(system) + len(user)) / CHARS_PER_TOKEN)

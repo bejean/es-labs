@@ -192,6 +192,15 @@ down to `1`, to shrink the KV-cache back to the single-request footprint).
 
 No `cuda-compat` fix (Error 803) is needed — that was specific to the vLLM image.
 
+`llama-server` runs with `--jinja`, so it applies the GGUF's **embedded
+chat_template** (correct `<start_of_turn>`/`[INST]`/… delimiters, single BOS,
+server-side system-role folding) rather than its legacy heuristic. **Serve only
+*instruct*/*chat* GGUFs**: a *base* model carries no chat_template, so the prompt
+is malformed and the output incoherent (with `--jinja`, llama-server fails fast
+instead of silently mis-templating). Same rule for vLLM and Ollama — pick
+instruct/chat checkpoints. For vLLM specifically, a GGUF needs an explicit
+`IA_STACK_VLLM_CHAT_TEMPLATE` file (`start-vllm.sh` errors out otherwise).
+
 Both llama.cpp services run a **custom image** (`Dockerfile.llamacpp`) = the official
 `ghcr.io/ggml-org/llama.cpp:${LLAMACPP_IMAGE_TAG}` plus the **Hugging Face CLI** (`hf`),
 so models can be fetched/inspected from inside the container (`docker compose exec

@@ -53,10 +53,28 @@ remote_models:
     api_key_env: ANTHROPIC_API_KEY
 
 # Modèles servis localement (Ollama, llama.cpp, vLLM) : surcharge la fabrication
-# du prompt selon un motif glob (fnmatch) sur le NOM du modèle résolu, 1er motif
-# gagnant. merge_system: true → le prompt système est fusionné dans le tour `user`
-# au lieu d'un message `role: system` séparé. Indispensable pour les chat templates
-# sans rôle système, comme la famille Gemma (<start_of_turn>user / <start_of_turn>model).
+# du prompt selon un motif glob (fnmatch) sur le NOM du modèle résolu (minuscule),
+# 1er motif gagnant.
+#
+# merge_system: true → le prompt système est fusionné dans le tour `user` au lieu
+# d'un message `role: system` séparé.
+# CRITÈRE pour activer merge_system : UNIQUEMENT si le chat template du modèle
+# LÈVE UNE ERREUR sur un rôle `system` — cas de la famille Gemma (<start_of_turn>
+# user / <start_of_turn>model, sans rôle système). NE PAS ajouter :
+#   - Mistral : son template ACCEPTE `system` et le replie lui-même côté serveur.
+#     Son absence de merge_system est CORRECTE, pas un oubli.
+#   - Qwen / Llama : rôle `system` natif.
+# (En chat-completions l'app ne voit jamais le template appliqué par le serveur :
+#  la détection ne peut pas être dynamique → ce glob statique est le bon design.)
+#
+# rearticulate_guard: true → un rappel court des règles anti-hallucination est
+# ajouté en FIN du tour `user` (lost-in-the-middle). Pertinent pour les modèles à
+# system replié — par l'app (Gemma) OU côté serveur (Mistral) — où la consigne en
+# tête d'un long contexte perd en saillance. Indépendant de merge_system.
 local_models:
   - pattern: "*gemma*"
     merge_system: true
+    rearticulate_guard: true
+  - pattern: "*mistral*"
+    merge_system: false
+    rearticulate_guard: true

@@ -50,6 +50,10 @@ fi
 log "Starting llama-server for model ${MODEL_PATH}"
 # --cont-batching is on by default in llama-server; passed explicitly to document
 # the intent (continuous batching across the --parallel slots), per the docs.
+# --jinja runs the GGUF's embedded chat_template instead of llama-server's legacy
+# heuristic template detection (fragile, silent on a wrong family). Required for
+# correct Gemma rendering: <start_of_turn>/<end_of_turn>, a single BOS, and
+# server-side system-role folding.
 exec llama-server \
   -m "${MODEL_PATH}" \
   --alias "${ALIAS}" \
@@ -58,4 +62,5 @@ exec llama-server \
   --n-gpu-layers "${NGL}" \
   --parallel "${PARALLEL}" \
   --cont-batching \
+  --jinja \
   -c "${TOTAL_CTX}"

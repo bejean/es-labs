@@ -56,9 +56,14 @@ class LocalModel(BaseModel):
 
     ``merge_system`` folds the system prompt into the first user turn instead of
     sending a separate ``role: system`` message — required by chat templates with
-    no system role (Gemma family)."""
+    no system role (Gemma family).
+
+    ``rearticulate_guard`` appends a short anti-hallucination reminder at the END
+    of the user turn (lost-in-the-middle), for system-folded models — folded by
+    the app (Gemma) or server-side (Mistral). Independent of ``merge_system``."""
     pattern: str
     merge_system: bool = False
+    rearticulate_guard: bool = False
 
 
 class RagConfig(BaseSettings):

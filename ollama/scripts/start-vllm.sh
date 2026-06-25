@@ -19,6 +19,7 @@ MAX_MODEL_LEN="${IA_STACK_VLLM_MAX_MODEL_LEN:-768}"
 MAX_NUM_SEQS="${IA_STACK_VLLM_MAX_NUM_SEQS:-2}"
 MAX_BATCHED_TOKENS="${IA_STACK_VLLM_MAX_NUM_BATCHED_TOKENS:-64}"
 DISABLE_CUDA_COMPAT="${IA_STACK_VLLM_DISABLE_CUDA_COMPAT:-1}"
+CHAT_TEMPLATE="${IA_STACK_VLLM_CHAT_TEMPLATE:-}"
 
 log "NVIDIA state on container startup:"
 nvidia-smi || true
@@ -53,6 +54,26 @@ fi
 # vLLM warns about any unknown VLLM_* var at boot, and these are inert at runtime.
 unset VLLM_BUILD_URL VLLM_BUILD_PIPELINE VLLM_BUILD_COMMIT VLLM_IMAGE_TAG
 
+# GGUF guard: a GGUF may not carry a usable chat_template; without an explicit one
+# vLLM falls back silently (or fails late) → wrong delimiters. Require a template
+# FILE for GGUF models. HF models carry their own chat_template, so this only trips
+# on *.gguf. No template is hardcoded: point IA_STACK_VLLM_CHAT_TEMPLATE at a file.
+case "${MODEL}" in
+  *.gguf|*.GGUF)
+    if [ -z "${CHAT_TEMPLATE}" ]; then
+      log "ERROR: GGUF model '${MODEL}' served without a chat template."
+      log "Set IA_STACK_VLLM_CHAT_TEMPLATE to a Jinja chat-template file path."
+      exit 1
+    fi
+    ;;
+esac
+
+CHAT_TEMPLATE_ARGS=()
+if [ -n "${CHAT_TEMPLATE}" ]; then
+  log "Using chat template: ${CHAT_TEMPLATE}"
+  CHAT_TEMPLATE_ARGS+=(--chat-template "${CHAT_TEMPLATE}")
+fi
+
 log "Starting vLLM serve for model ${MODEL}"
 exec vllm serve "${MODEL}" \
   --host="${HOST}" \
@@ -63,4 +84,5 @@ exec vllm serve "${MODEL}" \
   --max-model-len="${MAX_MODEL_LEN}" \
   --max-num-seqs="${MAX_NUM_SEQS}" \
   --max-num-batched-tokens="${MAX_BATCHED_TOKENS}" \
-  --enforce-eager
+  --enforce-eager \
+  "${CHAT_TEMPLATE_ARGS[@]}"
