@@ -22,7 +22,7 @@ fi
 
 # Auth header only when a token is set (needed for gated repos; the default
 # repo here is public so it stays empty).
-TOKEN="${HF_TOKEN:-${HUGGING_FACE_HUB_TOKEN:-}}"
+TOKEN="${HF_TOKEN:-}"
 AUTH_ARGS=()
 if [ -n "${TOKEN}" ]; then
   AUTH_ARGS=(-H "Authorization: Bearer ${TOKEN}")

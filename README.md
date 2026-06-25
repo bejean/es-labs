@@ -177,7 +177,7 @@ Then in `.env` point `search_api` at it and recreate it:
 ```dotenv
 LLM_BASE_URL=http://host.docker.internal:11434/v1   # remote host → http://<gpu-host-ip>:11434/v1
 LLM_API_KEY=ollama
-LLM_MODEL=llama3.2:3b            # must equal OLLAMA_MODEL
+LLM_MODEL=llama3.2:3b            # must be one of OLLAMA_MODELS
 ```
 
 ```bash

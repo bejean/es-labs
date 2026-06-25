@@ -69,7 +69,6 @@ Pull **several** models at once (space-separated `OLLAMA_MODELS`) so they all
 appear in the RAG dropdown for empirical comparison:
 
 ```bash
-OLLAMA_MODEL=qwen2.5:14b \
 OLLAMA_MODELS="qwen2.5:14b mistral-nemo:12b" \
 OLLAMA_MAX_LOADED_MODELS=1 \
   docker compose -f ollama/docker-compose.yml up -d
@@ -78,8 +77,8 @@ OLLAMA_MAX_LOADED_MODELS=1 \
 > `OLLAMA_MAX_LOADED_MODELS=1` for 14B+ models: two of them do **not** co-reside
 > in 16 GB, so pinning to one loaded model avoids OOM / eviction thrash.
 >
-> **Dev box 8 GB** (e.g. RTX 2070): `qwen2.5:14b` overflows → use `qwen2.5:7b`
-> on both sides (`OLLAMA_MODEL` and `LLM_MODEL`).
+> **Dev box 8 GB** (e.g. RTX 2070): `qwen2.5:14b` overflows → put `qwen2.5:7b`
+> in `OLLAMA_MODELS` and set `LLM_MODEL` to it.
 
 ## Chat UI — Open WebUI (browser)
 
@@ -103,7 +102,7 @@ docker compose -f ollama/docker-compose.yml exec ollama ollama pull llama3.1
 
 On a **16 GB GPU** the recommended RAG model is `qwen2.5:14b` (~9 GB Q4).
 On a **dev box 8 GB** (e.g. RTX 2070), use `qwen2.5:7b` (~4.7 GB) instead — the
-14B overflows. **`LLM_MODEL` must equal `OLLAMA_MODEL`** on both sides.
+14B overflows. **`LLM_MODEL` must be one of the models in `OLLAMA_MODELS`.**
 
 ```dotenv
 # Same machine as search_api (needs extra_hosts: host-gateway on search_api):
@@ -111,7 +110,7 @@ LLM_BASE_URL=http://host.docker.internal:11434/v1
 # Remote GPU host:
 # LLM_BASE_URL=http://<gpu-host-ip>:11434/v1
 LLM_API_KEY=ollama          # dummy value; Ollama ignores it
-LLM_MODEL=qwen2.5:14b        # == OLLAMA_MODEL  (8 GB dev box → qwen2.5:7b)
+LLM_MODEL=qwen2.5:14b        # one of OLLAMA_MODELS  (8 GB dev box → qwen2.5:7b)
 ```
 
 Then recreate the service: `docker compose up -d search_api`.
@@ -185,6 +184,11 @@ make llamacpp-up                              # start llama.cpp (GPU) + Open Web
 curl -f http://localhost:8080/health          # → HTTP 200
 curl http://localhost:8080/v1/models          # OpenAI-compatible listing (the alias)
 ```
+
+The server handles `LLAMACPP_PARALLEL` concurrent requests (continuous batching,
+on by default); each request gets `LLAMACPP_CTX_SIZE` tokens, the total allocated
+context being `CTX_SIZE × PARALLEL` (proportional VRAM impact — lower `PARALLEL`,
+down to `1`, to shrink the KV-cache back to the single-request footprint).
 
 No `cuda-compat` fix (Error 803) is needed — that was specific to the vLLM image.
 

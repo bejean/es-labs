@@ -19,8 +19,13 @@ MODEL_PATH="${LLAMA_CACHE:-/cache}/${MODEL_FILE}"
 ALIAS="${LLAMACPP_ALIAS:-qwen2.5-1.5b}"
 NGL="${LLAMACPP_NGL:-99}"
 CTX_SIZE="${LLAMACPP_CTX_SIZE:-4096}"
+PARALLEL="${LLAMACPP_PARALLEL:-4}"
 HOST="${LLAMACPP_HOST:-0.0.0.0}"
 PORT="${LLAMACPP_PORT:-8080}"
+
+# --ctx-size is the TOTAL context, split across the --parallel slots. To keep
+# LLAMACPP_CTX_SIZE meaning "context per request", derive the total here.
+TOTAL_CTX=$(( CTX_SIZE * PARALLEL ))
 
 log "NVIDIA state on container startup:"
 nvidia-smi || true
@@ -33,6 +38,8 @@ log "MODEL_PATH=${MODEL_PATH}"
 log "LLAMACPP_ALIAS=${ALIAS}"
 log "LLAMACPP_NGL=${NGL}"
 log "LLAMACPP_CTX_SIZE=${CTX_SIZE}"
+log "LLAMACPP_PARALLEL=${PARALLEL}"
+log "TOTAL_CTX=${TOTAL_CTX} (CTX_SIZE×PARALLEL)"
 
 if [ ! -s "${MODEL_PATH}" ]; then
   log "ERROR: model file not found at ${MODEL_PATH}"
@@ -41,10 +48,14 @@ if [ ! -s "${MODEL_PATH}" ]; then
 fi
 
 log "Starting llama-server for model ${MODEL_PATH}"
+# --cont-batching is on by default in llama-server; passed explicitly to document
+# the intent (continuous batching across the --parallel slots), per the docs.
 exec llama-server \
   -m "${MODEL_PATH}" \
   --alias "${ALIAS}" \
   --host "${HOST}" \
   --port "${PORT}" \
   --n-gpu-layers "${NGL}" \
-  -c "${CTX_SIZE}"
+  --parallel "${PARALLEL}" \
+  --cont-batching \
+  -c "${TOTAL_CTX}"
