@@ -170,6 +170,7 @@ async def rag(req: RagRequest):
                 "instruction": req.instruction or "",
                 "system_prompt": prompts["system_prompt"],
                 "user_prompt": prompts["user_prompt"],
+                "messages": prompts.get("messages", []),
             },
         }
 

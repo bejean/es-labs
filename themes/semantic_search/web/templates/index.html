@@ -481,12 +481,20 @@ function renderRagDebug(dbg) {
         `model: ${escapeHtml(rag.model || "?")}`,
         `instruction: ${rag.instruction ? escapeHtml(rag.instruction) : "—"}`,
     ].join(" · ");
+    const turns = (rag.messages || []).map(m =>
+        `<div class="debug-sub">role: ${escapeHtml(m.role)}</div>` +
+        `<pre>${escapeHtml(m.content)}</pre>`
+    ).join("");
+    const messagesBlock = turns
+        ? `<div class="debug-step"><div class="debug-label">Prompt final (messages envoyés au LLM)</div>${turns}</div>`
+        : "";
     return `<details class="debug">
         <summary>🔧 Debug — prompts & paramètres</summary>
         <div class="debug-inner">
             <div class="debug-step"><div class="debug-label">Parameters</div><div class="debug-meta">${meta}</div></div>
             <div class="debug-step"><div class="debug-label">System prompt</div><pre>${escapeHtml(rag.system_prompt)}</pre></div>
             <div class="debug-step"><div class="debug-label">User prompt (question + consigne + contexte)</div><pre>${escapeHtml(rag.user_prompt)}</pre></div>
+            ${messagesBlock}
         </div>
     </details>`;
 }

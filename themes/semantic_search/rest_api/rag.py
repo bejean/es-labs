@@ -393,12 +393,13 @@ def generate_answer(
     system_prompt: Optional[str] = None,
     model_id: Optional[str] = None,
     server_id: Optional[str] = None,
-) -> Tuple[str, str, Dict[str, str]]:
+) -> Tuple[str, str, Dict[str, Any]]:
     """Ask the LLM to answer ``query`` from ``passages``.
 
     ``model_id`` selects the target model (empty/None → env default) and
     ``server_id`` the Ollama host for ``ollama:*`` ids; returns
-    ``(answer, model, prompts)`` where ``model`` is the resolved model name.
+    ``(answer, model, prompts)`` where ``model`` is the resolved model name
+    and ``prompts`` also carries the final ``messages`` list sent to the LLM.
     """
     base_url, api_key, model = resolve_model(model_id, server_id)
     client = _client_for(base_url, api_key)
@@ -434,4 +435,4 @@ def generate_answer(
         raise LlmNotConfigured(f"LLM request failed: {exc}") from exc
     answer = resp.choices[0].message.content or ""
     return answer, model, {"system_prompt": system, "user_prompt": user,
-                           "base_url": base_url}
+                           "base_url": base_url, "messages": messages}
