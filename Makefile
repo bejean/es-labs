@@ -19,7 +19,7 @@ SHELL := /bin/bash
         keywords-keybert keywords-textrank test-keywords \
         semantic-index-embeddings semantic-rerank-eval \
         search-logs \
-        crawl-setup-minimal crawl-setup-ner crawl-setup-semantic crawl-setup-rerank-fr \
+        crawl-setup-minimal crawl-setup-ner crawl-setup-semantic crawl-setup-rerank-fr crawl-setup-bge-m3 \
         crawl-status crawl-backfill-rerank-text crawl-reset crawl-reset-inference \
         index crawl crawl-test-url crawl-post-process stack-reset-elastic stack-reset-all
 
@@ -232,8 +232,30 @@ crawl-setup-rerank-fr: ## Import BAAI/bge-reranker-v2-m3 via Eland (1ʳᵉ fois)
 	fi
 	@echo
 
-crawl-status:      ## Simulate the 6 crawl-* patterns and list installed crawl-* templates
-	@for p in crawl-en crawl-fr crawl-ner-en crawl-ner-fr crawl-semantic-en crawl-semantic-fr; do \
+crawl-setup-bge-m3: ## Import BAAI/bge-m3 via Eland (1ʳᵉ fois) + create/update bge-m3 dense endpoint (powers crawl-semantic-m3-{en,fr}-*)
+	@if curl -sS -o /dev/null -w '%{http_code}' -u elastic:$(ES_PASSWORD) \
+	    "http://localhost:9200/_ml/trained_models/baai__bge-m3" | grep -q 200; then \
+	  echo "[crawl-setup-bge-m3] modèle baai__bge-m3 déjà importé — import Eland sauté (--clear-previous stopperait le déploiement et provoquerait des 409 au search). Pour forcer un ré-import : supprimer d'abord le trained model puis rejouer la cible." ; \
+	else \
+	  $(COMPOSE_DEV) --profile tools run --rm \
+	    -e HUB_MODEL_ID=BAAI/bge-m3 -e TASK_TYPE=text_embedding -e MAX_MODEL_INPUT_LENGTH=512 eland \
+	    || echo "[crawl-setup-bge-m3] Eland import non-zero — on continue vers la création de l'endpoint" ; \
+	fi
+	@if curl -sS -o /dev/null -w '%{http_code}' -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/text_embedding/bge-m3" | grep -q 200; then \
+	  echo "PUT _inference/text_embedding/bge-m3/_update" ; \
+	  curl -sS -X PUT "http://localhost:9200/_inference/text_embedding/bge-m3/_update" \
+	    -u elastic:$(ES_PASSWORD) -H 'Content-Type: application/json' \
+	    --data-binary @elasticsearch/inference-endpoints/bge-m3.json --fail-with-body ; \
+	else \
+	  echo "PUT _inference/text_embedding/bge-m3" ; \
+	  curl -sS -X PUT "http://localhost:9200/_inference/text_embedding/bge-m3?timeout=5m" \
+	    -u elastic:$(ES_PASSWORD) -H 'Content-Type: application/json' \
+	    --data-binary @elasticsearch/inference-endpoints/bge-m3.json ; \
+	fi
+	@echo
+
+crawl-status:      ## Simulate the 8 crawl-* patterns and list installed crawl-* templates
+	@for p in crawl-en crawl-fr crawl-ner-en crawl-ner-fr crawl-semantic-en crawl-semantic-fr crawl-semantic-m3-en crawl-semantic-m3-fr; do \
 	  echo "==> Simulate $$p-x" ; \
 	  curl -sS -X POST -u elastic:$(ES_PASSWORD) "http://localhost:9200/_index_template/_simulate_index/$$p-x" ; echo ; \
 	done
@@ -260,14 +282,15 @@ crawl-reset:       ## DELETE crawl indices, templates and components (asks for c
 	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_component_template/crawler-*"
 	@echo
 
-crawl-reset-inference: ## DELETE the 4 inference endpoints (force=true) — used when bumping num_threads
+crawl-reset-inference: ## DELETE the 5 inference endpoints (force=true) — used when bumping num_threads
 	@printf "\033[31mWARNING\033[0m: deletes inference endpoints (force). Indices keep their semantic_text data but search will fail until endpoints are recreated.\n"
 	@read -e -r -p "Type 'yes' to continue: " ans && [ "$$ans" = "yes" ] || (echo "Aborted." && exit 1)
 	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/sparse_embedding/elser-en?force=true"
 	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/text_embedding/e5-multi?force=true"
 	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/rerank/rerank-en?force=true"
 	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/rerank/rerank-fr?force=true"
-	@echo "Now run: make crawl-setup-semantic && make crawl-setup-rerank-fr"
+	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/text_embedding/bge-m3?force=true"
+	@echo "Now run: make crawl-setup-semantic && make crawl-setup-rerank-fr && make crawl-setup-bge-m3"
 
 # === Cleanup ====================================================================
 stack-reset-elastic: ## Wipe ONLY es-data + kibana-data volumes (preserves model caches) and restart ES + Kibana to renew the 30-day trial license

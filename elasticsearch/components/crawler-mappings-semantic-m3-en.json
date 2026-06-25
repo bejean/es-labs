@@ -1,0 +1,24 @@
+{
+  "template": {
+    "mappings": {
+      "properties": {
+        "body": {
+          "type": "text",
+          "analyzer": "english",
+          "fields": { "keyword": { "type": "keyword", "ignore_above": 256 } },
+          "copy_to": "body_semantic"
+        },
+        "body_semantic": {
+          "type": "semantic_text",
+          "inference_id": "bge-m3"
+        },
+        "rerank_text": {
+          "type": "text",
+          "analyzer": "english"
+        }
+      }
+    }
+  },
+  "version": 1,
+  "_meta": { "description": "Semantic feature — EN (redefines body with copy_to, adds body_semantic→bge-m3 + rerank_text)" }
+}

@@ -1,0 +1,10 @@
+{
+  "index_patterns": ["crawl-semantic-m3-fr-*"],
+  "composed_of":   ["crawler-settings", "crawler-mappings-fr", "crawler-mappings-semantic-m3-fr"],
+  "template": {
+    "settings": { "index.default_pipeline": "rerank-text" }
+  },
+  "priority": 200,
+  "version": 1,
+  "_meta": { "description": "Crawl index — FR + semantic (BGE-M3 body_semantic + rerank_text, default_pipeline=rerank-text)" }
+}
