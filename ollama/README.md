@@ -211,18 +211,20 @@ llamacpp hf download …`, auth via `HF_TOKEN`). It builds automatically on the 
 
 ## tei
 
-The `tei` profile (`make tei-up`) is a **4th stack**, exclusive with the others.
-It **reuses the llama.cpp generation** service (same custom image, same GGUF Qwen
-pre-downloaded by `llamacpp-pull`, OpenAI-compatible on `:8080/v1`, with its own
-`open-webui-tei`) but **replaces the embedder** with **HuggingFace Text Embeddings
-Inference (TEI)** serving the same **`BAAI/bge-m3`** (1024 dims) on
+The `tei` profile (`make tei-up`) is a **4th stack**, exclusive with the others,
+and the **only profile that provides an embedder** for Elasticsearch
+(ollama/vllm/llamacpp are generation-only). It **reuses the `llamacpp`
+generation** service and `open-webui-llamacpp` (both members of the `[llamacpp,
+tei]` profiles — same custom image, same GGUF Qwen pre-downloaded by
+`llamacpp-pull`, OpenAI-compatible on `:8080/v1`) and adds **HuggingFace Text
+Embeddings Inference (TEI)** serving **`BAAI/bge-m3`** (1024 dims) on
 `:8090/v1/embeddings`. TEI is purpose-built for embedding (dynamic batching,
 Rust) → much higher batch throughput than `llama.cpp` for indexing.
 
 | Service | Rôle | Port |
 |---|---|---|
-| `tei` | génération (llama-server, GPU) | `:8080/v1` |
-| `open-webui-tei` | chat UI → `tei:8080/v1` | `:3000` |
+| `llamacpp` | génération (llama-server, GPU) | `:8080/v1` |
+| `open-webui-llamacpp` | chat UI → `llamacpp:8080/v1` | `:3000` |
 | `tei-embed` | **TEI** (BGE-M3, GPU) | `:8090/v1/embeddings` |
 
 `tei-embed` is **GPU by default** (image `TEI_IMAGE`, Turing `turing-1.9`). The
@@ -234,28 +236,28 @@ into the `tei-models` volume (no pre-fetch init; `start_period` 180 s covers it)
 > drop the `deploy:` block (still beats llama.cpp CPU via dynamic batching).
 
 ```bash
-make tei-up                                   # tei (GPU) + Open WebUI + tei-embed (GPU)
+make tei-up                                   # llama.cpp (GPU) + Open WebUI + tei-embed (GPU)
 make tei-logs                                 # tail tei-embed → expect "Pooling: Cls"
 make embed-check                              # assert /v1/embeddings → dims = 1024
 curl -f http://localhost:8090/health          # → HTTP 200
 ```
 
-Search + generation vs indexing — same split as llama.cpp:
+Search + generation vs indexing:
 
 ```bash
-make tei-up          # search+génération : génération + Open WebUI + tei-embed (GPU)
-make tei-up-index    # indexation : génération arrêtée, tei-embed GPU seul (attend :8090)
+make tei-up          # search+génération : llamacpp + open-webui-llamacpp + tei-embed (GPU)
+make tei-up-index    # indexation : génération (llamacpp + open-webui-llamacpp) arrêtée, tei-embed GPU seul (attend :8090)
 ```
 
 The ES inference endpoint (`elasticsearch/inference-endpoints/bge-m3.json`,
 `host.docker.internal:8090/v1/embeddings`, 1024 dims) is **unchanged** — the URL
 is host:port based, not service-name based.
 
-> **Réindexation au switch** — TEI serves `bge-m3` in fp16 while `llamacpp-embed`
-> serves the Q8 GGUF. Same model/pooling (CLS)/L2-norm, but different
-> quantization → slightly different vectors. Index `crawl-semantic-m3-*` built
-> with one embedder and queried with the other will drift; **réindexer après le
-> switch** (hors périmètre de cette stack).
+> **Réindexation** — TEI serves `bge-m3` in fp16, whereas the historical
+> embedder served the Q8 GGUF. Same model/pooling (CLS)/L2-norm, but different
+> quantization → slightly different vectors. Les index `crawl-semantic-m3-*`
+> bâtis avec l'ancien embedder GGUF Q8 doivent être **réindexés** sous TEI (hors
+> périmètre de cette stack).
 
 ## Stop
 
