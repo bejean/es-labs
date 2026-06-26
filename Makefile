@@ -219,16 +219,6 @@ crawl-setup-rerank-fr: ## Import BAAI/bge-reranker-v2-m3 via Eland (1ʳᵉ fois)
 	    -e HUB_MODEL_ID=BAAI/bge-reranker-v2-m3 -e TASK_TYPE=text_similarity eland \
 	    || echo "[crawl-setup-rerank-fr] Eland import non-zero — on continue vers la création de l'endpoint" ; \
 	fi
-	@if curl -sS -u elastic:$(ES_PASSWORD) \
-	    "http://localhost:9200/_ml/trained_models/baai__bge-reranker-v2-m3/_stats" | grep -q '"state":"started"'; then \
-	  echo "[crawl-setup-rerank-fr] déploiement baai__bge-reranker-v2-m3 déjà démarré" ; \
-	else \
-	  echo "POST _ml/trained_models/baai__bge-reranker-v2-m3/deployment/_start (alloc=1, threads=2, wait_for=started)" ; \
-	  curl -sS -X POST -u elastic:$(ES_PASSWORD) \
-	    "http://localhost:9200/_ml/trained_models/baai__bge-reranker-v2-m3/deployment/_start?number_of_allocations=1&threads_per_allocation=2&wait_for=started&timeout=10m" \
-	    --fail-with-body || echo "[crawl-setup-rerank-fr] start non-zero (déjà démarré / en cours) — on continue" ; \
-	  echo ; \
-	fi
 	@if curl -sS -o /dev/null -w '%{http_code}' -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/rerank/rerank-fr" | grep -q 200; then \
 	  echo "PUT _inference/rerank/rerank-fr/_update" ; \
 	  curl -sS -X PUT "http://localhost:9200/_inference/rerank/rerank-fr/_update" \
@@ -250,16 +240,6 @@ crawl-setup-bge-m3: ## Import BAAI/bge-m3 via Eland (1ʳᵉ fois) + create/updat
 	  $(COMPOSE_DEV) --profile tools run --rm \
 	    -e HUB_MODEL_ID=BAAI/bge-m3 -e TASK_TYPE=text_embedding -e MAX_MODEL_INPUT_LENGTH=512 eland \
 	    || echo "[crawl-setup-bge-m3] Eland import non-zero — on continue vers la création de l'endpoint" ; \
-	fi
-	@if curl -sS -u elastic:$(ES_PASSWORD) \
-	    "http://localhost:9200/_ml/trained_models/baai__bge-m3/_stats" | grep -q '"state":"started"'; then \
-	  echo "[crawl-setup-bge-m3] déploiement baai__bge-m3 déjà démarré" ; \
-	else \
-	  echo "POST _ml/trained_models/baai__bge-m3/deployment/_start (alloc=1, threads=2, wait_for=started)" ; \
-	  curl -sS -X POST -u elastic:$(ES_PASSWORD) \
-	    "http://localhost:9200/_ml/trained_models/baai__bge-m3/deployment/_start?number_of_allocations=1&threads_per_allocation=2&wait_for=started&timeout=10m" \
-	    --fail-with-body || echo "[crawl-setup-bge-m3] start non-zero (déjà démarré / en cours) — on continue" ; \
-	  echo ; \
 	fi
 	@if curl -sS -o /dev/null -w '%{http_code}' -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/text_embedding/bge-m3" | grep -q 200; then \
 	  echo "PUT _inference/text_embedding/bge-m3/_update" ; \
@@ -310,8 +290,6 @@ crawl-reset-inference: ## DELETE the 5 inference endpoints (force=true) — used
 	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/rerank/rerank-en?force=true"
 	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/rerank/rerank-fr?force=true"
 	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/text_embedding/bge-m3?force=true"
-	-curl -sS -X POST -u elastic:$(ES_PASSWORD) "http://localhost:9200/_ml/trained_models/baai__bge-m3/deployment/_stop?force=true"
-	-curl -sS -X POST -u elastic:$(ES_PASSWORD) "http://localhost:9200/_ml/trained_models/baai__bge-reranker-v2-m3/deployment/_stop?force=true"
 	@echo "Now run: make crawl-setup-semantic && make crawl-setup-rerank-fr && make crawl-setup-bge-m3"
 
 # === Cleanup ====================================================================
