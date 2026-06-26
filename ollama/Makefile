@@ -1,9 +1,10 @@
 # Standalone Ollama / vLLM stack — autonomous & portable.
 # Run from this directory:  make ollama-up   (or from repo root:  make -C ollama ollama-up)
-# Three mutually exclusive profiles, each with its own Open WebUI + data volume:
+# Four mutually exclusive profiles, each with its own Open WebUI + data volume:
 #   ollama   → ollama   + ollama-pull + open-webui-ollama
 #   vllm     → vllm     + open-webui-vllm
 #   llamacpp → llamacpp + open-webui-llamacpp
+#   tei      → tei (= llamacpp gen) + open-webui-tei + tei-embed (TEI, BGE-M3, GPU)
 COMPOSE = docker compose -f docker-compose.yml
 # Same project, plus the GPU override for the embedding service (llamacpp-embed
 # offloaded to the GPU). Use the *-up-gpu targets, or prepend this yourself.
@@ -24,6 +25,7 @@ NC     := \033[0m
 	ollama-up ollama-up-gpu ollama-exec ollama-restart ollama-logs ollama-logs-webui ollama-pull-model ollama-pull-all \
 	vllm-up vllm-up-gpu vllm-exec vllm-restart vllm-logs vllm-logs-webui vllm-cuda-check vllm-assert-config \
 	llamacpp_image_build llamacpp-up llamacpp-up-index llamacpp-up-gpu llamacpp-pull llamacpp-models llamacpp-exec llamacpp-restart llamacpp-logs llamacpp-logs-webui \
+	tei-up tei-up-index tei-logs tei-logs-gen tei-logs-webui tei-exec tei-restart \
 	embed-check embed-logs
 
 .DEFAULT_GOAL := help
@@ -43,10 +45,10 @@ gpu: ## Show GPU usage (nvidia-smi)
 	nvidia-smi
 
 down: ## Stop all profiles
-	$(COMPOSE) --profile ollama --profile vllm --profile llamacpp down
+	$(COMPOSE) --profile ollama --profile vllm --profile llamacpp --profile tei down
 
 reset: ## Stop all profiles + delete volumes
-	$(COMPOSE) --profile ollama --profile vllm --profile llamacpp down -v
+	$(COMPOSE) --profile ollama --profile vllm --profile llamacpp --profile tei down -v
 
 push-to-remote: ## Rsync this dir to OLLAMA_USER@OLLAMA_HOST
 	rsync -avz --progress ./ $(OLLAMA_USER)@$(OLLAMA_HOST):$(OLLAMA_DEST)/
@@ -156,6 +158,36 @@ llamacpp-logs: ## Tail llama.cpp logs
 
 llamacpp-logs-webui: ## Tail Open WebUI (llama.cpp) logs
 	$(COMPOSE) logs -f open-webui-llamacpp
+
+##@ tei
+tei-up: ## Mode search+génération : tei (GPU) + Open WebUI + tei-embed (GPU)
+	$(COMPOSE) --profile tei up -d --remove-orphans
+
+tei-up-index: ## Mode indexation (temporaire) : génération DOWN + tei-embed GPU seul (attend la dispo)
+	$(COMPOSE) --profile tei stop tei open-webui-tei
+	$(COMPOSE) --profile tei up -d --no-deps tei-embed
+	@echo "Attente de tei-embed (GPU) sur :$${EMBED_PORT:-8090} ..."
+	@for i in $$(seq 1 60); do \
+	  curl -fsS "http://localhost:$${EMBED_PORT:-8090}/health" >/dev/null 2>&1 \
+	    && { echo "tei-embed prêt (GPU)"; exit 0; }; \
+	  sleep 5; \
+	done; \
+	echo "ERREUR: tei-embed indisponible après ~300s" >&2; exit 1
+
+tei-logs: ## Tail tei-embed (TEI) logs
+	$(COMPOSE) logs -f tei-embed
+
+tei-logs-gen: ## Tail tei generation logs
+	$(COMPOSE) logs -f tei
+
+tei-logs-webui: ## Tail Open WebUI (tei) logs
+	$(COMPOSE) logs -f open-webui-tei
+
+tei-exec: ## Bash shell in the tei generation container
+	$(COMPOSE) exec tei /bin/bash
+
+tei-restart: ## Restart the tei profile
+	$(COMPOSE) --profile tei restart
 
 ##@ Embedding (llamacpp-embed — member of all profiles)
 embed-check: ## Assert /v1/embeddings returns 1024-dim vectors (service must be healthy)

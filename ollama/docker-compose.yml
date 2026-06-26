@@ -166,7 +166,9 @@ services:
       args:
         LLAMACPP_IMAGE_TAG: ${LLAMACPP_IMAGE_TAG:-server-cuda}
     container_name: ${PROJECT_NAME:-eslabs}-llamacpp-pull
-    profiles: [llamacpp]
+    # Shared with the `tei` profile: same Qwen GGUF is reused for its generation
+    # service, so no second download.
+    profiles: [llamacpp, tei]
     volumes:
       - llamacpp-models:/cache   # GGUF download target (LLAMA_CACHE)
       - ./scripts/download-llamacpp.sh:/usr/local/bin/download-llamacpp.sh:ro
@@ -258,6 +260,125 @@ services:
       retries: 3
       start_period: 45s
 
+  # ─── Profile: tei ───────────────────────────────────────────────────
+  # Mirror of the `llamacpp` profile (same custom llama.cpp image + GGUF Qwen for
+  # generation) but the embedder is HuggingFace Text Embeddings Inference (TEI)
+  # serving the same BAAI/bge-m3 (1024 dims). TEI is purpose-built for embedding
+  # (dynamic batching, Rust) → much higher batch throughput than llama.cpp for
+  # indexing. Generation reuses the `llamacpp-pull` init (added to its profiles).
+  tei:
+    # Same custom image as llamacpp (official llama.cpp + `hf` CLI).
+    image: ${PROJECT_NAME:-eslabs}-llamacpp:${LLAMACPP_IMAGE_TAG:-server-cuda}
+    build:
+      context: .
+      dockerfile: Dockerfile.llamacpp
+      args:
+        LLAMACPP_IMAGE_TAG: ${LLAMACPP_IMAGE_TAG:-server-cuda}
+    container_name: ${PROJECT_NAME:-eslabs}-tei
+    profiles: [tei]
+    ports:
+      - "${LLAMACPP_PORT:-8080}:8080"
+    volumes:
+      - llamacpp-models:/cache   # HF GGUF download cache (LLAMA_CACHE)
+      - ./scripts/start-llamacpp.sh:/usr/local/bin/start-llamacpp.sh:ro
+    depends_on:
+      llamacpp-pull:
+        condition: service_completed_successfully
+    environment:
+      # Hugging Face token used to download gated/private models
+      - HF_TOKEN=${HF_TOKEN:-}
+      # Download cache directory (mounted volume)
+      - LLAMA_CACHE=/cache
+      # GGUF file served locally via -m (pre-downloaded by llamacpp-pull)
+      - LLAMACPP_MODEL_FILE=${LLAMACPP_MODEL_FILE:-qwen2.5-1.5b-instruct-q4_k_m.gguf}
+      # Clean model id exposed in /v1/models (--alias)
+      - LLAMACPP_ALIAS=${LLAMACPP_ALIAS:-qwen2.5-1.5b}
+      # Number of layers offloaded to the GPU (--n-gpu-layers)
+      - LLAMACPP_NGL=${LLAMACPP_NGL:-99}
+      # Context size per request (-c)
+      - LLAMACPP_CTX_SIZE=${LLAMACPP_CTX_SIZE:-4096}
+      # Concurrent slots (--parallel); total context -c = CTX_SIZE × PARALLEL
+      - LLAMACPP_PARALLEL=${LLAMACPP_PARALLEL:-4}
+      - LLAMACPP_HOST=0.0.0.0
+      - LLAMACPP_PORT=8080
+    entrypoint: []
+    command: ["/bin/bash", "/usr/local/bin/start-llamacpp.sh"]
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+  open-webui-tei:
+    image: ghcr.io/open-webui/open-webui:main
+    container_name: ${PROJECT_NAME:-eslabs}-open-webui-tei
+    profiles: [tei]
+    ports:
+      - "${OPEN_WEBUI_PORT:-3000}:8080"
+    volumes:
+      - open-webui-tei-data:/app/backend/data
+    environment:
+      - OPENAI_API_BASE_URL=http://tei:8080/v1   # service name on the default compose network
+      - OPENAI_API_KEY=EMPTY                       # llama.cpp ignores the key
+      - WEBUI_SECRET_KEY=${WEBUI_SECRET_KEY:-} # empty → auto-generated & persisted
+      - DATA_DIR=/app/backend/data
+    depends_on:
+      tei:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 45s
+
+  # TEI embedder (BGE-M3, GPU). Serves the OpenAI-compatible /v1/embeddings on
+  # :8090 — same host:port contract as llamacpp-embed, so the ES inference
+  # endpoint (host.docker.internal:8090) is unchanged. Safetensors are downloaded
+  # and cached by TEI itself into the tei-models volume on first boot (no pre-fetch
+  # init service). GPU by default (host Turing 16 GB).
+  tei-embed:
+    image: ${TEI_IMAGE:-ghcr.io/huggingface/text-embeddings-inference:turing-1.9}
+    container_name: ${PROJECT_NAME:-eslabs}-tei-embed
+    profiles: [tei]
+    ports:
+      - "${EMBED_PORT:-8090}:80"
+    volumes:
+      - tei-models:/data            # safetensors cache (HF Hub)
+    environment:
+      - HF_TOKEN=${HF_TOKEN:-}
+      - HUGGINGFACE_HUB_CACHE=/data
+    command:
+      - "--model-id"
+      - "${TEI_MODEL_ID:-BAAI/bge-m3}"
+      - "--pooling"
+      - "cls"                       # parité BGE-M3 (auto-détecté = cls, explicite par sûreté)
+      - "--auto-truncate"
+    deploy:                          # GPU par défaut (host Turing 16 GB)
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:80/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 180s            # couvre le 1er download safetensors
+
   # ─── Embedding service (member of ALL profiles) ─────────────────────
   # Dedicated llama-server --embedding (BGE-M3 GGUF), OpenAI-compatible on
   # :8090/v1/embeddings. Elasticsearch calls it via the Open Inference API to
@@ -331,8 +452,12 @@ volumes:
     name: ${PROJECT_NAME:-eslabs}-open-webui-vllm-data
   open-webui-llamacpp-data:
     name: ${PROJECT_NAME:-eslabs}-open-webui-llamacpp-data
+  open-webui-tei-data:
+    name: ${PROJECT_NAME:-eslabs}-open-webui-tei-data
   llamacpp-models:
     name: ${PROJECT_NAME:-eslabs}-llamacpp-models
+  tei-models:
+    name: ${PROJECT_NAME:-eslabs}-tei-models
   embed-models:
     name: ${PROJECT_NAME:-eslabs}-embed-models
   vllm-models:

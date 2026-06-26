@@ -43,9 +43,10 @@ make ollama-up            # server + one-shot auto-pull of OLLAMA_MODELS + Open 
 docker compose -f ollama/docker-compose.yml --profile ollama up -d
 ```
 
-> The stack has three mutually exclusive profiles: `make ollama-up` (default engine),
-> `make vllm-up` (OpenAI-compatible vLLM on `:8000/v1`), and `make llamacpp-up`
-> (OpenAI-compatible llama.cpp on `:8080/v1`). See
+> The stack has four mutually exclusive profiles: `make ollama-up` (default engine),
+> `make vllm-up` (OpenAI-compatible vLLM on `:8000/v1`), `make llamacpp-up`
+> (OpenAI-compatible llama.cpp on `:8080/v1`), and `make tei-up` (llama.cpp
+> generation + **TEI** embedder, see [tei](#tei)). See
 > [vLLM — dépannage Error 803](#vllm--dépannage-error-803) for the vLLM runbook
 > and [llama.cpp](#llamacpp) for the lightweight alternative.
 
@@ -208,12 +209,60 @@ llamacpp hf download …`, auth via `HF_TOKEN`). It builds automatically on the 
 `make llamacpp-up`; force a rebuild after editing the Dockerfile with
 `docker compose -f docker-compose.yml --profile llamacpp build`.
 
+## tei
+
+The `tei` profile (`make tei-up`) is a **4th stack**, exclusive with the others.
+It **reuses the llama.cpp generation** service (same custom image, same GGUF Qwen
+pre-downloaded by `llamacpp-pull`, OpenAI-compatible on `:8080/v1`, with its own
+`open-webui-tei`) but **replaces the embedder** with **HuggingFace Text Embeddings
+Inference (TEI)** serving the same **`BAAI/bge-m3`** (1024 dims) on
+`:8090/v1/embeddings`. TEI is purpose-built for embedding (dynamic batching,
+Rust) → much higher batch throughput than `llama.cpp` for indexing.
+
+| Service | Rôle | Port |
+|---|---|---|
+| `tei` | génération (llama-server, GPU) | `:8080/v1` |
+| `open-webui-tei` | chat UI → `tei:8080/v1` | `:3000` |
+| `tei-embed` | **TEI** (BGE-M3, GPU) | `:8090/v1/embeddings` |
+
+`tei-embed` is **GPU by default** (image `TEI_IMAGE`, Turing `turing-1.9`). The
+`BAAI/bge-m3` safetensors are downloaded and cached by TEI itself on first boot
+into the `tei-models` volume (no pre-fetch init; `start_period` 180 s covers it).
+
+> The Turing image is **experimental** (flash-attn off for precision); `make`
+> pulls it on first `up`. CPU fallback: set `TEI_IMAGE` to a `cpu-1.x` tag and
+> drop the `deploy:` block (still beats llama.cpp CPU via dynamic batching).
+
+```bash
+make tei-up                                   # tei (GPU) + Open WebUI + tei-embed (GPU)
+make tei-logs                                 # tail tei-embed → expect "Pooling: Cls"
+make embed-check                              # assert /v1/embeddings → dims = 1024
+curl -f http://localhost:8090/health          # → HTTP 200
+```
+
+Search + generation vs indexing — same split as llama.cpp:
+
+```bash
+make tei-up          # search+génération : génération + Open WebUI + tei-embed (GPU)
+make tei-up-index    # indexation : génération arrêtée, tei-embed GPU seul (attend :8090)
+```
+
+The ES inference endpoint (`elasticsearch/inference-endpoints/bge-m3.json`,
+`host.docker.internal:8090/v1/embeddings`, 1024 dims) is **unchanged** — the URL
+is host:port based, not service-name based.
+
+> **Réindexation au switch** — TEI serves `bge-m3` in fp16 while `llamacpp-embed`
+> serves the Q8 GGUF. Same model/pooling (CLS)/L2-norm, but different
+> quantization → slightly different vectors. Index `crawl-semantic-m3-*` built
+> with one embedder and queried with the other will drift; **réindexer après le
+> switch** (hors périmètre de cette stack).
+
 ## Stop
 
 ```bash
 make down
 # or
-docker compose -f ollama/docker-compose.yml --profile ollama --profile vllm --profile llamacpp down
+docker compose -f ollama/docker-compose.yml --profile ollama --profile vllm --profile llamacpp --profile tei down
 ```
 
 ## Téléchargement de modèles 
