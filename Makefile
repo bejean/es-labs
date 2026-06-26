@@ -121,10 +121,6 @@ semantic-rerank-eval:      ## Stub (NOT IMPLEMENTED): cross-encoder rerank evalu
 	@echo "semantic-rerank-eval: not implemented yet — see themes/semantic_search/scripts/README.md"
 
 # === Semantic Search prototype ==================================================
-# Run inside the runner container so paths resolve as /app/…
-ES_URL_INTERNAL    = $(ES_HOST)
-ES_PASSWORD_VALUE  = $(ES_PASSWORD)
-
 up-dev-search:     ## Start the dev stack including search-api + search-ui
 	$(COMPOSE_DEV) up -d elasticsearch kibana rest_api web_app search_api search_ui
 	$(STACK_URLS)
@@ -196,19 +192,16 @@ crawl-post-process: ## Post-process crawler JSON output (interactive prompts for
 # source (crawl) → feature (minimal | +ner | +semantic) → index target, per lang.
 # Index naming: crawl-{en,fr}-* / crawl-ner-{en,fr}-* / crawl-semantic-{en,fr}-*
 crawl-setup-minimal:  ## Install base components + crawl-{en,fr} templates (no pipeline)
-	$(COMPOSE_DEV) run --rm \
-	  -e ES_URL="$(ES_URL_INTERNAL)" -e ES_USER=elastic -e ES_PASSWORD="$(ES_PASSWORD_VALUE)" \
-	  runner bash elasticsearch/scripts/setup-minimal-stack.sh
+	ES_URL=http://localhost:9200 ES_USER=elastic ES_PASSWORD=$(ES_PASSWORD) \
+	  bash elasticsearch/scripts/setup-minimal-stack.sh
 
 crawl-setup-ner:      ## Install base + NER mapping + crawl-{en,fr}-ner templates + crawler-ner pipeline
-	$(COMPOSE_DEV) run --rm \
-	  -e ES_URL="$(ES_URL_INTERNAL)" -e ES_USER=elastic -e ES_PASSWORD="$(ES_PASSWORD_VALUE)" \
-	  runner bash elasticsearch/scripts/setup-ner-stack.sh
+	ES_URL=http://localhost:9200 ES_USER=elastic ES_PASSWORD=$(ES_PASSWORD) \
+	  bash elasticsearch/scripts/setup-ner-stack.sh
 
 crawl-setup-semantic: ## Install base + semantic mappings + crawl-{en,fr}-semantic templates + rerank-text pipeline + inference (elser-en/e5-multi/rerank-en)
-	$(COMPOSE_DEV) run --rm \
-	  -e ES_URL="$(ES_URL_INTERNAL)" -e ES_USER=elastic -e ES_PASSWORD="$(ES_PASSWORD_VALUE)" \
-	  runner bash elasticsearch/scripts/setup-semantic-stack.sh
+	ES_URL=http://localhost:9200 ES_USER=elastic ES_PASSWORD=$(ES_PASSWORD) \
+	  bash elasticsearch/scripts/setup-semantic-stack.sh
 
 crawl-setup-rerank-fr: ## Import BAAI/bge-reranker-v2-m3 via Eland (1ʳᵉ fois) + create/update rerank-fr endpoint
 	@if curl -sS -o /dev/null -w '%{http_code}' -u elastic:$(ES_PASSWORD) \

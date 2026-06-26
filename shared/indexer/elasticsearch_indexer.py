@@ -4,7 +4,18 @@ import os
 import json
 import argparse
 import urllib3
-from elasticsearch import Elasticsearch, helpers
+from elasticsearch import Elasticsearch, helpers, ConnectionError, ConnectionTimeout
+
+# === DIAGNOSTIC HELPERS ===
+def mask_password(password):
+    if not password:
+        return "(empty)"
+    if len(password) <= 2:
+        return "***"
+    return password[:2] + "***"
+
+def connection_info(es_host, es_username, es_password):
+    return f"url={es_host} user={es_username} password={mask_password(es_password)}"
 
 # === FUNCTION TO PREPARE BULK ACTIONS ===
 def generate_bulk_actions(docs, index_name, pipeline):
@@ -32,6 +43,15 @@ def main(directory, index_name, pipeline, es_host, es_username, es_password, bul
         es_kwargs["ca_certs"] = ca_certs
 
     es = Elasticsearch(es_host, **es_kwargs)
+
+    # === Fail fast on a broken connection, with a clear diagnostic
+    diag = connection_info(es_host, es_username, es_password)
+    try:
+        es.info()
+    except (ConnectionError, ConnectionTimeout) as e:
+        print(f"FATAL: cannot connect to Elasticsearch — {type(e).__name__}: {e}")
+        print(f"       connection: {diag}")
+        exit(1)
 
     # === Process each JSON files
     doc_count = 0
@@ -72,8 +92,13 @@ def main(directory, index_name, pipeline, es_host, es_username, es_password, bul
                             if (bulk_count*bulk_size>=len(arr)) or (max_doc>0 and doc_count>=max_doc):
                                 break
 
+                        except (ConnectionError, ConnectionTimeout) as e:
+                            print(f"\nFATAL: connection error on bulk {bulk_count} — {type(e).__name__}: {e}")
+                            print(f"       connection: {diag}")
+                            exit(1)
                         except Exception as e:
                             print(f"Error processing bulk {bulk_count}: {type(e).__name__}: {e}")
+                            break
 
                     print(f"")
 

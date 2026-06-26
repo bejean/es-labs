@@ -215,3 +215,99 @@ curl -X POST "http://localhost:5601/api/data_views/data_view" \
   -k -u elastic:elastic
   
 ```
+
+## Annexe — Tester le service d'embedding externe (bge-m3)
+
+1. **Health** du service :
+
+```bash
+curl -s http://localhost:8090/health
+```
+
+2. **Embedding simple** (renvoie le JSON OpenAI-compatible) :
+
+```bash
+curl -s http://localhost:8090/v1/embeddings \
+  -H "Content-Type: application/json" \
+  -d '{"input":"contrat à durée déterminée","model":"bge-m3"}'
+```
+
+3. **Assert dimension == 1024** (équivalent de `make embed-check` côté `ollama/`) :
+
+```bash
+curl -s http://localhost:8090/v1/embeddings \
+  -H "Content-Type: application/json" \
+  -d '{"input":"contrat à durée déterminée","model":"bge-m3"}' \
+  | python3 -c "import sys,json;print(len(json.load(sys.stdin)['data'][0]['embedding']))"
+```
+
+4. **Batch multi-entrées** (compte vecteurs + dims) :
+
+```bash
+curl -s http://localhost:8090/v1/embeddings \
+  -H "Content-Type: application/json" \
+  -d '{"input":["première phrase","seconde phrase"],"model":"bge-m3"}' \
+  | python3 -c "import sys,json;d=json.load(sys.stdin)['data'];print(len(d),'vecteurs,',len(d[0]['embedding']),'dims')"
+```
+
+**Notes :**
+
+- Depuis **l'hôte** : `localhost:8090`. Depuis le **conteneur ES** (ce que fait
+  l'endpoint `bge-m3`) : `http://host.docker.internal:8090/v1/embeddings`.
+- `"model":"bge-m3"` = l'`--alias` (`EMBED_MODEL_ALIAS`) ; llama.cpp l'ignore
+  pour le routage (un seul modèle chargé).
+- Raccourci équivalent : `cd ollama && make embed-check` (affiche `dims = 1024`).
+
+### Via le endpoint Elasticsearch (`_inference`)
+
+Maillon suivant : vérifier qu'**Elasticsearch** sait appeler le service externe
+via son endpoint d'inférence `bge-m3` (`text_embedding`, service `openai` →
+`host.docker.internal:8090`).
+
+1. **Vérifier que l'endpoint existe / sa config** :
+
+```bash
+curl -sS -u elastic:$ES_PASSWORD "$ES_HOST/_inference/bge-m3?pretty"
+```
+
+2. **Calculer un embedding via ES** (ES relaie vers le service externe) :
+
+```bash
+curl -sS -u elastic:$ES_PASSWORD -X POST \
+  "$ES_HOST/_inference/text_embedding/bge-m3" \
+  -H 'Content-Type: application/json' \
+  -d '{"input":"contrat à durée déterminée"}'
+```
+
+3. **Assert dimension == 1024** (note : le vecteur est sous `text_embedding`, pas
+   `data`, contrairement à l'API OpenAI directe) :
+
+```bash
+curl -sS -u elastic:$ES_PASSWORD -X POST \
+  "$ES_HOST/_inference/text_embedding/bge-m3" \
+  -H 'Content-Type: application/json' \
+  -d '{"input":"contrat à durée déterminée"}' \
+  | python3 -c "import sys,json;print(len(json.load(sys.stdin)['text_embedding'][0]['embedding']))"
+```
+
+4. **Batch multi-entrées** (compte vecteurs + dims) :
+
+```bash
+curl -sS -u elastic:$ES_PASSWORD -X POST \
+  "$ES_HOST/_inference/text_embedding/bge-m3" \
+  -H 'Content-Type: application/json' \
+  -d '{"input":["première phrase","seconde phrase"]}' \
+  | python3 -c "import sys,json;d=json.load(sys.stdin)['text_embedding'];print(len(d),'vecteurs,',len(d[0]['embedding']),'dims')"
+```
+
+**Notes :**
+
+- Depuis l'hôte, exporter d'abord `ES_HOST=http://localhost:9200` et
+  `ES_PASSWORD=…` (cf. `.env`). En Dev Tools Kibana, équivalent :
+  `POST _inference/text_embedding/bge-m3` + `{ "input": "..." }`.
+- Différence de chemin JSON : service direct → `data[i].embedding` ;
+  endpoint ES → `text_embedding[i].embedding`.
+- Si ce test échoue alors que le volet « service direct » passe, le problème est
+  côté wiring ES (url `host.docker.internal:8090`, endpoint absent) et non côté
+  llama.cpp. Endpoint (re)créé par `make crawl-setup-bge-m3`
+  (`elasticsearch/inference-endpoints/bge-m3.json`).
