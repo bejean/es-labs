@@ -1,0 +1,20 @@
+# GPU override for the embedding service — opt-in only.
+#
+# The base docker-compose.yml runs llamacpp-embed on CPU (EMBED_NGL=0), so it
+# never fails on a host without a GPU. On a GPU host (test, 16 GB) layer this
+# override to offload BGE-M3 to the GPU:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.embed-gpu.yml --profile <engine> up -d
+#
+# or use the COMPOSE_EMBED_GPU variable / *-up-gpu targets in the Makefile.
+services:
+  llamacpp-embed:
+    environment:
+      - EMBED_NGL=99   # full GPU offload (overrides the CPU default)
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

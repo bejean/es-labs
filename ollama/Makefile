@@ -5,6 +5,9 @@
 #   vllm     → vllm     + open-webui-vllm
 #   llamacpp → llamacpp + open-webui-llamacpp
 COMPOSE = docker compose -f docker-compose.yml
+# Same project, plus the GPU override for the embedding service (llamacpp-embed
+# offloaded to the GPU). Use the *-up-gpu targets, or prepend this yourself.
+COMPOSE_EMBED_GPU = docker compose -f docker-compose.yml -f docker-compose.embed-gpu.yml
 MODEL  ?= llama3.2:3b
 VLLM_CONTAINER = $${PROJECT_NAME:-eslabs}-vllm
 VLLM_DIAG_IMAGE = $${VLLM_IMAGE:-vllm/vllm-openai:v0.13.0}
@@ -18,9 +21,10 @@ YELLOW := \033[0;33m
 NC     := \033[0m
 
 .PHONY: help status logs gpu down reset push-to-remote \
-	ollama-up ollama-exec ollama-restart ollama-logs ollama-logs-webui ollama-pull-model ollama-pull-all \
-	vllm-up vllm-exec vllm-restart vllm-logs vllm-logs-webui vllm-cuda-check vllm-assert-config \
-	llamacpp_image_build llamacpp-up llamacpp-pull llamacpp-models llamacpp-exec llamacpp-restart llamacpp-logs llamacpp-logs-webui
+	ollama-up ollama-up-gpu ollama-exec ollama-restart ollama-logs ollama-logs-webui ollama-pull-model ollama-pull-all \
+	vllm-up vllm-up-gpu vllm-exec vllm-restart vllm-logs vllm-logs-webui vllm-cuda-check vllm-assert-config \
+	llamacpp_image_build llamacpp-up llamacpp-up-gpu llamacpp-pull llamacpp-models llamacpp-exec llamacpp-restart llamacpp-logs llamacpp-logs-webui \
+	embed-check embed-logs
 
 .DEFAULT_GOAL := help
 help: ## List available targets
@@ -48,8 +52,11 @@ push-to-remote: ## Rsync this dir to OLLAMA_USER@OLLAMA_HOST
 	rsync -avz --progress ./ $(OLLAMA_USER)@$(OLLAMA_HOST):$(OLLAMA_DEST)/
 
 ##@ Ollama
-ollama-up: ## Start Ollama (GPU) + Open WebUI + auto-pull
+ollama-up: ## Start Ollama (GPU) + Open WebUI + auto-pull + embed (CPU)
 	$(COMPOSE) --profile ollama up -d --remove-orphans
+
+ollama-up-gpu: ## Start Ollama profile with the embedding service on GPU
+	$(COMPOSE_EMBED_GPU) --profile ollama up -d --remove-orphans
 
 ollama-exec: ## Bash shell in the Ollama container
 	$(COMPOSE) exec ollama /bin/bash
@@ -70,8 +77,11 @@ ollama-pull-all: ## Pull every model in OLLAMA_MODELS
 	$(COMPOSE) --profile ollama up ollama-pull
 
 ##@ vLLM
-vllm-up: ## Start vLLM (GPU) + Open WebUI
+vllm-up: ## Start vLLM (GPU) + Open WebUI + embed (CPU)
 	$(COMPOSE) --profile vllm up -d --remove-orphans
+
+vllm-up-gpu: ## Start vLLM profile with the embedding service on GPU
+	$(COMPOSE_EMBED_GPU) --profile vllm up -d --remove-orphans
 
 vllm-exec: ## Bash shell in the vLLM container
 	$(COMPOSE) exec vllm /bin/bash
@@ -110,8 +120,11 @@ vllm-assert-config: ## Assert vLLM uses the repo wrapper/fix
 llamacpp_image_build: ## Build the custom llama.cpp image (+ hf CLI)
 	$(COMPOSE) --profile llamacpp build llamacpp
 
-llamacpp-up: ## Start llama.cpp (GPU) + Open WebUI
+llamacpp-up: ## Start llama.cpp (GPU) + Open WebUI + embed (CPU)
 	$(COMPOSE) --profile llamacpp up -d --remove-orphans
+
+llamacpp-up-gpu: ## Start llama.cpp profile with the embedding service on GPU
+	$(COMPOSE_EMBED_GPU) --profile llamacpp up -d --remove-orphans
 
 llamacpp-pull: ## Download the GGUF model only (init service)
 	$(COMPOSE) --profile llamacpp up llamacpp-pull
@@ -131,3 +144,13 @@ llamacpp-logs: ## Tail llama.cpp logs
 
 llamacpp-logs-webui: ## Tail Open WebUI (llama.cpp) logs
 	$(COMPOSE) logs -f open-webui-llamacpp
+
+##@ Embedding (llamacpp-embed — member of all profiles)
+embed-check: ## Assert /v1/embeddings returns 1024-dim vectors (service must be healthy)
+	@curl -sS http://localhost:$${EMBED_PORT:-8090}/v1/embeddings \
+	  -H "Content-Type: application/json" \
+	  -d '{"input":"contrat à durée déterminée","model":"bge-m3"}' \
+	  | python3 -c "import sys,json;print('dims =', len(json.load(sys.stdin)['data'][0]['embedding']))"
+
+embed-logs: ## Tail the embedding service logs
+	$(COMPOSE) logs -f llamacpp-embed

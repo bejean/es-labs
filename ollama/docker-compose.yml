@@ -258,6 +258,70 @@ services:
       retries: 3
       start_period: 45s
 
+  # ─── Embedding service (member of ALL profiles) ─────────────────────
+  # Dedicated llama-server --embedding (BGE-M3 GGUF), OpenAI-compatible on
+  # :8090/v1/embeddings. Elasticsearch calls it via the Open Inference API to
+  # offload search embeddings off the ES ML node. It is a member of the three
+  # generation profiles (ollama/vllm/llamacpp) so it comes up with any engine —
+  # the embedding is needed regardless of which generation backend is active.
+  # CPU by default (EMBED_NGL=0): never fails on a GPU-less host. Layer
+  # docker-compose.embed-gpu.yml to offload to the GPU.
+  llamacpp-embed-pull:
+    # Stock llama.cpp image (CPU) — only used to curl the GGUF into the volume.
+    image: ghcr.io/ggml-org/llama.cpp:${EMBED_IMAGE_TAG:-server}
+    container_name: ${PROJECT_NAME:-eslabs}-llamacpp-embed-pull
+    profiles: [ollama, vllm, llamacpp]
+    volumes:
+      - embed-models:/cache   # GGUF download target (LLAMA_CACHE)
+      - ./scripts/download-llamacpp-embed.sh:/usr/local/bin/download-llamacpp-embed.sh:ro
+    environment:
+      # Hugging Face token used to download gated/private models (unused here)
+      - HF_TOKEN=${HF_TOKEN:-}
+      # Download cache directory (mounted volume)
+      - LLAMA_CACHE=/cache
+      # GGUF source repo + file downloaded from Hugging Face
+      - EMBED_MODEL_REPO=${EMBED_MODEL_REPO:-gpustack/bge-m3-GGUF}
+      - EMBED_MODEL_FILE=${EMBED_MODEL_FILE:-bge-m3-Q8_0.gguf}
+    entrypoint: []
+    command: ["/bin/bash", "/usr/local/bin/download-llamacpp-embed.sh"]
+    restart: "no"
+
+  llamacpp-embed:
+    image: ghcr.io/ggml-org/llama.cpp:${EMBED_IMAGE_TAG:-server}
+    container_name: ${PROJECT_NAME:-eslabs}-llamacpp-embed
+    profiles: [ollama, vllm, llamacpp]
+    ports:
+      - "${EMBED_PORT:-8090}:8090"
+    volumes:
+      - embed-models:/cache   # GGUF cache (LLAMA_CACHE), pre-filled by llamacpp-embed-pull
+      - ./scripts/start-llamacpp-embed.sh:/usr/local/bin/start-llamacpp-embed.sh:ro
+    depends_on:
+      llamacpp-embed-pull:
+        condition: service_completed_successfully
+    environment:
+      - LLAMA_CACHE=/cache
+      - EMBED_MODEL_FILE=${EMBED_MODEL_FILE:-bge-m3-Q8_0.gguf}
+      # Clean model id exposed in /v1/models (--alias); referenced by the ES endpoint.
+      - EMBED_MODEL_ALIAS=${EMBED_MODEL_ALIAS:-bge-m3}
+      # Pooling — MUST be cls for BGE-M3 (mean degrades retrieval silently).
+      - EMBED_POOLING=${EMBED_POOLING:-cls}
+      # Layers offloaded to the GPU: 0 = CPU (default, dev 8 GB), 99 = full GPU.
+      - EMBED_NGL=${EMBED_NGL:-0}
+      # Context size per request (-c).
+      - EMBED_CTX_SIZE=${EMBED_CTX_SIZE:-2048}
+      - EMBED_HOST=0.0.0.0
+      - EMBED_PORT=8090
+    entrypoint: []
+    command: ["/bin/bash", "/usr/local/bin/start-llamacpp-embed.sh"]
+    # No `deploy:` block here → CPU by default. GPU via docker-compose.embed-gpu.yml.
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8090/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 180s   # generous: covers the 1st model load (and download fallback)
+
 volumes:
   ollama-models:
     name: ${PROJECT_NAME:-eslabs}-ollama-models
@@ -269,6 +333,8 @@ volumes:
     name: ${PROJECT_NAME:-eslabs}-open-webui-llamacpp-data
   llamacpp-models:
     name: ${PROJECT_NAME:-eslabs}-llamacpp-models
+  embed-models:
+    name: ${PROJECT_NAME:-eslabs}-embed-models
   vllm-models:
     name: ${PROJECT_NAME:-eslabs}-vllm-models
   vllm-hf-cache:

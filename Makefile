@@ -232,26 +232,25 @@ crawl-setup-rerank-fr: ## Import BAAI/bge-reranker-v2-m3 via Eland (1ʳᵉ fois)
 	fi
 	@echo
 
-crawl-setup-bge-m3: ## Import BAAI/bge-m3 via Eland (1ʳᵉ fois) + create/update bge-m3 dense endpoint (powers crawl-semantic-m3-{en,fr}-*)
-	@if curl -sS -o /dev/null -w '%{http_code}' -u elastic:$(ES_PASSWORD) \
-	    "http://localhost:9200/_ml/trained_models/baai__bge-m3" | grep -q 200; then \
-	  echo "[crawl-setup-bge-m3] modèle baai__bge-m3 déjà importé — import Eland sauté (--clear-previous stopperait le déploiement et provoquerait des 409 au search). Pour forcer un ré-import : supprimer d'abord le trained model puis rejouer la cible." ; \
-	else \
-	  $(COMPOSE_DEV) --profile tools run --rm \
-	    -e HUB_MODEL_ID=BAAI/bge-m3 -e TASK_TYPE=text_embedding -e MAX_MODEL_INPUT_LENGTH=512 eland \
-	    || echo "[crawl-setup-bge-m3] Eland import non-zero — on continue vers la création de l'endpoint" ; \
-	fi
-	@if curl -sS -o /dev/null -w '%{http_code}' -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/text_embedding/bge-m3" | grep -q 200; then \
-	  echo "PUT _inference/text_embedding/bge-m3/_update" ; \
-	  curl -sS -X PUT "http://localhost:9200/_inference/text_embedding/bge-m3/_update" \
+crawl-setup-bge-m3: ## (Re)create the EXTERNAL bge-m3 endpoint (openai → llamacpp-embed:8090); drops the old internal Eland backend (powers crawl-semantic-m3-{en,fr}-*)
+	@echo "==> [1/3] Assert the embedding service returns 1024-dim vectors (llamacpp-embed must be healthy)"
+	@dims=$$(curl -sS http://localhost:8090/v1/embeddings \
+	    -H 'Content-Type: application/json' \
+	    -d '{"input":"contrat à durée déterminée","model":"bge-m3"}' \
+	    | python3 -c "import sys,json;print(len(json.load(sys.stdin)['data'][0]['embedding']))" 2>/dev/null) ; \
+	  if [ "$$dims" != "1024" ]; then \
+	    echo "ERROR: embedding service did not return 1024 dims (got '$$dims'). Is llamacpp-embed up? (cd ollama && make ollama-up && make embed-check)" >&2 ; \
+	    exit 1 ; \
+	  fi ; \
+	  echo "    OK: 1024 dims"
+	@echo "==> [2/3] Remove any old INTERNAL bge-m3 backend (endpoint + Eland trained model) — service type changes elasticsearch→openai, so no in-place _update"
+	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/text_embedding/bge-m3?force=true" ; echo
+	-curl -sS -X POST   -u elastic:$(ES_PASSWORD) "http://localhost:9200/_ml/trained_models/baai__bge-m3/deployment/_stop?force=true" ; echo
+	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_ml/trained_models/baai__bge-m3" ; echo
+	@echo "==> [3/3] Create the external bge-m3 endpoint (openai → host.docker.internal:8090; ES validates by calling the service now)"
+	curl -sS -X PUT "http://localhost:9200/_inference/text_embedding/bge-m3?timeout=5m" \
 	    -u elastic:$(ES_PASSWORD) -H 'Content-Type: application/json' \
-	    --data-binary @elasticsearch/inference-endpoints/bge-m3.json --fail-with-body ; \
-	else \
-	  echo "PUT _inference/text_embedding/bge-m3" ; \
-	  curl -sS -X PUT "http://localhost:9200/_inference/text_embedding/bge-m3?timeout=5m" \
-	    -u elastic:$(ES_PASSWORD) -H 'Content-Type: application/json' \
-	    --data-binary @elasticsearch/inference-endpoints/bge-m3.json ; \
-	fi
+	    --data-binary @elasticsearch/inference-endpoints/bge-m3.json --fail-with-body
 	@echo
 
 crawl-status:      ## Simulate the 8 crawl-* patterns and list installed crawl-* templates

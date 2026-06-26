@@ -11,8 +11,8 @@
 #   5. Inference endpoints: elser-en (sparse), e5-multi (dense), rerank-en (rerank)
 #
 # The FR reranker `rerank-fr` (Eland import of bge-reranker-v2-m3) and the dense
-# `bge-m3` endpoint (Eland import of BAAI/bge-m3) are separate targets:
-# `make crawl-setup-rerank-fr` and `make crawl-setup-bge-m3`.
+# `bge-m3` endpoint (external `openai` service → llamacpp-embed, no Eland) are
+# separate targets: `make crawl-setup-rerank-fr` and `make crawl-setup-bge-m3`.
 
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"   # defines ROOT = the elasticsearch/ dir

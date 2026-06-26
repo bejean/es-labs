@@ -1,8 +1,10 @@
 {
-  "service": "elasticsearch",
+  "service": "openai",
   "service_settings": {
-    "model_id": "baai__bge-m3",
-    "num_allocations": 1,
-    "num_threads": 2
+    "api_key": "ignored-by-llamacpp",
+    "model_id": "bge-m3",
+    "url": "http://host.docker.internal:8090/v1/embeddings",
+    "dimensions": 1024,
+    "similarity": "cosine"
   }
 }
