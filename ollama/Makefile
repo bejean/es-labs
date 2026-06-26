@@ -23,7 +23,7 @@ NC     := \033[0m
 .PHONY: help status logs gpu down reset push-to-remote \
 	ollama-up ollama-up-gpu ollama-exec ollama-restart ollama-logs ollama-logs-webui ollama-pull-model ollama-pull-all \
 	vllm-up vllm-up-gpu vllm-exec vllm-restart vllm-logs vllm-logs-webui vllm-cuda-check vllm-assert-config \
-	llamacpp_image_build llamacpp-up llamacpp-up-gpu llamacpp-pull llamacpp-models llamacpp-exec llamacpp-restart llamacpp-logs llamacpp-logs-webui \
+	llamacpp_image_build llamacpp-up llamacpp-up-index llamacpp-up-gpu llamacpp-pull llamacpp-models llamacpp-exec llamacpp-restart llamacpp-logs llamacpp-logs-webui \
 	embed-check embed-logs
 
 .DEFAULT_GOAL := help
@@ -120,8 +120,20 @@ vllm-assert-config: ## Assert vLLM uses the repo wrapper/fix
 llamacpp_image_build: ## Build the custom llama.cpp image (+ hf CLI)
 	$(COMPOSE) --profile llamacpp build llamacpp
 
-llamacpp-up: ## Start llama.cpp (GPU) + Open WebUI + embed (CPU)
+llamacpp-up: ## Mode courant (hors indexation) : llama.cpp GPU + Open WebUI + embed CPU
+	$(COMPOSE) --profile llamacpp stop llamacpp-embed
 	$(COMPOSE) --profile llamacpp up -d --remove-orphans
+
+llamacpp-up-index: ## Mode indexation (temporaire) : llama.cpp DOWN + embed GPU (attend la dispo)
+	$(COMPOSE) --profile llamacpp stop llamacpp
+	$(COMPOSE_EMBED_GPU) up -d --no-deps --force-recreate llamacpp-embed
+	@echo "Attente de llamacpp-embed (GPU) sur :$${EMBED_PORT:-8090} ..."
+	@for i in $$(seq 1 60); do \
+	  curl -fsS "http://localhost:$${EMBED_PORT:-8090}/health" >/dev/null 2>&1 \
+	    && { echo "llamacpp-embed prêt (GPU)"; exit 0; }; \
+	  sleep 5; \
+	done; \
+	echo "ERREUR: llamacpp-embed indisponible après ~300s" >&2; exit 1
 
 llamacpp-up-gpu: ## Start llama.cpp profile with the embedding service on GPU
 	$(COMPOSE_EMBED_GPU) --profile llamacpp up -d --remove-orphans

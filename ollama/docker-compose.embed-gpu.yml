@@ -9,6 +9,9 @@
 # or use the COMPOSE_EMBED_GPU variable / *-up-gpu targets in the Makefile.
 services:
   llamacpp-embed:
+    # GPU mode requires the CUDA-enabled binary; the base `server` tag is CPU-only
+    # and silently ignores --n-gpu-layers ("no usable GPU found").
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda
     environment:
       - EMBED_NGL=99   # full GPU offload (overrides the CPU default)
     deploy:
