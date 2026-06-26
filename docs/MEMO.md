@@ -14,8 +14,8 @@ the data directory is empty — no manual `POST _license/start_trial` is needed.
 ## 0. Pre-requisites
 
 ```bash
-export ES_URL=http://localhost:9200
-export ES_AUTH="-uelastic:elastic"   # adjust to your $ES_PASSWORD
+export ES_HOST=http://localhost:9200
+export ES_PASSWORD=elastic   # doit correspondre au ES_PASSWORD de votre .env
 ```
 
 - Stack already configured: `.env` with `PROJECT_NAME`, `ES_VERSION`,
@@ -44,7 +44,7 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml \
 Verify the license restarted for ~30 days and the model caches are still here:
 
 ```bash
-curl -sS $ES_AUTH "$ES_URL/_license" | jq '.license | {status,type,expiry_date}'
+curl -sS -u elastic:$ES_PASSWORD "$ES_HOST/_license" | jq '.license | {status,type,expiry_date}'
 docker volume ls | grep eslabs-                  # hf-cache / flair-cache / spacy-cache still present
 ```
 
@@ -71,37 +71,37 @@ Equivalent shell for the semantic stack (what the target runs against ES):
 for f in crawler-settings crawler-mappings-en crawler-mappings-fr \
          crawler-mappings-semantic-en crawler-mappings-semantic-fr \
          crawler-mappings-semantic-m3-en crawler-mappings-semantic-m3-fr; do
-  curl -sS $ES_AUTH -X PUT "$ES_URL/_component_template/$f" \
+  curl -sS -u elastic:$ES_PASSWORD -X PUT "$ES_HOST/_component_template/$f" \
        -H 'Content-Type: application/json' -d @elasticsearch/components/${f}.json
 done
 
 # 2. Index templates (e5/ELSER patterns + BGE-M3 patterns crawl-semantic-m3-{en,fr}-*)
 for t in crawl-en-semantic-template crawl-fr-semantic-template \
          crawl-en-semantic-m3-template crawl-fr-semantic-m3-template; do
-  curl -sS $ES_AUTH -X PUT "$ES_URL/_index_template/$t" \
+  curl -sS -u elastic:$ES_PASSWORD -X PUT "$ES_HOST/_index_template/$t" \
        -H 'Content-Type: application/json' \
        -d @elasticsearch/index-templates/${t}.json
 done
 
 # 3. Ingest pipeline rerank-text (default_pipeline → derives rerank_text at index time)
-curl -sS $ES_AUTH -X PUT "$ES_URL/_ingest/pipeline/rerank-text" \
+curl -sS -u elastic:$ES_PASSWORD -X PUT "$ES_HOST/_ingest/pipeline/rerank-text" \
      -H 'Content-Type: application/json' \
      -d @elasticsearch/pipelines/rerank-text.json
 
 # 4. Inference endpoints (downloads native models on first PUT — 5–15 min)
-curl -sS $ES_AUTH -X PUT "$ES_URL/_inference/sparse_embedding/elser-en" \
+curl -sS -u elastic:$ES_PASSWORD -X PUT "$ES_HOST/_inference/sparse_embedding/elser-en" \
      -H 'Content-Type: application/json' \
      -d @elasticsearch/inference-endpoints/elser-en.json
-curl -sS $ES_AUTH -X PUT "$ES_URL/_inference/text_embedding/e5-multi" \
+curl -sS -u elastic:$ES_PASSWORD -X PUT "$ES_HOST/_inference/text_embedding/e5-multi" \
      -H 'Content-Type: application/json' \
      -d @elasticsearch/inference-endpoints/e5-multi.json
-curl -sS $ES_AUTH -X PUT "$ES_URL/_inference/rerank/rerank-en" \
+curl -sS -u elastic:$ES_PASSWORD -X PUT "$ES_HOST/_inference/rerank/rerank-en" \
      -H 'Content-Type: application/json' \
      -d @elasticsearch/inference-endpoints/rerank-en.json
 
 # 5. Dense BGE-M3 endpoint — requires the Eland import first (make crawl-setup-bge-m3),
 #    which pulls BAAI/bge-m3 (task_type text_embedding, max-input 512) → trained model baai__bge-m3.
-curl -sS $ES_AUTH -X PUT "$ES_URL/_inference/text_embedding/bge-m3" \
+curl -sS -u elastic:$ES_PASSWORD -X PUT "$ES_HOST/_inference/text_embedding/bge-m3" \
      -H 'Content-Type: application/json' \
      -d @elasticsearch/inference-endpoints/bge-m3.json
 ```
@@ -121,11 +121,11 @@ Equivalent shell (simulate the 8 mutually-exclusive patterns + list templates):
 ```bash
 for p in crawl-en crawl-fr crawl-ner-en crawl-ner-fr crawl-semantic-en crawl-semantic-fr \
          crawl-semantic-m3-en crawl-semantic-m3-fr; do
-  curl -sS $ES_AUTH -X POST "$ES_URL/_index_template/_simulate_index/$p-x"
+  curl -sS -u elastic:$ES_PASSWORD -X POST "$ES_HOST/_index_template/_simulate_index/$p-x"
 done
-curl -sS $ES_AUTH "$ES_URL/_index_template/crawl-*"
-curl -sS $ES_AUTH "$ES_URL/_cat/ml/trained_models?v&h=id,state,description"
-curl -sS $ES_AUTH "$ES_URL/_inference/_all?pretty"
+curl -sS -u elastic:$ES_PASSWORD "$ES_HOST/_index_template/crawl-*"
+curl -sS -u elastic:$ES_PASSWORD "$ES_HOST/_cat/ml/trained_models?v&h=id,state,description"
+curl -sS -u elastic:$ES_PASSWORD "$ES_HOST/_inference/_all?pretty"
 ```
 
 ## 3. Re-index the corpus (EN + FR)
@@ -153,7 +153,7 @@ NER trained model must be deployed).
 Verify:
 
 ```bash
-curl -sS $ES_AUTH "$ES_URL/_cat/indices/crawl-*?v"
+curl -sS -u elastic:$ES_PASSWORD "$ES_HOST/_cat/indices/crawl-*?v"
 ```
 
 End-to-end smoke test (if `make up-dev-search` is up):
