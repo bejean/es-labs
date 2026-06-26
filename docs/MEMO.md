@@ -101,6 +101,11 @@ curl -sS -u elastic:$ES_PASSWORD -X PUT "$ES_HOST/_inference/rerank/rerank-en" \
 
 # 5. Dense BGE-M3 endpoint — requires the Eland import first (make crawl-setup-bge-m3),
 #    which pulls BAAI/bge-m3 (task_type text_embedding, max-input 512) → trained model baai__bge-m3.
+#    L'import Eland ne déploie pas le modèle : il faut démarrer le déploiement
+#    (threads=2) avant le PUT de l'endpoint, sinon la validation post-création
+#    échoue avec « must be deployed ».
+curl -sS -u elastic:$ES_PASSWORD -X POST \
+     "$ES_HOST/_ml/trained_models/baai__bge-m3/deployment/_start?number_of_allocations=1&threads_per_allocation=2&wait_for=started&timeout=10m"
 curl -sS -u elastic:$ES_PASSWORD -X PUT "$ES_HOST/_inference/text_embedding/bge-m3" \
      -H 'Content-Type: application/json' \
      -d @elasticsearch/inference-endpoints/bge-m3.json
@@ -109,6 +114,12 @@ curl -sS -u elastic:$ES_PASSWORD -X PUT "$ES_HOST/_inference/text_embedding/bge-
 > **`e5-multi` / `bge-m3` à `num_threads=2`** (rebudget ML : 13/16 proc.). `num_threads`
 > n'est **pas** modifiable in-place : pour le changer il faut
 > `DELETE /_inference/text_embedding/<id>?force=true` puis re-PUT (cf. `make crawl-reset-inference`).
+>
+> Pour les modèles importés via Eland (**BGE-M3**, **reranker FR**), `num_threads` est
+> porté par le **déploiement** (`deployment/_start?threads_per_allocation=N`), pas par
+> l'endpoint. Pour le changer : `deployment/_stop?force=true` puis re-`_start` avec la
+> nouvelle valeur (`make crawl-reset-inference` stoppe les deux déploiements). Un
+> `_inference/_update` ne touche **pas** un déploiement démarré à la main.
 
 ### 2.2 Check — `make crawl-status`
 
