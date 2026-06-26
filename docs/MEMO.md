@@ -59,27 +59,29 @@ re-installs the base components it depends on.
 ```bash
 make crawl-setup-minimal     # base components + crawl-{en,fr} templates
 make crawl-setup-ner         # + NER mapping/templates + crawler-ner pipeline
-make crawl-setup-semantic    # + semantic mappings/templates + rerank-text pipeline + inference endpoints
+make crawl-setup-semantic    # + semantic mappings/templates (e5/ELSER + BGE-M3) + rerank-text pipeline + inference endpoints
 make crawl-setup-rerank-fr   # optional FR reranker — ~5–10 min: Eland pulls BAAI/bge-reranker-v2-m3 from HF
+make crawl-setup-bge-m3      # optional dense BGE-M3 — ~5–10 min: Eland pulls BAAI/bge-m3 from HF (powers crawl-semantic-m3-{en,fr}-*)
 ```
 
 Equivalent shell for the semantic stack (what the target runs against ES):
 
 ```bash
-# 1. Base + semantic component templates
+# 1. Base + semantic component templates (e5/ELSER + BGE-M3)
 for f in crawler-settings crawler-mappings-en crawler-mappings-fr \
-         crawler-mappings-semantic-en crawler-mappings-semantic-fr; do
+         crawler-mappings-semantic-en crawler-mappings-semantic-fr \
+         crawler-mappings-semantic-m3-en crawler-mappings-semantic-m3-fr; do
   curl -sS $ES_AUTH -X PUT "$ES_URL/_component_template/$f" \
        -H 'Content-Type: application/json' -d @elasticsearch/components/${f}.json
 done
 
-# 2. Index templates
-curl -sS $ES_AUTH -X PUT "$ES_URL/_index_template/crawl-en-semantic-template" \
-     -H 'Content-Type: application/json' \
-     -d @elasticsearch/index-templates/crawl-en-semantic-template.json
-curl -sS $ES_AUTH -X PUT "$ES_URL/_index_template/crawl-fr-semantic-template" \
-     -H 'Content-Type: application/json' \
-     -d @elasticsearch/index-templates/crawl-fr-semantic-template.json
+# 2. Index templates (e5/ELSER patterns + BGE-M3 patterns crawl-semantic-m3-{en,fr}-*)
+for t in crawl-en-semantic-template crawl-fr-semantic-template \
+         crawl-en-semantic-m3-template crawl-fr-semantic-m3-template; do
+  curl -sS $ES_AUTH -X PUT "$ES_URL/_index_template/$t" \
+       -H 'Content-Type: application/json' \
+       -d @elasticsearch/index-templates/${t}.json
+done
 
 # 3. Ingest pipeline rerank-text (default_pipeline → derives rerank_text at index time)
 curl -sS $ES_AUTH -X PUT "$ES_URL/_ingest/pipeline/rerank-text" \
@@ -96,7 +98,17 @@ curl -sS $ES_AUTH -X PUT "$ES_URL/_inference/text_embedding/e5-multi" \
 curl -sS $ES_AUTH -X PUT "$ES_URL/_inference/rerank/rerank-en" \
      -H 'Content-Type: application/json' \
      -d @elasticsearch/inference-endpoints/rerank-en.json
+
+# 5. Dense BGE-M3 endpoint — requires the Eland import first (make crawl-setup-bge-m3),
+#    which pulls BAAI/bge-m3 (task_type text_embedding, max-input 512) → trained model baai__bge-m3.
+curl -sS $ES_AUTH -X PUT "$ES_URL/_inference/text_embedding/bge-m3" \
+     -H 'Content-Type: application/json' \
+     -d @elasticsearch/inference-endpoints/bge-m3.json
 ```
+
+> **`e5-multi` / `bge-m3` à `num_threads=2`** (rebudget ML : 13/16 proc.). `num_threads`
+> n'est **pas** modifiable in-place : pour le changer il faut
+> `DELETE /_inference/text_embedding/<id>?force=true` puis re-PUT (cf. `make crawl-reset-inference`).
 
 ### 2.2 Check — `make crawl-status`
 
@@ -104,10 +116,11 @@ curl -sS $ES_AUTH -X PUT "$ES_URL/_inference/rerank/rerank-en" \
 make crawl-status
 ```
 
-Equivalent shell (simulate the 6 mutually-exclusive patterns + list templates):
+Equivalent shell (simulate the 8 mutually-exclusive patterns + list templates):
 
 ```bash
-for p in crawl-en crawl-fr crawl-ner-en crawl-ner-fr crawl-semantic-en crawl-semantic-fr; do
+for p in crawl-en crawl-fr crawl-ner-en crawl-ner-fr crawl-semantic-en crawl-semantic-fr \
+         crawl-semantic-m3-en crawl-semantic-m3-fr; do
   curl -sS $ES_AUTH -X POST "$ES_URL/_index_template/_simulate_index/$p-x"
 done
 curl -sS $ES_AUTH "$ES_URL/_index_template/crawl-*"
@@ -119,15 +132,20 @@ curl -sS $ES_AUTH "$ES_URL/_inference/_all?pretty"
 
 Each source directory holds documents of a single language, so they are indexed
 directly into the typed target index following the naming convention
-(`crawl-{en,fr}-*` minimal, `crawl-ner-{en,fr}-*`, `crawl-semantic-{en,fr}-*`):
+(`crawl-{en,fr}-*` minimal, `crawl-ner-{en,fr}-*`, `crawl-semantic-{en,fr}-*` for
+e5/ELSER, `crawl-semantic-m3-{en,fr}-*` for BGE-M3):
 
 ```bash
 make index INPUT=<dir-EN> INDEX=crawl-semantic-en-elastic-search-labs
 make index INPUT=<dir-FR> INDEX=crawl-semantic-fr-elastic-search-labs
+# BGE-M3 dense variant (requires `make crawl-setup-bge-m3` first):
+make index INPUT=<dir-EN> INDEX=crawl-semantic-m3-en-elastic-search-labs
+make index INPUT=<dir-FR> INDEX=crawl-semantic-m3-fr-elastic-search-labs
 ```
 
 For the semantic indices, the `body_semantic` (`semantic_text`) field triggers
-ELSER / E5 embedding generation automatically at index time, and the
+ELSER / E5 / BGE-M3 embedding generation automatically at index time (the model is
+selected by the index-name pattern via its template), and the
 `rerank-text` default_pipeline derives `rerank_text`. For the NER feature
 (`crawl-ner-{en,fr}-*`), the `crawler-ner` default_pipeline fills `tags.*` (the
 NER trained model must be deployed).
