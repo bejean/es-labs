@@ -3,7 +3,7 @@
   "service_settings": {
     "api_key": "ignored-by-llamacpp",
     "model_id": "bge-m3",
-    "url": "http://host.docker.internal:8090/v1/embeddings",
+    "url": "http://infer-host:8090/v1/embeddings",
     "dimensions": 1024,
     "similarity": "cosine"
   }

@@ -1,4 +1,19 @@
 services:
+  # Single switch point for the inference backends (vllm/ollama/llamacpp/embed):
+  # serves one A record `infer-host → ${INFER_IP}`. Switch local↔laumou by changing
+  # INFER_IP and recreating this container (see `make infer-local` / `make infer-remote`).
+  dns-infer:
+    image: 4km3/dnsmasq:2.90-r3
+    container_name: ${PROJECT_NAME}-dns-infer
+    command: >
+      --no-resolv --no-hosts
+      --address=/infer-host/${INFER_IP:-172.30.0.1}
+      --server=${DNS_UPSTREAM:-1.1.1.1}
+    cap_add: [NET_ADMIN]
+    networks:
+      labs-net:
+        ipv4_address: 172.30.0.10
+
   elasticsearch:
     image: docker.elastic.co/elasticsearch/elasticsearch:${ES_VERSION}
     container_name: ${PROJECT_NAME}-elasticsearch
@@ -23,6 +38,12 @@ services:
     # `ollama` stack and `labs-net` share no network, hence host-routing.
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    # Resolve `infer-host` via dns-infer (unknown names only; service discovery
+    # via the embedded 127.0.0.11 keeps working as it is the resolver's upstream).
+    dns:
+      - "172.30.0.10"
+    depends_on:
+      - dns-infer
     networks:
       - labs-net
     healthcheck:
@@ -137,6 +158,8 @@ services:
     depends_on:
       elasticsearch:
         condition: service_healthy
+      dns-infer:
+        condition: service_started
     env_file:
       - path: .env
         required: false
@@ -162,6 +185,9 @@ services:
     # Linux needs this for host.docker.internal; no effect for a remote IP.
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    # Resolve the `infer-host` alias (LLM_BASE_URL / *_SERVERS) via dns-infer.
+    dns:
+      - "172.30.0.10"
     volumes:
       - hf-cache:/cache/hf
       - flair-cache:/cache/flair
@@ -249,3 +275,10 @@ volumes:
 networks:
   labs-net:
     driver: bridge
+    # Fixed subnet so the gateway (.1 = local inference target) and dns-infer's
+    # static IP (.10) are stable. Adjust if 172.30.0.0/24 collides with an
+    # existing network.
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+          gateway: 172.30.0.1

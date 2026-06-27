@@ -16,7 +16,7 @@ PROJECT_NAME ?= eslabs
 SHELL := /bin/bash
 
 .PHONY: help build-dev build-prod up-dev up-prod up-dev-search up-prod-search \
-        reload-dev-search-front \
+        reload-dev-search-front infer-local infer-remote \
         down logs ps shell-api shell-web \
         ner-spacy ner-transformers ner-flair ner-quality \
         keywords-keybert keywords-textrank test-keywords \
@@ -79,6 +79,20 @@ shell-api:         ## Open a bash shell inside the rest_api container
 
 shell-web:         ## Open a bash shell inside the web_app container
 	$(COMPOSE_DEV) exec web_app bash
+
+# --- Inference backend switch (infer-host DNS alias) ---
+infer-local:       ## Pointer infer-host vers la stack locale (gateway labs-net)
+	sed -i 's/^INFER_IP=.*/INFER_IP=172.30.0.1/' .env
+	$(COMPOSE_DEV) up -d dns-infer
+	$(COMPOSE_DEV) restart elasticsearch search_api
+
+infer-remote:      ## Pointer infer-host vers laumou (IP résolue à la volée)
+	@ip=$$(getent hosts laumou | awk '{print $$1}') ; \
+	  test -n "$$ip" || { echo "laumou introuvable (DNS/hosts)"; exit 1; } ; \
+	  echo "infer-host → laumou ($$ip)" ; \
+	  sed -i "s/^INFER_IP=.*/INFER_IP=$$ip/" .env
+	$(COMPOSE_DEV) up -d dns-infer
+	$(COMPOSE_DEV) restart elasticsearch search_api
 
 # === Enrichment / NER ===========================================================
 ner-spacy:         ## NER SpaCy: make ner-spacy INPUT=./data MODEL=fr_core_news_lg
@@ -249,7 +263,7 @@ crawl-setup-bge-m3: ## (Re)create the EXTERNAL bge-m3 endpoint (openai → llama
 	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/text_embedding/bge-m3?force=true" ; echo
 	-curl -sS -X POST   -u elastic:$(ES_PASSWORD) "http://localhost:9200/_ml/trained_models/baai__bge-m3/deployment/_stop?force=true" ; echo
 	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_ml/trained_models/baai__bge-m3" ; echo
-	@echo "==> [3/3] Create the external bge-m3 endpoint (openai → host.docker.internal:8090; ES validates by calling the service now)"
+	@echo "==> [3/3] Create the external bge-m3 endpoint (openai → infer-host:8090 via dns-infer; ES validates by calling the service now)"
 	curl -sS -X PUT "http://localhost:9200/_inference/text_embedding/bge-m3?timeout=5m" \
 	    -u elastic:$(ES_PASSWORD) -H 'Content-Type: application/json' \
 	    --data-binary @elasticsearch/inference-endpoints/bge-m3.json --fail-with-body
