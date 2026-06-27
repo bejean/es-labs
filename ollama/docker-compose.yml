@@ -166,9 +166,7 @@ services:
       args:
         LLAMACPP_IMAGE_TAG: ${LLAMACPP_IMAGE_TAG:-server-cuda}
     container_name: ${PROJECT_NAME:-eslabs}-llamacpp-pull
-    # Shared with the `tei` profile: same Qwen GGUF is reused for its generation
-    # service, so no second download.
-    profiles: [llamacpp, tei]
+    profiles: [llamacpp]
     volumes:
       - llamacpp-models:/cache   # GGUF download target (LLAMA_CACHE)
       - ./scripts/download-llamacpp.sh:/usr/local/bin/download-llamacpp.sh:ro
@@ -193,10 +191,7 @@ services:
       args:
         LLAMACPP_IMAGE_TAG: ${LLAMACPP_IMAGE_TAG:-server-cuda}
     container_name: ${PROJECT_NAME:-eslabs}-llamacpp
-    # Member of the `tei` profile too: it provides the generation backend there,
-    # paired with the TEI embedder (tei-embed). Exclusive with no other profile
-    # because llamacpp and tei never run together (shared :8080/:3000).
-    profiles: [llamacpp, tei]
+    profiles: [llamacpp]
     ports:
       - "${LLAMACPP_PORT:-8080}:8080"
     volumes:
@@ -242,7 +237,7 @@ services:
   open-webui-llamacpp:
     image: ghcr.io/open-webui/open-webui:main
     container_name: ${PROJECT_NAME:-eslabs}-open-webui-llamacpp
-    profiles: [llamacpp, tei]
+    profiles: [llamacpp]
     ports:
       - "${OPEN_WEBUI_PORT:-3000}:8080"
     volumes:
@@ -263,21 +258,24 @@ services:
       retries: 3
       start_period: 45s
 
-  # ─── Profile: tei ───────────────────────────────────────────────────
-  # The `tei` profile reuses the `llamacpp` generation service + open-webui-llamacpp
-  # (both members of [llamacpp, tei]) and pairs them with the TEI embedder below.
-  # TEI is purpose-built for embedding (dynamic batching, Rust) → much higher batch
-  # throughput than llama.cpp for indexing.
+  # ─── Embedding service (member of ALL generation profiles) ──────────
+  # `tei-embed` is the shared TEI embedder, member of the ollama/vllm/llamacpp
+  # profiles: whichever generation profile is active, the same embedder runs
+  # alongside it. TEI is purpose-built for embedding (dynamic batching, Rust) →
+  # much higher batch throughput than llama.cpp for indexing.
   #
-  # TEI embedder (BGE-M3, GPU). Serves the OpenAI-compatible /v1/embeddings on
-  # :8090 — the ES inference endpoint (host.docker.internal:8090) is unchanged.
-  # Safetensors are downloaded
-  # and cached by TEI itself into the tei-models volume on first boot (no pre-fetch
-  # init service). GPU by default (host Turing 16 GB).
+  # CPU/GPU switch by mode. Search mode (`*-up`) runs the CPU image below (default,
+  # GPU-less safe) — the GPU is taken by generation. Index mode (`*-up-index`) stops
+  # generation and layers docker-compose.embed-gpu.yml to recreate tei-embed on the
+  # GPU (Turing image + device reservation). Same model/pooling/port either way.
+  #
+  # Serves the OpenAI-compatible /v1/embeddings on :8090 — the ES inference endpoint
+  # (host.docker.internal:8090) is unchanged. Safetensors are downloaded and cached
+  # by TEI itself into the tei-models volume on first boot (no pre-fetch init).
   tei-embed:
-    image: ${TEI_IMAGE:-ghcr.io/huggingface/text-embeddings-inference:turing-1.9}
+    image: ${TEI_IMAGE:-ghcr.io/huggingface/text-embeddings-inference:cpu-1.9}
     container_name: ${PROJECT_NAME:-eslabs}-tei-embed
-    profiles: [tei]
+    profiles: [ollama, vllm, llamacpp]
     ports:
       - "${EMBED_PORT:-8090}:80"
     volumes:
@@ -291,13 +289,10 @@ services:
       - "--pooling"
       - "cls"                       # parité BGE-M3 (auto-détecté = cls, explicite par sûreté)
       - "--auto-truncate"
-    deploy:                          # GPU par défaut (host Turing 16 GB)
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: 1
-              capabilities: [gpu]
+      - --max-client-batch-size
+      - "${TEI_MAX_CLIENT_BATCH_SIZE:-32}"
+      - --max-batch-tokens
+      - "${TEI_MAX_BATCH_TOKENS:-16384}"
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:80/health"]

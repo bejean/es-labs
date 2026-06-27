@@ -7,6 +7,9 @@ MODEL      ?= fr_core_news_lg
 INDEX      ?= labs_default
 ES_HOST    ?= http://elasticsearch:9200
 ES_PASSWORD ?= elastic
+BULK_SIZE   ?=
+CONCURRENT  ?=
+REFRESH_INTERVAL ?=
 PROJECT_NAME ?= eslabs
 
 # Force bash so interactive prompts get readline (backspace, arrows, paste).
@@ -138,16 +141,22 @@ search-logs:       ## Tail logs of search-api + search-ui
 	$(COMPOSE_DEV) logs -f search_api search_ui
 
 # === Shared / Generic ===========================================================
-index:             ## Index docs in ES (interactive prompts for input + index)
-	@read -e -r -p "Input directory (e.g. ./data/output-clean/my-corpus): " inp; \
+index:             ## Index docs in ES (prompts interactifs ; surchargeables en CLI : INPUT INDEX BULK_SIZE CONCURRENT REFRESH_INTERVAL)
+	@inp=""; [ "$(origin INPUT)" = "command line" ] && inp="$(INPUT)"; \
+	[ -n "$$inp" ] || read -e -r -p "Input directory (e.g. ./data/output-clean/my-corpus): " inp; \
 	[ -n "$$inp" ] || { echo "ERROR: input directory is required." >&2; exit 1; }; \
 	[ -d "$$inp" ] || { echo "ERROR: input directory '$$inp' not found." >&2; exit 1; }; \
-	read -e -r -p "Elasticsearch index name (e.g. labs_default): " idx; \
+	idx=""; [ "$(origin INDEX)" = "command line" ] && idx="$(INDEX)"; \
+	[ -n "$$idx" ] || read -e -r -p "Elasticsearch index name (e.g. labs_default): " idx; \
 	[ -n "$$idx" ] || { echo "ERROR: index name is required." >&2; exit 1; }; \
+	bs="$(BULK_SIZE)"; [ -n "$$bs" ] || read -e -r -p "Bulk size (default 10): " bs; bs=$${bs:-10}; \
+	cc="$(CONCURRENT)"; [ -n "$$cc" ] || read -e -r -p "Concurrent batches (default 1): " cc; cc=$${cc:-1}; \
+	ri="$(REFRESH_INTERVAL)"; [ -n "$$ri" ] || read -e -r -p "Refresh interval during bulk (default -1 = disabled): " ri; ri=$${ri:--1}; \
 	$(COMPOSE_DEV) run --rm runner \
 	    python shared/indexer/elasticsearch_indexer.py \
 	    --input "$$inp" --index "$$idx" \
-	    --host $(ES_HOST) --user elastic --password $(ES_PASSWORD)
+	    --host $(ES_HOST) --user elastic --password $(ES_PASSWORD) \
+	    --bulk_size "$$bs" --concurrent "$$cc" --refresh-interval "$$ri"
 
 crawl:             ## Run the Elastic crawler (interactive prompts for config + optional output)
 	@echo "Available configs in crawler/config/:"; \
