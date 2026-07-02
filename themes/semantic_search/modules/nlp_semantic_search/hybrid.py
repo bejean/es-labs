@@ -5,7 +5,7 @@ retriever so the ranking blends keyword and dense-vector signals.
 """
 from typing import Any, Dict, Optional, Tuple, List
 
-from .base_semantic_search import BaseSemanticSearch, HIGHLIGHT_CFG
+from .base_semantic_search import BaseSemanticSearch, HIGHLIGHT_CFG_SEMANTIC
 from .bm25 import build_bm25_query
 
 
@@ -45,7 +45,7 @@ class HybridRetriever(BaseSemanticSearch):
                     "rank_constant": RRF_RANK_CONSTANT,
                 }
             },
-            "highlight": HIGHLIGHT_CFG,
+            "highlight": HIGHLIGHT_CFG_SEMANTIC,
             "_source": {"excludes": ["body_semantic"]},
         }
         resp = self.es.search(index=index, body=body)

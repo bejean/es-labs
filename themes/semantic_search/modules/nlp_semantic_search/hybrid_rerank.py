@@ -7,7 +7,7 @@ the one that feeds the RAG endpoint.
 """
 from typing import Any, Dict, Optional, Tuple, List
 
-from .base_semantic_search import BaseSemanticSearch, HIGHLIGHT_CFG
+from .base_semantic_search import BaseSemanticSearch, HIGHLIGHT_CFG_SEMANTIC
 from .bm25 import build_bm25_query
 from .bm25_rerank import RERANK_WINDOW
 from .hybrid import RRF_RANK_CONSTANT, RRF_RANK_WINDOW
@@ -55,7 +55,7 @@ class HybridRerankRetriever(BaseSemanticSearch):
                     "rank_window_size": max(RERANK_WINDOW, size),
                 }
             },
-            "highlight": HIGHLIGHT_CFG,
+            "highlight": HIGHLIGHT_CFG_SEMANTIC,
             "_source": {"excludes": ["body_semantic"]},
         }
         resp = self._rerank_search(index=index, body=body)

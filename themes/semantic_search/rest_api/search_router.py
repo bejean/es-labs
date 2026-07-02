@@ -39,6 +39,9 @@ from themes.semantic_search.modules.nlp_semantic_search.factory import (
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["semantic_search"])
 
+# Modes whose ES ``_score`` is already the cross-encoder relevance (reranked).
+RERANK_MODES = {"bm25_rerank", "hybrid_rerank"}
+
 # Holder set by rest_api.py at startup so handlers can reach the singleton client.
 _es_client: Optional[Elasticsearch] = None
 
@@ -133,6 +136,19 @@ async def search(req: SearchRequest):
     except Exception as exc:  # noqa: BLE001
         logger.exception("search failed")
         raise HTTPException(status_code=500, detail=f"search failed: {exc}") from exc
+
+    # Attach the cross-encoder relevance per hit (evidence to evaluate results).
+    # Rerank modes already carry it as ``_score``; others get one scoring pass.
+    if req.mode in RERANK_MODES:
+        for h in hits:
+            h["rerank_score"] = h["score"]
+    else:
+        inference_id = "rerank-fr" if lang == "fr" else "rerank-en"
+        scores = retriever.rerank_scores(
+            inference_id, req.query, [h.get("_rerank_text") for h in hits]
+        )
+        for h, s in zip(hits, scores):
+            h["rerank_score"] = s
     took_ms = int((time.perf_counter() - started) * 1000)
 
     debug = None

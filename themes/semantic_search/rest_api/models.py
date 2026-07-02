@@ -32,6 +32,10 @@ class SearchHit(BaseModel):
     score: float
     publication_date: Optional[str] = None
     author: Optional[List[str]] = None
+    # Passages of body_semantic that made the doc rank (semantic highlighter).
+    semantic_snippets: List[str] = []
+    # Cross-encoder relevance of the query vs this hit (null if unavailable).
+    rerank_score: Optional[float] = None
 
 
 class SearchResponse(BaseModel):

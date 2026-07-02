@@ -76,7 +76,9 @@ which is how the UI loads them once per index selection.
       "snippet":          "Optimizing <mark>scalar quantization</mark> for the vector database use case…",
       "score":            12.34,
       "publication_date": "2024-04-22",
-      "author":           ["Benjamin Trent"]
+      "author":           ["Benjamin Trent"],
+      "semantic_snippets": ["…passage of body_semantic best aligned with the query…"],
+      "rerank_score":     4.59
     }
   ],
   "total":   42,
@@ -85,6 +87,13 @@ which is how the UI loads them once per index selection.
   "took_ms": 215
 }
 ```
+
+Per-hit evidence fields (to inspect *why* a document ranked):
+
+| Field             | Type       | Notes                                                                                                   |
+| ----------------- | ---------- | ------------------------------------------------------------------------------------------------------- |
+| semantic_snippets | string[]   | Passages of `body_semantic` responsible for the match (native `semantic` highlighter, ordered by score). Populated for `semantic`/`hybrid`/`hybrid_rerank`; empty for the lexical `bm25`/`bm25_rerank`. |
+| rerank_score      | float/null | Cross-encoder relevance of the query vs the hit. For `*_rerank` it is the ES `_score`; for other modes it is one extra `_inference/rerank/{rerank-en\|rerank-fr}` pass. Unbounded logit (may be negative). `null` if the reranker endpoint is unavailable — the search still succeeds. |
 
 ### Modes — what the backend does
 

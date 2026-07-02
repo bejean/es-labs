@@ -6,7 +6,7 @@ query side.
 """
 from typing import Any, Dict, Optional, Tuple, List
 
-from .base_semantic_search import BaseSemanticSearch, HIGHLIGHT_CFG
+from .base_semantic_search import BaseSemanticSearch, HIGHLIGHT_CFG_SEMANTIC
 
 
 def build_semantic_query(query: str, filters_clauses):
@@ -31,7 +31,7 @@ class SemanticRetriever(BaseSemanticSearch):
         body = {
             "size": size,
             "query": build_semantic_query(query, self._build_filters(filters)),
-            "highlight": HIGHLIGHT_CFG,
+            "highlight": HIGHLIGHT_CFG_SEMANTIC,
             "_source": {"excludes": ["body_semantic"]},
         }
         resp = self.es.search(index=index, body=body)

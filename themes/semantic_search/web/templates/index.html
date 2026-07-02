@@ -114,6 +114,11 @@
         .hit .meta { font-size: .75rem; color: var(--muted); margin: .15rem 0; }
         .hit .snippet { font-size: .82rem; color: #1f2937; line-height: 1.35; }
         .hit .snippet mark { background: #fff3a8; padding: 0 .15rem; }
+        .hit .meta .rerank { color: #7c3aed; font-weight: 600; }
+        .hit .sem-matches { margin-top: .4rem; border-left: 3px solid var(--mode-semantic); background: #f0fdf4; padding: .3rem .5rem; border-radius: 3px; }
+        .hit .sem-matches-title { font-size: .66rem; text-transform: uppercase; letter-spacing: .03em; color: #15803d; margin-bottom: .2rem; }
+        .hit .sem-frag { font-size: .8rem; color: #1f2937; line-height: 1.35; margin: .15rem 0; }
+        .hit .sem-frag + .sem-frag { border-top: 1px solid #dcfce7; padding-top: .15rem; }
         .empty, .error { padding: 1rem; color: var(--muted); font-size: .9rem; }
         .error { color: #b91c1c; }
         .mode-tag-bm25 { background: var(--mode-bm25); }
@@ -368,8 +373,12 @@ function renderHits(column, data) {
         body.innerHTML = data.hits.map(h => `
         <div class="hit">
             <div class="title">${h.url ? `<a href="${escapeHtml(h.url)}" target="_blank" rel="noopener">${escapeHtml(h.title || h.url)}</a>` : escapeHtml(h.title || h.id)}</div>
-            <div class="meta">score=${h.score.toFixed(3)}${h.author ? ` · ${escapeHtml(h.author.join(", "))}` : ""}${h.publication_date ? ` · ${escapeHtml(h.publication_date)}` : ""}</div>
+            <div class="meta">score=${h.score.toFixed(3)}${h.rerank_score != null ? ` · <span class="rerank">rerank=${h.rerank_score.toFixed(2)}</span>` : ""}${h.author ? ` · ${escapeHtml(h.author.join(", "))}` : ""}${h.publication_date ? ` · ${escapeHtml(h.publication_date)}` : ""}</div>
             <div class="snippet">${renderSnippetWithMarks(h.snippet)}</div>
+            ${(h.semantic_snippets && h.semantic_snippets.length) ? `<div class="sem-matches">
+                <div class="sem-matches-title">Correspondances sémantiques</div>
+                ${h.semantic_snippets.map(s => `<div class="sem-frag">${escapeHtml(s)}</div>`).join("")}
+            </div>` : ""}
         </div>`).join("");
     }
     if (data.debug) {

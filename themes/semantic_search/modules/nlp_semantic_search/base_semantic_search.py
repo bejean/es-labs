@@ -23,6 +23,17 @@ HIGHLIGHT_CFG = {
     "post_tags": ["</mark>"],
 }
 
+# Same lexical ``body`` snippet, plus the native semantic highlighter on
+# ``body_semantic``: returns the field's chunks best aligned with the query,
+# ordered by score — i.e. the passage(s) that made the document rank.
+HIGHLIGHT_CFG_SEMANTIC = {
+    **HIGHLIGHT_CFG,
+    "fields": {
+        **HIGHLIGHT_CFG["fields"],
+        "body_semantic": {"type": "semantic", "number_of_fragments": 3, "order": "score"},
+    },
+}
+
 
 class BaseSemanticSearch(ABC):
     """Common helpers shared by every blog search retriever."""
@@ -103,6 +114,13 @@ class BaseSemanticSearch(ABC):
                 "score": float(h["_score"]) if h.get("_score") is not None else 0.0,
                 "publication_date": src.get("publication_date"),
                 "author": author,
+                # Passages of ``body_semantic`` responsible for the match (semantic
+                # highlighter, chunk-level, no <mark>). Empty for lexical modes.
+                "semantic_snippets": h.get("highlight", {}).get("body_semantic") or [],
+                # Cross-encoder relevance, filled by the router. Internal
+                # ``_rerank_text`` feeds that scoring pass (dropped on serialization).
+                "rerank_score": None,
+                "_rerank_text": src.get("rerank_text"),
             })
         total = es_resp["hits"]["total"]
         total_value = total["value"] if isinstance(total, dict) else int(total)
@@ -130,6 +148,36 @@ class BaseSemanticSearch(ABC):
                     attempt + 1, RERANK_RETRY_ATTEMPTS - 1,
                 )
                 time.sleep(RERANK_RETRY_BACKOFF * (attempt + 1))
+
+    def rerank_scores(
+        self, inference_id: str, query: str, texts: List[Optional[str]]
+    ) -> List[Optional[float]]:
+        """Cross-encoder relevance of ``query`` against each text (``_inference/rerank``).
+
+        Returns a list aligned with ``texts`` (``relevance_score`` per input, mapped
+        back by ``index``). Tolerant: any failure (missing endpoint — cf. the
+        ``rerank-fr`` incident — empty input, transport error) yields all ``None``
+        so the search still succeeds. Empty/blank texts are scored ``None`` too.
+        """
+        out: List[Optional[float]] = [None] * len(texts)
+        payload = [(i, t) for i, t in enumerate(texts) if t and t.strip()]
+        if not payload:
+            return out
+        try:
+            resp = self.es.perform_request(
+                "POST",
+                f"/_inference/rerank/{inference_id}",
+                headers={"accept": "application/json", "content-type": "application/json"},
+                body={"query": query, "input": [t for _, t in payload]},
+            )
+            body = resp.body if hasattr(resp, "body") else resp
+            for entry in body.get("rerank", []):
+                pos = entry.get("index")
+                if pos is not None and 0 <= pos < len(payload):
+                    out[payload[pos][0]] = float(entry["relevance_score"])
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("rerank scoring failed (%s) — hits left unscored", exc)
+        return out
 
     def _make_step(self, label, index, body, resp, *, final=False, limit=10):
         """Build one debug step from an executed ``_search`` response."""
