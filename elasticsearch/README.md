@@ -129,6 +129,13 @@ NER feature.
 # Standard check: simulate the 6 patterns + list crawl-* templates
 make crawl-status
 
+# Search-stack check: every inference endpoint the search indices need is available.
+# Resolves BLOG_INDEX_{EN,FR} → existing indices → their semantic_text inference_id
+# (elser-en/e5-multi/bge-m3) + the rerankers the modes use (rerank-en/rerank-fr),
+# then verifies each exists. Exit 1 if any is missing (e.g. rerank-fr after a
+# crawl-reset-inference). See elasticsearch/scripts/diagnose-inference.py.
+make crawl-diagnosis
+
 # Targeted manual check — resolves default_pipeline + body_semantic inference_id
 curl -u elastic:$ES_PASSWORD -XPOST \
   localhost:9200/_index_template/_simulate_index/crawl-semantic-fr-x \

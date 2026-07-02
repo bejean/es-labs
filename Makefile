@@ -23,7 +23,7 @@ SHELL := /bin/bash
         semantic-index-embeddings semantic-rerank-eval \
         search-logs \
         crawl-setup-minimal crawl-setup-ner crawl-setup-semantic crawl-setup-rerank-fr crawl-setup-bge-m3 \
-        crawl-status crawl-backfill-rerank-text crawl-reset crawl-reset-inference \
+        crawl-status crawl-diagnosis crawl-backfill-rerank-text crawl-reset crawl-reset-inference \
         index crawl crawl-test-url crawl-post-process stack-reset-elastic stack-reset-all
 
 # === General ===================================================================
@@ -276,6 +276,10 @@ crawl-status:      ## Simulate the 8 crawl-* patterns and list installed crawl-*
 	done
 	@echo "==> Installed crawl-* index templates" ;\
 	  curl -sS -u elastic:$(ES_PASSWORD) "http://localhost:9200/_index_template/crawl-*" ; echo
+
+crawl-diagnosis:   ## Check inference endpoints required by BLOG_INDEX_{EN,FR} indices (semantic_text + rerank modes) are available
+	@ES_URL=http://localhost:9200 ES_USER=elastic ES_PASSWORD=$(ES_PASSWORD) ENV_FILE=.env \
+	  python3 elasticsearch/scripts/diagnose-inference.py
 
 crawl-backfill-rerank-text: ## Backfill rerank_text on EXISTING crawl-semantic-{en,fr}-* indices (new indices get it automatically via the rerank-text default_pipeline)
 	@for lang in en fr; do \
