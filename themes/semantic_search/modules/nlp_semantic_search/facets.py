@@ -11,8 +11,10 @@ from .bm25 import build_bm25_query
 TERMS_SIZE = 50
 
 
-def build_facets_body(query: str, filters):
-    base = build_bm25_query(query, [])          # multi_match seul, sans filtres
+def build_facets_body(query, filters):
+    # Sans requête (sélection d'un index) : ``match_all`` → chaque agg couvre
+    # tout l'index. Avec requête (API directe) : ``multi_match`` seul, sans filtres.
+    base = build_bm25_query(query, []) if query else {"match_all": {}}
     clauses = BaseSemanticSearch._filter_clauses_by_facet(filters)
 
     def ctx(exclude):                            # base query + filtres des AUTRES facettes

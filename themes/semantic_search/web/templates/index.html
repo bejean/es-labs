@@ -28,7 +28,7 @@
             border: 1px solid var(--border);
             border-radius: 6px;
             display: grid;
-            grid-template-columns: 1fr 8rem 6rem auto;
+            grid-template-columns: 1fr 6rem 14rem 6rem auto;
             gap: .75rem;
             align-items: end;
         }
@@ -161,14 +161,24 @@
         <div>
             <label for="lang">Language</label>
             <select id="lang" name="lang">
-                <option value="auto">auto</option>
-                <option value="en">en</option>
+                <option value="en" selected>en</option>
                 <option value="fr">fr</option>
             </select>
         </div>
         <div>
+            <label for="index">Index</label>
+            <select id="index" name="index"></select>
+        </div>
+        <div>
             <label for="size">Results</label>
-            <input type="number" id="size" name="size" min="1" value="10">
+            <select id="size" name="size">
+                <option value="10" selected>10</option>
+                <option value="20">20</option>
+                <option value="30">30</option>
+                <option value="40">40</option>
+                <option value="50">50</option>
+                <option value="100">100</option>
+            </select>
         </div>
         <button type="submit" id="go">Search</button>
     </form>
@@ -256,6 +266,7 @@
 const form = document.getElementById("search-form");
 const queryInput = document.getElementById("q");
 const langSelect = document.getElementById("lang");
+const indexSelect = document.getElementById("index");
 const goButton = document.getElementById("go");
 const resultsEl = document.getElementById("results");
 
@@ -426,24 +437,59 @@ function renderFacets(data) {
     renderHistogram(document.getElementById("facet-years"), data.years, sel.years);
 }
 
-async function runFacets(query, lang, filters) {
-    const body = { query, lang };
-    if (filters) body.filters = filters;
+// Fetch the whole-index facets (match_all, no query) for the selected index.
+// The filter selection belongs to the previous index → reset it first.
+async function loadFacets() {
+    const lang = langSelect.value;
+    const index = indexSelect.value;
+    sel.author.clear();
+    sel.url_host.clear();
+    sel.years.clear();
+    if (!index) {
+        renderFacets({ author: [], url_host: [], years: [] });
+        return;
+    }
     const r = await fetch("/api/facets-proxy", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ lang, index }),
     });
+    let data;
     if (!r.ok) {
         let detail;
         try { const j = await r.json(); detail = j.message || j.detail; } catch (e) { detail = r.statusText; }
-        return { error: `[${r.status}] ${detail}` };
+        data = { error: `[${r.status}] ${detail}` };
+    } else {
+        data = await r.json();
     }
-    return await r.json();
+    renderFacets(data);
 }
 
-async function runMode(mode, query, lang, filters, debug, size) {
+// Populate #index with the concrete indices existing for `lang`, then load facets.
+async function populateIndices(lang) {
+    let indices = [];
+    let error = null;
+    try {
+        const r = await fetch("/api/indices-proxy?lang=" + encodeURIComponent(lang));
+        if (r.ok) { indices = (await r.json()).indices || []; }
+        else {
+            try { const j = await r.json(); error = j.message || j.detail; } catch (e) { error = r.statusText; }
+        }
+    } catch (e) { error = "indices-proxy unreachable"; }
+    indexSelect.innerHTML = indices.map(i => `<option value="${escapeHtml(i)}">${escapeHtml(i)}</option>`).join("");
+    if (!indices.length) {
+        goButton.disabled = true;
+        goButton.title = error ? `Index listing failed: ${error}` : "No index matches the configured patterns for this language";
+    } else {
+        goButton.disabled = false;
+        goButton.title = "";
+    }
+    await loadFacets();
+}
+
+async function runMode(mode, query, lang, index, filters, debug, size) {
     const body = { query, lang, mode, size };
+    if (index) body.index = index;
     if (filters) body.filters = filters;
     if (debug) body.debug = true;
     const r = await fetch("/api/search-proxy", {
@@ -524,8 +570,9 @@ function renderRag(data, mode, instruction) {
     }
 }
 
-async function runRag(query, lang, mode, filters, instruction, systemPrompt, debug, size, model, server) {
+async function runRag(query, lang, index, mode, filters, instruction, systemPrompt, debug, size, model, server) {
     const body = { query, lang, retrieval_mode: mode, size };
+    if (index) body.index = index;
     if (filters) body.filters = filters;
     if (instruction) body.instruction = instruction;
     if (systemPrompt) body.system_prompt = systemPrompt;
@@ -602,7 +649,7 @@ async function runColumnRag(mode) {
     panel.hidden = false;
     panel.innerHTML = `<div class="rag-head"><span>🤖 RAG answer · ${mode}</span></div><div class="empty">Generating answer…</div>`;
     if (btn) btn.disabled = true;
-    const data = await runRag(lastSearch.query, lastSearch.lang, mode, lastSearch.filters, instruction, systemPrompt, debug, ragSize, model, server);
+    const data = await runRag(lastSearch.query, lastSearch.lang, lastSearch.index, mode, lastSearch.filters, instruction, systemPrompt, debug, ragSize, model, server);
     renderRag(data, mode, instruction);
     updateRagButtons();
 }
@@ -648,26 +695,31 @@ form.addEventListener("submit", async (e) => {
     goButton.disabled = true;
 
     const lang = langSelect.value;
+    const index = indexSelect.value;
     const filters = buildFilters();
-    lastSearch = { query, lang, filters };
+    lastSearch = { query, lang, index, filters };
     const debug = document.getElementById("debug-mode").checked;
-    const size = clampInt(document.getElementById("size").value, 1, Infinity, 10);
+    const size = parseInt(document.getElementById("size").value, 10) || 10;
 
     // Reset the shared RAG panel; it is (re)filled on demand via the per-column RAG buttons.
     const p = document.getElementById("rag-panel");
     p.hidden = true;
     p.innerHTML = "";
 
+    // Facets belong to the selected index and no longer move per search.
     const modeTasks = modes.map(async (mode) => {
-        const data = await runMode(mode, query, lang, filters, debug, size);
+        const data = await runMode(mode, query, lang, index, filters, debug, size);
         const column = resultsEl.querySelector(`.column[data-mode="${mode}"]`);
         if (column) renderHits(column, data);
     });
-    const facetTask = runFacets(query, lang, filters).then(renderFacets);
 
-    await Promise.all([...modeTasks, facetTask]);
+    await Promise.all(modeTasks);
     goButton.disabled = false;
 });
+
+langSelect.addEventListener("change", () => populateIndices(langSelect.value));
+indexSelect.addEventListener("change", loadFacets);
+document.addEventListener("DOMContentLoaded", () => populateIndices(langSelect.value));
 </script>
 </body>
 </html>

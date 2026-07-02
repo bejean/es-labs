@@ -21,9 +21,10 @@ class HybridRetriever(BaseSemanticSearch):
         lang: str,
         size: int = 10,
         filters: Optional[Dict[str, Any]] = None,
+        index: Optional[str] = None,
         debug: bool = False,
     ) -> Tuple[List[Dict[str, Any]], int]:
-        index = self._index_for(lang)
+        index = self._index_for(lang, index)
         filters_clauses = self._build_filters(filters)
         bm25_query = build_bm25_query(query, filters_clauses)
         semantic_clause = {"semantic": {"field": "body_semantic", "query": query}}

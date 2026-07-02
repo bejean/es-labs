@@ -20,9 +20,10 @@ class Bm25RerankRetriever(BaseSemanticSearch):
         lang: str,
         size: int = 10,
         filters: Optional[Dict[str, Any]] = None,
+        index: Optional[str] = None,
         debug: bool = False,
     ) -> Tuple[List[Dict[str, Any]], int]:
-        index = self._index_for(lang)
+        index = self._index_for(lang, index)
         inference_id = "rerank-fr" if lang == "fr" else "rerank-en"
         filters_clauses = self._build_filters(filters)
         body = {

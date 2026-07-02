@@ -1,4 +1,5 @@
 """POST /api/search router — dispatches to the 4 retrieval modes."""
+import fnmatch
 import logging
 import time
 from typing import Optional
@@ -66,6 +67,41 @@ def _detect_lang(es: Elasticsearch, text: str) -> str:
     return "en"
 
 
+def _resolve_index(lang: str, index: Optional[str]) -> str:
+    """Return the concrete index to query for ``lang``.
+
+    ``None`` → the configured multi-target default (direct API). A provided
+    ``index`` must match one of the ``BLOG_INDEX_{lang}`` patterns, else 400 —
+    prevents querying an arbitrary index through the API.
+    """
+    if not index:
+        return BaseSemanticSearch._index_for(lang)
+    patterns = BaseSemanticSearch._index_patterns_for(lang)
+    if not any(fnmatch.fnmatch(index, p) for p in patterns):
+        raise HTTPException(
+            status_code=400,
+            detail=f"index '{index}' does not match any {lang} pattern {patterns}",
+        )
+    return index
+
+
+@router.get("/api/indices")
+async def indices(lang: str = Query(..., pattern="^(en|fr)$")):
+    """List existing indices matching the ``BLOG_INDEX_{lang}`` patterns."""
+    if _es_client is None:
+        raise HTTPException(status_code=503, detail="Elasticsearch client not initialized")
+    patterns = BaseSemanticSearch._index_patterns_for(lang)
+    try:
+        resp = _es_client.cat.indices(
+            index=",".join(patterns), h="index", s="index:asc",
+            format="json", expand_wildcards="open",
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("indices listing failed")
+        raise HTTPException(status_code=500, detail=f"indices listing failed: {exc}") from exc
+    return {"indices": [r["index"] for r in resp]}
+
+
 @router.post("/api/search", response_model=SearchResponse)
 async def search(req: SearchRequest):
     if _es_client is None:
@@ -80,6 +116,8 @@ async def search(req: SearchRequest):
     except (NotImplementedError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    index = _resolve_index(lang, req.index)
+
     started = time.perf_counter()
     try:
         hits, total = retriever.search(
@@ -87,6 +125,7 @@ async def search(req: SearchRequest):
             lang=lang,
             size=req.size,
             filters=req.filters.dict(exclude_none=True) if req.filters else None,
+            index=index,
             debug=req.debug,
         )
     except HTTPException:
@@ -98,7 +137,7 @@ async def search(req: SearchRequest):
 
     debug = None
     if req.debug:
-        debug = {"lang": lang, "index": retriever._index_for(lang), "steps": []}
+        debug = {"lang": lang, "index": index, "steps": []}
         if req.lang == "auto":
             debug["steps"].append({
                 "label": "Language detection",
@@ -127,6 +166,8 @@ async def rag(req: RagRequest):
     except (NotImplementedError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    index = _resolve_index(lang, req.index)
+
     started = time.perf_counter()
     try:
         hits, _total = retriever.search(
@@ -134,6 +175,7 @@ async def rag(req: RagRequest):
             lang=lang,
             size=req.size,
             filters=req.filters.dict(exclude_none=True) if req.filters else None,
+            index=index,
             debug=req.debug,
         )
     except HTTPException:
@@ -142,7 +184,6 @@ async def rag(req: RagRequest):
         logger.exception("rag retrieval failed")
         raise HTTPException(status_code=500, detail=f"retrieval failed: {exc}") from exc
 
-    index = retriever._index_for(lang)
     passages, citations = fetch_passages(_es_client, index, hits)
 
     try:
@@ -207,8 +248,8 @@ async def rag_models(server: Optional[str] = Query(None)):
 async def facets(req: FacetsRequest):
     if _es_client is None:
         raise HTTPException(status_code=503, detail="Elasticsearch client not initialized")
-    lang = req.lang if req.lang != "auto" else _detect_lang(_es_client, req.query)
-    index = BaseSemanticSearch._index_for(lang)
+    lang = req.lang if req.lang != "auto" else "en"
+    index = _resolve_index(lang, req.index)
     filters = req.filters.dict(exclude_none=True) if req.filters else None
     body = build_facets_body(req.query, filters)
     try:

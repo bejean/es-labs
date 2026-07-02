@@ -104,6 +104,21 @@ def rag_models_proxy():
     return (resp.text, resp.status_code, {"Content-Type": resp.headers.get("Content-Type", "application/json")})
 
 
+@search_bp.route("/api/indices-proxy", methods=["GET"])
+def indices_proxy():
+    """Forward the language to the FastAPI indices-listing endpoint."""
+    lang = request.args.get("lang")
+    try:
+        resp = httpx.get(
+            f"{SEARCH_API_URL}/api/indices",
+            params={"lang": lang} if lang else None,
+            timeout=PROXY_TIMEOUT_SECONDS,
+        )
+    except httpx.RequestError as exc:
+        return jsonify({"success": False, "message": f"search-api unreachable: {exc}"}), 502
+    return (resp.text, resp.status_code, {"Content-Type": resp.headers.get("Content-Type", "application/json")})
+
+
 @search_bp.route("/api/rag-proxy", methods=["POST"])
 def rag_proxy():
     """Forward the JSON body to the FastAPI RAG endpoint."""

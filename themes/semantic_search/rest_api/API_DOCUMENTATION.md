@@ -8,7 +8,28 @@ Swagger UI: <http://localhost:8001/docs>.
 | Method | Path                | Purpose                              |
 | ------ | ------------------- | ------------------------------------ |
 | GET    | `/api/health`       | Liveness + uptime                    |
-| POST   | `/api/search`       | Unified search (4 modes, 2 languages)|
+| GET    | `/api/indices`      | List existing indices for a language |
+| POST   | `/api/search`       | Unified search (5 modes, 2 languages)|
+| POST   | `/api/facets`       | Whole-index facets for an index      |
+| POST   | `/api/rag`          | Retrieval-augmented generation       |
+
+## `GET /api/indices`
+
+Lists the concrete indices that currently exist and match the
+`BLOG_INDEX_{EN,FR}` patterns of the requested language. Used by the UI to
+populate the index selector.
+
+```
+GET /api/indices?lang=fr
+→ { "indices": ["crawl-semantic-fr-elastic-search-labs", "crawl-semantic-m3-fr-…"] }
+```
+
+| Param | Required | Notes                    |
+| ----- | -------- | ------------------------ |
+| lang  | yes      | `en` or `fr`             |
+
+Returns a (possibly empty) `index:asc`-sorted list. `503` if the ES client is
+not initialised, `500` on a listing failure.
 
 ## `POST /api/search`
 
@@ -34,8 +55,14 @@ Swagger UI: <http://localhost:8001/docs>.
 | query   | string  | yes      | —        | 1–2000 chars                                                           |
 | lang    | string  | no       | `auto`   | `auto` ⇒ `lang_ident_model_1`; can be forced to `en` or `fr`           |
 | mode    | string  | no       | `hybrid` | `bm25`, `bm25_rerank`, `semantic`, `hybrid`                            |
-| size    | int     | no       | 10       | 1–50                                                                   |
+| size    | int     | no       | 10       | ≥ 1 (UI offers 10/20/30/40/50/100)                                     |
 | filters | object  | no       | —        | All filter fields are optional; combined with AND                      |
+| index   | string  | no       | —        | Concrete index to query; must match a `BLOG_INDEX_{lang}` pattern (else 400). Omitted ⇒ all patterns joined as a multi-target |
+
+The same optional `index` field is accepted by `POST /api/facets` and
+`POST /api/rag`, with the same validation. On `/api/facets`, `query` is now
+optional: omitted ⇒ facets are computed over the **whole index** (`match_all`),
+which is how the UI loads them once per index selection.
 
 ### Response
 
@@ -68,8 +95,11 @@ Swagger UI: <http://localhost:8001/docs>.
 | `semantic`    | `semantic` query on `body_semantic` (ELSER for en, multilingual-E5 for fr)                              |
 | `hybrid`      | `rrf` retriever over [BM25 standard, semantic standard]; rank_window=50, rank_constant=60               |
 
-Index pick is implicit: `BLOG_INDEX_EN` (default `crawl-semantic-en-*`) for
-`lang=en`, `BLOG_INDEX_FR` (default `crawl-semantic-fr-*`) for `lang=fr`.
+Index selection is **explicit**: `BLOG_INDEX_{EN,FR}` are JSON arrays of index
+names/glob patterns. The UI picks a **language**, calls `GET /api/indices` to
+list the concrete indices matching that language's patterns, and sends the
+chosen one as `index`. When `index` is omitted (direct API), every pattern is
+joined into a multi-target search string.
 `rerank-fr` is only created if `make crawl-setup-rerank-fr` has been run (Eland
 import — see `elasticsearch/README.md`).
 

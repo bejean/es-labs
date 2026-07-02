@@ -24,9 +24,10 @@ class SemanticRetriever(BaseSemanticSearch):
         lang: str,
         size: int = 10,
         filters: Optional[Dict[str, Any]] = None,
+        index: Optional[str] = None,
         debug: bool = False,
     ) -> Tuple[List[Dict[str, Any]], int]:
-        index = self._index_for(lang)
+        index = self._index_for(lang, index)
         body = {
             "size": size,
             "query": build_semantic_query(query, self._build_filters(filters)),

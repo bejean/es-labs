@@ -20,6 +20,7 @@ class SearchRequest(BaseModel):
     mode: Mode = "hybrid"
     size: int = Field(10, ge=1)
     filters: Optional[SearchFilters] = None
+    index: Optional[str] = None
     debug: bool = False
 
 
@@ -48,6 +49,7 @@ class RagRequest(BaseModel):
     retrieval_mode: Mode = "hybrid_rerank"
     size: int = Field(5, ge=1)
     filters: Optional[SearchFilters] = None
+    index: Optional[str] = None
     instruction: Optional[str] = Field(None, max_length=2000)
     system_prompt: Optional[str] = Field(None, max_length=4000)
     model: Optional[str] = Field(None, max_length=128)
@@ -75,9 +77,10 @@ class RagResponse(BaseModel):
 
 
 class FacetsRequest(BaseModel):
-    query: str = Field(..., min_length=1, max_length=2000)
+    query: Optional[str] = Field(None, max_length=2000)
     lang: Lang = "auto"
     filters: Optional[SearchFilters] = None
+    index: Optional[str] = None
 
 
 class FacetBucket(BaseModel):

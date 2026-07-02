@@ -1,4 +1,5 @@
 """Base class for the four blog search retrievers."""
+import json
 import logging
 import os
 import time
@@ -33,10 +34,36 @@ class BaseSemanticSearch(ABC):
         self.debug_steps: Optional[list] = None
 
     @staticmethod
-    def _index_for(lang: str) -> str:
-        if lang == "fr":
-            return os.environ.get("BLOG_INDEX_FR", "blog-fr")
-        return os.environ.get("BLOG_INDEX_EN", "blog-en")
+    def _index_patterns_for(lang: str) -> List[str]:
+        """Index names/glob patterns configured for ``lang`` (``BLOG_INDEX_{EN,FR}``).
+
+        The env value is a JSON array of names/patterns
+        (e.g. ``["crawl-semantic-*-fr-*"]``). A bare string is accepted for
+        backward compatibility with the former single-value form.
+        """
+        default = "blog-fr" if lang == "fr" else "blog-en"
+        raw = os.environ.get("BLOG_INDEX_FR" if lang == "fr" else "BLOG_INDEX_EN", default)
+        try:
+            parsed = json.loads(raw)
+        except (json.JSONDecodeError, TypeError):
+            parsed = raw
+        if isinstance(parsed, str):
+            patterns = [parsed]
+        else:
+            patterns = [str(p).strip() for p in parsed if str(p).strip()]
+        return patterns or [default]
+
+    @staticmethod
+    def _index_for(lang: str, index: Optional[str] = None) -> str:
+        """Resolve the ES search target for ``lang``.
+
+        When ``index`` is provided (a concrete index picked in the UI), it is
+        returned as-is. Otherwise every configured pattern is joined into a
+        multi-target string — keeps a working default for the direct API.
+        """
+        if index:
+            return index
+        return ",".join(BaseSemanticSearch._index_patterns_for(lang))
 
     @staticmethod
     def _filter_clauses_by_facet(filters: Optional[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
@@ -125,6 +152,7 @@ class BaseSemanticSearch(ABC):
         lang: str,
         size: int = 10,
         filters: Optional[Dict[str, Any]] = None,
+        index: Optional[str] = None,
         debug: bool = False,
     ) -> Tuple[List[Dict[str, Any]], int]:
         """Run a search and return ``(hits, total)``.
