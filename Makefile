@@ -277,7 +277,7 @@ crawl-status:      ## Simulate the 8 crawl-* patterns and list installed crawl-*
 	@echo "==> Installed crawl-* index templates" ;\
 	  curl -sS -u elastic:$(ES_PASSWORD) "http://localhost:9200/_index_template/crawl-*" ; echo
 
-crawl-diagnosis:   ## Check inference endpoints required by BLOG_INDEX_{EN,FR} indices (semantic_text + rerank modes) are available
+crawl-diagnosis:   ## Check inference endpoints required by CRAWL_INDEX_{EN,FR} indices (semantic_text + rerank modes) are available
 	@ES_URL=http://localhost:9200 ES_USER=elastic ES_PASSWORD=$(ES_PASSWORD) ENV_FILE=.env \
 	  python3 elasticsearch/scripts/diagnose-inference.py
 

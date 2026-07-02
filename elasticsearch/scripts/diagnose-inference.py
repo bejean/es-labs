@@ -2,7 +2,7 @@
 """Diagnose the inference endpoints the search stack needs for the configured indices.
 
 For each language it:
-  1. resolves the ``BLOG_INDEX_{EN,FR}`` patterns to the indices that exist on the
+  1. resolves the ``CRAWL_INDEX_{EN,FR}`` patterns to the indices that exist on the
      cluster (same resolution the app uses),
   2. reads each index mapping and collects the ``semantic_text`` fields'
      ``inference_id`` / ``search_inference_id`` (the endpoints *declared in the
@@ -15,7 +15,7 @@ then verifies every collected endpoint exists (``GET /_inference/<id>`` → 200)
 Exit code 0 = all available, 1 = at least one missing / resolution problem,
 2 = cluster unreachable.
 
-Stdlib only (host tool). Reads ``BLOG_INDEX_*`` from the real environment, else
+Stdlib only (host tool). Reads ``CRAWL_INDEX_*`` from the real environment, else
 from ENV_FILE (default ``./.env``). Pattern parsing mirrors
 ``BaseSemanticSearch._index_patterns_for``.
 """
@@ -107,9 +107,9 @@ def main() -> int:
     problems = False
 
     for lang in ("en", "fr"):
-        raw = env_value(f"BLOG_INDEX_{lang.upper()}")
-        patterns = parse_patterns(raw, f"blog-{lang}")
-        print(f"\n{BOLD}▸ {lang.upper()}{RESET}  BLOG_INDEX_{lang.upper()}={raw or '(unset)'}")
+        raw = env_value(f"CRAWL_INDEX_{lang.upper()}")
+        patterns = parse_patterns(raw, f"crawl-semantic-{lang}-*")
+        print(f"\n{BOLD}▸ {lang.upper()}{RESET}  CRAWL_INDEX_{lang.upper()}={raw or '(unset)'}")
         print(f"  patterns: {', '.join(patterns)}")
 
         try:
