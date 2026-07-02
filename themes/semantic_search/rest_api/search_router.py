@@ -71,7 +71,7 @@ def _resolve_index(lang: str, index: Optional[str]) -> str:
     """Return the concrete index to query for ``lang``.
 
     ``None`` → the configured multi-target default (direct API). A provided
-    ``index`` must match one of the ``BLOG_INDEX_{lang}`` patterns, else 400 —
+    ``index`` must match one of the ``CRAWL_INDEX_{lang}`` patterns, else 400 —
     prevents querying an arbitrary index through the API.
     """
     if not index:
@@ -87,7 +87,7 @@ def _resolve_index(lang: str, index: Optional[str]) -> str:
 
 @router.get("/api/indices")
 async def indices(lang: str = Query(..., pattern="^(en|fr)$")):
-    """List existing indices matching the ``BLOG_INDEX_{lang}`` patterns."""
+    """List existing indices matching the ``CRAWL_INDEX_{lang}`` patterns."""
     if _es_client is None:
         raise HTTPException(status_code=503, detail="Elasticsearch client not initialized")
     patterns = BaseSemanticSearch._index_patterns_for(lang)

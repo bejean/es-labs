@@ -16,7 +16,7 @@ Swagger UI: <http://localhost:8001/docs>.
 ## `GET /api/indices`
 
 Lists the concrete indices that currently exist and match the
-`BLOG_INDEX_{EN,FR}` patterns of the requested language. Used by the UI to
+`CRAWL_INDEX_{EN,FR}` patterns of the requested language. Used by the UI to
 populate the index selector.
 
 ```
@@ -57,7 +57,7 @@ not initialised, `500` on a listing failure.
 | mode    | string  | no       | `hybrid` | `bm25`, `bm25_rerank`, `semantic`, `hybrid`                            |
 | size    | int     | no       | 10       | ≥ 1 (UI offers 10/20/30/40/50/100)                                     |
 | filters | object  | no       | —        | All filter fields are optional; combined with AND                      |
-| index   | string  | no       | —        | Concrete index to query; must match a `BLOG_INDEX_{lang}` pattern (else 400). Omitted ⇒ all patterns joined as a multi-target |
+| index   | string  | no       | —        | Concrete index to query; must match a `CRAWL_INDEX_{lang}` pattern (else 400). Omitted ⇒ all patterns joined as a multi-target |
 
 The same optional `index` field is accepted by `POST /api/facets` and
 `POST /api/rag`, with the same validation. On `/api/facets`, `query` is now
@@ -95,7 +95,7 @@ which is how the UI loads them once per index selection.
 | `semantic`    | `semantic` query on `body_semantic` (ELSER for en, multilingual-E5 for fr)                              |
 | `hybrid`      | `rrf` retriever over [BM25 standard, semantic standard]; rank_window=50, rank_constant=60               |
 
-Index selection is **explicit**: `BLOG_INDEX_{EN,FR}` are JSON arrays of index
+Index selection is **explicit**: `CRAWL_INDEX_{EN,FR}` are JSON arrays of index
 names/glob patterns. The UI picks a **language**, calls `GET /api/indices` to
 list the concrete indices matching that language's patterns, and sends the
 chosen one as `index`. When `index` is omitted (direct API), every pattern is

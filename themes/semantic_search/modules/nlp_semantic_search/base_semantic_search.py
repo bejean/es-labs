@@ -35,14 +35,14 @@ class BaseSemanticSearch(ABC):
 
     @staticmethod
     def _index_patterns_for(lang: str) -> List[str]:
-        """Index names/glob patterns configured for ``lang`` (``BLOG_INDEX_{EN,FR}``).
+        """Index names/glob patterns configured for ``lang`` (``CRAWL_INDEX_{EN,FR}``).
 
         The env value is a JSON array of names/patterns
         (e.g. ``["crawl-semantic-*-fr-*"]``). A bare string is accepted for
         backward compatibility with the former single-value form.
         """
-        default = "blog-fr" if lang == "fr" else "blog-en"
-        raw = os.environ.get("BLOG_INDEX_FR" if lang == "fr" else "BLOG_INDEX_EN", default)
+        default = "crawl-semantic-fr-*" if lang == "fr" else "crawl-semantic-en-*"
+        raw = os.environ.get("CRAWL_INDEX_FR" if lang == "fr" else "CRAWL_INDEX_EN", default)
         try:
             parsed = json.loads(raw)
         except (json.JSONDecodeError, TypeError):
