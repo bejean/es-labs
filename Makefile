@@ -53,7 +53,7 @@ endef
 
 define SEARCH_URLS
 	@printf "    \033[36m%-20s\033[0m %s\n" "Search API" "http://localhost:8001 (docs /docs)"
-	@printf "    \033[36m%-20s\033[0m %s\n" "Search UI"  "http://localhost:5001"
+	@printf "    \033[36m%-20s\033[0m %s\n" "Search Web UI"  "http://localhost:5001"
 endef
 
 up-dev:            ## Start the dev stack (ES + Kibana + API + Web, hot-reload)

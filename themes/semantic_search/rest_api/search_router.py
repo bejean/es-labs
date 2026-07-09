@@ -10,6 +10,8 @@ from fastapi import APIRouter, HTTPException, Query
 from models import (
     FacetsRequest,
     FacetsResponse,
+    MarkSemanticRequest,
+    MarkSemanticResponse,
     RagRequest,
     RagResponse,
     SearchRequest,
@@ -165,6 +167,22 @@ async def search(req: SearchRequest):
 
     return SearchResponse(
         hits=hits, total=total, mode=req.mode, lang=lang, took_ms=took_ms, debug=debug
+    )
+
+
+@router.post("/api/mark-semantic", response_model=MarkSemanticResponse)
+async def mark_semantic(req: MarkSemanticRequest):
+    """Wrap the query's lexical matches in ``<mark>`` for one document's passages.
+
+    Case/accent/gender-number-lenient marking via a single ``_analyze`` call (no
+    ML, index-independent → no ``index`` needed). Called on demand by the UI when
+    the user expands a hit's full semantic passage.
+    """
+    if _es_client is None:
+        raise HTTPException(status_code=503, detail="Elasticsearch client not initialized")
+    lang = req.lang if req.lang != "auto" else "en"
+    return MarkSemanticResponse(
+        snippets=BaseSemanticSearch.mark_lexical(_es_client, lang, req.query, req.snippets)
     )
 
 

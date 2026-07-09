@@ -89,6 +89,21 @@ def search_proxy():
     return (resp.text, resp.status_code, {"Content-Type": resp.headers.get("Content-Type", "application/json")})
 
 
+@search_bp.route("/api/mark-semantic-proxy", methods=["POST"])
+def mark_semantic_proxy():
+    """Forward the JSON body to the FastAPI lexical-marking endpoint."""
+    payload = request.get_json(silent=True) or {}
+    try:
+        resp = httpx.post(
+            f"{SEARCH_API_URL}/api/mark-semantic",
+            json=payload,
+            timeout=PROXY_TIMEOUT_SECONDS,
+        )
+    except httpx.RequestError as exc:
+        return jsonify({"success": False, "message": f"search-api unreachable: {exc}"}), 502
+    return (resp.text, resp.status_code, {"Content-Type": resp.headers.get("Content-Type", "application/json")})
+
+
 @search_bp.route("/api/rag-models-proxy", methods=["GET"])
 def rag_models_proxy():
     """Forward the model listing for a server to the FastAPI RAG models endpoint."""

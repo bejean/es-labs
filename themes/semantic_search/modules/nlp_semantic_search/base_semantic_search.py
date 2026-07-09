@@ -1,4 +1,5 @@
 """Base class for the four blog search retrievers."""
+import bisect
 import json
 import logging
 import os
@@ -32,6 +33,34 @@ HIGHLIGHT_CFG_SEMANTIC = {
         **HIGHLIGHT_CFG["fields"],
         "body_semantic": {"type": "semantic", "number_of_fragments": 3, "order": "score"},
     },
+}
+
+
+# "Lexical lenient" ``_analyze`` chains used by ``mark_lexical`` to decide, term
+# by term, whether a passage shares *words* with the query (large sense: case-,
+# accent- and gender/number-insensitive). Validated on the cluster. Note: the
+# chain adds ``asciifolding`` — absent from the built-in index analyzer — so the
+# marking is deliberately a bit more tolerant than the index scoring (matches the
+# requested accent insensitivity). ``_analyze`` consumes no ML.
+ANALYZE_CHAIN_FR = {
+    "tokenizer": "standard",
+    "filter": [
+        "lowercase",
+        "asciifolding",
+        {"type": "elision", "articles": ["l", "d", "qu", "j", "n", "s", "t", "c", "m"],
+         "articles_case": True},
+        {"type": "stop", "stopwords": "_french_"},
+        {"type": "stemmer", "language": "light_french"},
+    ],
+}
+ANALYZE_CHAIN_EN = {
+    "tokenizer": "standard",
+    "filter": [
+        "lowercase",
+        "asciifolding",
+        {"type": "stop", "stopwords": "_english_"},
+        {"type": "stemmer", "language": "english"},
+    ],
 }
 
 
@@ -178,6 +207,76 @@ class BaseSemanticSearch(ABC):
         except Exception as exc:  # noqa: BLE001
             logger.warning("rerank scoring failed (%s) — hits left unscored", exc)
         return out
+
+    @staticmethod
+    def mark_lexical(es, lang: str, query: str, snippets: List[str]) -> List[str]:
+        """Wrap each snippet's query-term surface spans in ``<mark>`` via ``_analyze``.
+
+        Runs the language-appropriate lenient chain (``ANALYZE_CHAIN_{FR,EN}``)
+        over ``[query, *snippets]`` in a single ``_analyze`` call. With ``text`` as
+        an array, offsets come back global and continuous with a 1-char gap between
+        elements, so ``base_k = Σ(len of previous elements) + k`` maps every token
+        to its element. The query's stems are element 0; a snippet token whose stem
+        is one of them gets its surface span wrapped in ``<mark>`` in the raw text.
+
+        Tolerant like :meth:`rerank_scores`: any failure returns the snippets
+        unchanged (never a 500, silent fallback). ``_analyze`` consumes no ML.
+        """
+        if not snippets:
+            return snippets
+        chain = ANALYZE_CHAIN_FR if lang == "fr" else ANALYZE_CHAIN_EN
+        texts = [query, *snippets]
+        # Per-element base offset (one separator char between array elements).
+        bases: List[int] = []
+        acc = 0
+        for t in texts:
+            bases.append(acc)
+            acc += len(t) + 1
+        try:
+            resp = es.perform_request(
+                "POST",
+                "/_analyze",
+                headers={"accept": "application/json", "content-type": "application/json"},
+                body={**chain, "text": texts},
+            )
+            body = resp.body if hasattr(resp, "body") else resp
+            tokens = body.get("tokens", [])
+
+            def element_of(start: int) -> int:
+                return bisect.bisect_right(bases, start) - 1
+
+            query_stems = {
+                tok["token"] for tok in tokens if element_of(tok["start_offset"]) == 0
+            }
+            # (local_start, local_end) spans to mark, per snippet (element k → k-1).
+            spans: List[List[Tuple[int, int]]] = [[] for _ in snippets]
+            for tok in tokens:
+                k = element_of(tok["start_offset"])
+                if k >= 1 and tok["token"] in query_stems:
+                    base = bases[k]
+                    spans[k - 1].append((tok["start_offset"] - base, tok["end_offset"] - base))
+
+            out: List[str] = []
+            for snip, snip_spans in zip(snippets, spans):
+                if not snip_spans:
+                    out.append(snip)
+                    continue
+                parts: List[str] = []
+                cursor = 0
+                for s, e in sorted(snip_spans):
+                    if s < cursor:  # overlapping token — skip to keep marks well-formed
+                        continue
+                    parts.append(snip[cursor:s])
+                    parts.append("<mark>")
+                    parts.append(snip[s:e])
+                    parts.append("</mark>")
+                    cursor = e
+                parts.append(snip[cursor:])
+                out.append("".join(parts))
+            return out
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("lexical marking failed (%s) — snippets left unmarked", exc)
+            return snippets
 
     def _make_step(self, label, index, body, resp, *, final=False, limit=10):
         """Build one debug step from an executed ``_search`` response."""

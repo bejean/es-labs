@@ -116,9 +116,22 @@
         .hit .snippet mark { background: #fff3a8; padding: 0 .15rem; }
         .hit .meta .rerank { color: #7c3aed; font-weight: 600; }
         .hit .sem-matches { margin-top: .4rem; border-left: 3px solid var(--mode-semantic); background: #f0fdf4; padding: .3rem .5rem; border-radius: 3px; }
-        .hit .sem-matches-title { font-size: .66rem; text-transform: uppercase; letter-spacing: .03em; color: #15803d; margin-bottom: .2rem; }
+        .hit .sem-matches-head { display: flex; justify-content: space-between; align-items: center; gap: .5rem; margin-bottom: .2rem; }
+        .hit .sem-matches-title { font-size: .66rem; text-transform: uppercase; letter-spacing: .03em; color: #15803d; }
+        .hit .sem-mark-btn { font-size: .85rem; line-height: 1; padding: 0 .2rem; border: 0; background: none; color: #15803d; cursor: pointer; }
+        .hit .sem-mark-btn:hover { color: #0f5c2a; }
+        .hit .sem-mark-btn.active { color: #0f5c2a; }
+        .hit .sem-mark-btn:disabled { opacity: .4; cursor: wait; }
         .hit .sem-frag { font-size: .8rem; color: #1f2937; line-height: 1.35; margin: .15rem 0; }
         .hit .sem-frag + .sem-frag { border-top: 1px solid #dcfce7; padding-top: .15rem; }
+        .hit .sem-frag mark { background: #fff3a8; padding: 0 .15rem; }
+        .hit .sem-full { margin-top: .25rem; }
+        .hit .sem-full-frag { font-size: .78rem; color: #374151; line-height: 1.35; margin: .15rem 0; }
+        .hit .sem-full-frag + .sem-full-frag { border-top: 1px solid #dcfce7; padding-top: .15rem; }
+        .hit .sem-full-frag mark { background: #fff3a8; padding: 0 .15rem; }
+        .hit .sem-legend { font-size: .68rem; color: var(--muted); font-style: italic; margin-top: .3rem; }
+        .hit .sem-loading { font-size: .75rem; color: var(--muted); }
+        .hit .sem-error { font-size: .72rem; color: #b91c1c; margin-top: .2rem; }
         .empty, .error { padding: 1rem; color: var(--muted); font-size: .9rem; }
         .error { color: #b91c1c; }
         .mode-tag-bm25 { background: var(--mode-bm25); }
@@ -278,6 +291,10 @@ const resultsEl = document.getElementById("results");
 // Search context that produced the current columns; reused by per-column RAG buttons.
 let lastSearch = null;
 
+// Raw semantic passages per hit (key `${mode}:${id}`), filled in renderHits and
+// POSTed on demand to /api/mark-semantic-proxy. Cleared on each new submit.
+const semSnippets = new Map();
+
 function selectedModes() {
     return Array.from(document.querySelectorAll(".modes input:checked:not(#debug-mode)")).map(el => el.value);
 }
@@ -327,6 +344,78 @@ function renderSnippetWithMarks(text) {
     return parts.map(p => (p === "<mark>" || p === "</mark>") ? p : escapeHtml(p)).join("");
 }
 
+// Small FR+EN stopword list to drop empty words from the query terms.
+const CONDENSE_STOPWORDS = new Set([
+    "the","and","for","are","but","not","you","all","any","can","was","one","our","out","has","how","who","its","get",
+    "les","des","une","dans","pour","par","sur","pas","est","ont","aux","avec","son","ses","qui","que","une","aux",
+]);
+
+// Lowercase + strip accents (deburr) so term matching ignores diacritics.
+function deburr(text) {
+    return String(text == null ? "" : text).normalize("NFD").replace(/[̀-ͯ]/g, "");
+}
+
+// Distinct, deburred query terms (len ≥ 3, non-stopword) used to score/mark sentences.
+function condenseTerms(query) {
+    return [...new Set(
+        deburr(query).toLowerCase().split(/[^a-z0-9]+/)
+            .filter(t => t.length >= 3 && !CONDENSE_STOPWORDS.has(t))
+    )];
+}
+
+// Split into sentences on .!? boundaries, with a fallback to the whole text.
+function condenseSentences(text) {
+    return String(text).split(/(?<=[.!?])\s+/).map(s => s.trim()).filter(Boolean);
+}
+
+// Escape `text`, wrapping whole words that match a query term in <mark>.
+function condenseMark(text, terms) {
+    return String(text).split(/([^\p{L}\p{N}]+)/u).map(tok => {
+        if (!tok) return "";
+        const isWord = /[\p{L}\p{N}]/u.test(tok);
+        const norm = deburr(tok).toLowerCase();
+        if (isWord && terms.some(t => norm.includes(t))) return `<mark>${escapeHtml(tok)}</mark>`;
+        return escapeHtml(tok);
+    }).join("");
+}
+
+// Head of a chunk (~200 chars) used when there is no lexical overlap to mark.
+function condenseHead(text) {
+    const t = String(text).trim();
+    return { html: escapeHtml(t.length > 200 ? t.slice(0, 200).trim() + " …" : t), marked: false, score: 0 };
+}
+
+// Condense one semantic chunk to the sentence(s) carrying the query terms, marked.
+// Falls back gracefully (chunk head, no marks) when nothing overlaps lexically.
+function condenseSemantic(text, query) {
+    const MAX = 300;
+    if (!text) return { html: "", marked: false, score: 0 };
+    const terms = condenseTerms(query);
+    const sentences = condenseSentences(text);
+    if (!terms.length || !sentences.length) return condenseHead(text);
+    let bestIdx = 0, bestScore = -1;
+    sentences.forEach((s, i) => {
+        const ds = deburr(s).toLowerCase();
+        const score = terms.filter(t => ds.includes(t)).length;
+        if (score > bestScore) { bestScore = score; bestIdx = i; }
+    });
+    if (bestScore <= 0) return condenseHead(text);
+    let picked = sentences[bestIdx];
+    if (picked.length < 80 && bestIdx + 1 < sentences.length) picked += " " + sentences[bestIdx + 1];
+    if (picked.length > MAX) picked = picked.slice(0, MAX).trim() + " …";
+    return { html: condenseMark(picked, terms), marked: true, score: bestScore };
+}
+
+// Pick the chunk whose condensed extract carries the most query terms (ties → first, i.e. best ES score).
+function bestSemanticExtract(snippets, query) {
+    let best = null;
+    for (const s of snippets) {
+        const c = condenseSemantic(s, query);
+        if (!best || c.score > best.score) best = c;
+    }
+    return best || { html: "", marked: false, score: 0 };
+}
+
 function renderDebug(debug) {
     const steps = debug.steps || [];
     const stepsHtml = steps.map(step => {
@@ -370,14 +459,25 @@ function renderHits(column, data) {
     if (!data.hits.length) {
         body.innerHTML = `<div class="empty">No results.</div>`;
     } else {
+        // Stash each hit's raw semantic passages so the on-demand marking handler
+        // can POST them for this single document (keyed by mode:id).
+        data.hits.forEach(h => {
+            if (h.semantic_snippets && h.semantic_snippets.length) {
+                semSnippets.set(`${data.mode}:${h.id}`, h.semantic_snippets);
+            }
+        });
         body.innerHTML = data.hits.map(h => `
         <div class="hit">
             <div class="title">${h.url ? `<a href="${escapeHtml(h.url)}" target="_blank" rel="noopener">${escapeHtml(h.title || h.url)}</a>` : escapeHtml(h.title || h.id)}</div>
             <div class="meta">score=${h.score.toFixed(3)}${h.rerank_score != null ? ` · <span class="rerank">rerank=${h.rerank_score.toFixed(2)}</span>` : ""}${h.author ? ` · ${escapeHtml(h.author.join(", "))}` : ""}${h.publication_date ? ` · ${escapeHtml(h.publication_date)}` : ""}</div>
             <div class="snippet">${renderSnippetWithMarks(h.snippet)}</div>
-            ${(h.semantic_snippets && h.semantic_snippets.length) ? `<div class="sem-matches">
-                <div class="sem-matches-title">Correspondances sémantiques</div>
-                ${h.semantic_snippets.map(s => `<div class="sem-frag">${escapeHtml(s)}</div>`).join("")}
+            ${(h.semantic_snippets && h.semantic_snippets.length) ? `<div class="sem-matches" data-sem-key="${escapeHtml(data.mode + ':' + h.id)}">
+                <div class="sem-matches-head">
+                    <span class="sem-matches-title">Correspondance sémantique</span>
+                    <button type="button" class="sem-mark-btn" title="Voir le passage complet et surligner les correspondances">🔍</button>
+                </div>
+                <div class="sem-frag">${bestSemanticExtract(h.semantic_snippets, lastSearch ? lastSearch.query : "").html}</div>
+                <div class="sem-full" hidden></div>
             </div>` : ""}
         </div>`).join("");
     }
@@ -663,7 +763,73 @@ async function runColumnRag(mode) {
     updateRagButtons();
 }
 
+const SEM_LEGEND = "termes communs avec la requête surlignés ; aucun surlignage = correspondance purement sémantique";
+
+// Toggle a hit's full semantic passage with on-demand lexical marking. First
+// open → one POST /api/mark-semantic-proxy for this single document, then hide
+// the partial extract and show the marked full passage + legend. Result cached;
+// re-open reuses it, re-click folds back to the partial extract.
+async function toggleSemFull(container) {
+    const frag = container.querySelector(".sem-frag");
+    const full = container.querySelector(".sem-full");
+    const btn = container.querySelector(".sem-mark-btn");
+    if (container.classList.contains("sem-open")) {
+        container.classList.remove("sem-open");
+        full.hidden = true;
+        if (frag) frag.hidden = false;
+        btn.classList.remove("active");
+        return;
+    }
+    // Expand — reuse cached marked content when already fetched (no re-call).
+    if (container.dataset.semLoaded === "1") {
+        container.classList.add("sem-open");
+        if (frag) frag.hidden = true;
+        full.hidden = false;
+        btn.classList.add("active");
+        return;
+    }
+    const snippets = semSnippets.get(container.dataset.semKey) || [];
+    if (!lastSearch || !snippets.length) return;
+    const prevErr = container.querySelector(".sem-error");
+    if (prevErr) prevErr.remove();
+    btn.disabled = true;
+    container.classList.add("sem-open");
+    btn.classList.add("active");
+    if (frag) frag.hidden = true;
+    full.hidden = false;
+    full.innerHTML = `<div class="sem-loading">Analyse…</div>`;
+    let marked = null;
+    try {
+        const r = await fetch("/api/mark-semantic-proxy", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ query: lastSearch.query, lang: lastSearch.lang, snippets }),
+        });
+        if (r.ok) marked = (await r.json()).snippets;
+    } catch (e) { /* handled below */ }
+    if (!marked) {
+        // Keep the partial extract; surface a small inline notice.
+        container.classList.remove("sem-open");
+        btn.classList.remove("active");
+        btn.disabled = false;
+        full.hidden = true;
+        full.innerHTML = "";
+        if (frag) frag.hidden = false;
+        const note = document.createElement("div");
+        note.className = "sem-error";
+        note.textContent = "Marquage indisponible.";
+        container.appendChild(note);
+        return;
+    }
+    full.innerHTML = marked.map(s => `<div class="sem-full-frag">${renderSnippetWithMarks(s)}</div>`).join("")
+        + `<div class="sem-legend">${escapeHtml(SEM_LEGEND)}</div>`;
+    container.dataset.semLoaded = "1";
+    btn.disabled = false;
+}
+
 resultsEl.addEventListener("click", (e) => {
+    const semBtn = e.target.closest(".sem-mark-btn");
+    if (semBtn) { toggleSemFull(semBtn.closest(".sem-matches")); return; }
     const btn = e.target.closest(".rag-btn");
     if (btn) runColumnRag(btn.dataset.mode);
 });
@@ -700,6 +866,7 @@ form.addEventListener("submit", async (e) => {
     }
     resultsEl.style.setProperty("--cols", modes.length);
     resultsEl.innerHTML = modes.map(renderColumn).join("");
+    semSnippets.clear();
     updateRagButtons();
     goButton.disabled = true;
 

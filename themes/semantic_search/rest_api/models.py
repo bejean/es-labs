@@ -47,6 +47,16 @@ class SearchResponse(BaseModel):
     debug: Optional[Dict] = None
 
 
+class MarkSemanticRequest(BaseModel):
+    query: str = Field(..., min_length=1, max_length=2000)
+    lang: Lang = "auto"
+    snippets: List[str] = Field(..., max_length=20)
+
+
+class MarkSemanticResponse(BaseModel):
+    snippets: List[str]
+
+
 class RagRequest(BaseModel):
     query: str = Field(..., min_length=1, max_length=2000)
     lang: Lang = "auto"

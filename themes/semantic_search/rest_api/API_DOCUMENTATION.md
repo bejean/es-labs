@@ -10,6 +10,7 @@ Swagger UI: <http://localhost:8001/docs>.
 | GET    | `/api/health`       | Liveness + uptime                    |
 | GET    | `/api/indices`      | List existing indices for a language |
 | POST   | `/api/search`       | Unified search (5 modes, 2 languages)|
+| POST   | `/api/mark-semantic`| Highlight the query's lexical matches in one doc's passages |
 | POST   | `/api/facets`       | Whole-index facets for an index      |
 | POST   | `/api/rag`          | Retrieval-augmented generation       |
 
@@ -127,3 +128,49 @@ import — see `elasticsearch/README.md`).
   avoid CORS and centralise auth surface.
 - `body_semantic` is excluded from `_source` to keep payloads small (it can
   reach tens of KB per document).
+
+## `POST /api/mark-semantic`
+
+Wraps the query's **lexical matches** in `<mark>` for a single document's
+`semantic_snippets`. Lets the UI show, passage by passage, whether a semantic hit
+actually shares *words* with the query (large sense: case-, accent- and
+gender/number-insensitive) or is a pure sense match — **no highlight anywhere ⇒
+purely semantic**.
+
+Called **on demand, per document** (when the user expands a hit's full passage);
+`POST /api/search` returns no marks upfront.
+
+### Request body
+
+```json
+{
+  "query":    "réforme des retraites",
+  "lang":     "fr",
+  "snippets": ["La retraite et les réformes nationales du château."]
+}
+```
+
+| Field    | Type     | Required | Default | Notes                                            |
+| -------- | -------- | -------- | ------- | ------------------------------------------------ |
+| query    | string   | yes      | —       | 1–2000 chars                                      |
+| lang     | string   | no       | `auto`  | `auto` ⇒ `en`; can be forced to `en` or `fr`     |
+| snippets | string[] | yes      | —       | ≤ 20 passages (the hit's `semantic_snippets`)    |
+
+### Response
+
+```json
+{ "snippets": ["La <mark>retraite</mark> et les <mark>réformes</mark> nationales du château."] }
+```
+
+Each returned snippet is the input with `<mark>…</mark>` around every surface span
+whose stem matches a query stem. Implementation: one index-independent `_analyze`
+call (chain `standard` + `lowercase` + `asciifolding` + `stop` + `stemmer` [+
+`elision` FR]) over `[query, *snippets]`, remapping global offsets back to each
+passage. `_analyze` consumes **no ML** (no `index` field is needed).
+
+The chain adds `asciifolding` (absent from the built-in index analyzer), so the
+marking is deliberately a bit more tolerant than the index scoring (accent
+insensitivity, by design).
+
+Tolerant: any `_analyze` failure returns the snippets **unmarked** (never a 500).
+`503` if the ES client is not initialised.
