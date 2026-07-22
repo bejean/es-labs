@@ -219,12 +219,45 @@ def list_servers() -> Dict[str, Any]:
     return {"servers": servers, "default": default}
 
 
-def models_for_server(server_id: Optional[str]) -> List[Dict[str, Any]]:
+def _remote_models_for(provider: str) -> List[Dict[str, Any]]:
+    """Catalog entries for a remote ``provider`` (``available`` reflects its key)."""
+    out = []
+    for entry in load_remote_catalog():
+        if entry.get("provider") == provider:
+            out.append({
+                "id": entry["id"],
+                "label": entry.get("label", entry["id"]),
+                "provider": entry.get("provider", "remote"),
+                "available": bool(os.environ.get(entry.get("api_key_env", ""))),
+            })
+    return out
+
+
+def models_for_server(server_id: Optional[str], kind: Optional[str] = None) -> List[Dict[str, Any]]:
     """Selectable models for one server (no secrets).
 
-    An Ollama/vLLM server id → models discovered on that host. Otherwise the id
-    is treated as a remote provider → its catalog entries. Empty → default Ollama.
+    Identity is ``(kind, id)``: a server id is only unique *within* its kind, so
+    when ``kind`` is provided we dispatch on it — a shared id (e.g. the same
+    label across Ollama/vLLM/llama.cpp) can no longer shadow another backend.
+    Without ``kind`` we fall back to id-only probing (backward-compatible direct
+    API use). Empty id → default Ollama server.
     """
+    local = {
+        "ollama": (ollama_servers, discover_ollama_models),
+        "vllm": (vllm_servers, discover_vllm_models),
+        "llamacpp": (llamacpp_servers, discover_llamacpp_models),
+    }
+    if kind in local:
+        servers_fn, discover = local[kind]
+        servers = {s["id"]: s for s in servers_fn()}
+        if not server_id:
+            server_id = next(iter(servers), "")
+        if server_id in servers:
+            return discover(servers[server_id]["root"])
+        return []
+    if kind == "remote":
+        return _remote_models_for(server_id or "")
+
     servers = {s["id"]: s for s in ollama_servers()}
     vservers = {s["id"]: s for s in vllm_servers()}
     lservers = {s["id"]: s for s in llamacpp_servers()}
@@ -236,16 +269,7 @@ def models_for_server(server_id: Optional[str]) -> List[Dict[str, Any]]:
         return discover_vllm_models(vservers[server_id]["root"])
     if server_id in lservers:
         return discover_llamacpp_models(lservers[server_id]["root"])
-    out = []
-    for entry in load_remote_catalog():
-        if entry.get("provider") == server_id:
-            out.append({
-                "id": entry["id"],
-                "label": entry.get("label", entry["id"]),
-                "provider": entry.get("provider", "remote"),
-                "available": bool(os.environ.get(entry.get("api_key_env", ""))),
-            })
-    return out
+    return _remote_models_for(server_id or "")
 
 
 def resolve_model(model_id: Optional[str], server_id: Optional[str] = None) -> Tuple[str, str, str]:

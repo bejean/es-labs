@@ -251,7 +251,7 @@
                 {% if sgroup %}
                 <optgroup label="{{ kind_labels[kind] }}">
                     {% for s in sgroup %}
-                    <option value="{{ s.id }}"{% if not s.available %} disabled{% endif %}{% if s.id == rag_default_server %} selected{% endif %}>{{ s.label }}{% if not s.available %} (clé manquante){% endif %}</option>
+                    <option value="{{ s.id }}" data-kind="{{ s.kind }}"{% if not s.available %} disabled{% endif %}{% if s.id == rag_default_server %} selected{% endif %}>{{ s.label }}{% if not s.available %} (clé manquante){% endif %}</option>
                     {% endfor %}
                 </optgroup>
                 {% endif %}
@@ -704,9 +704,13 @@ async function runRag(query, lang, index, mode, filters, instruction, systemProm
 const PROVIDER_LABELS = { ollama: "Ollama (local)", vllm: "vLLM (local)", llamacpp: "llama.cpp (local)", openai: "OpenAI", gemini: "Gemini", anthropic: "Anthropic" };
 
 // Re-populate #rag-model with the models available on the chosen server (AJAX).
-async function populateModels(serverId) {
+async function populateModels(serverId, kind) {
     const select = document.getElementById("rag-model");
-    const url = "/api/rag-models-proxy" + (serverId ? "?server=" + encodeURIComponent(serverId) : "");
+    const params = new URLSearchParams();
+    if (serverId) params.set("server", serverId);
+    if (kind) params.set("kind", kind);
+    const qs = params.toString();
+    const url = "/api/rag-models-proxy" + (qs ? "?" + qs : "");
     let models = [];
     try {
         const r = await fetch(url);
@@ -726,7 +730,10 @@ async function populateModels(serverId) {
     select.innerHTML = html;
 }
 
-document.getElementById("rag-server").addEventListener("change", (e) => populateModels(e.target.value));
+document.getElementById("rag-server").addEventListener("change", (e) => {
+    const opt = e.target.selectedOptions[0];
+    populateModels(e.target.value, opt ? opt.dataset.kind : undefined);
+});
 
 // Initial (config-baked) system prompt, captured once for the reset icon.
 const DEFAULT_SYSTEM_PROMPT = document.getElementById("rag-system").value;

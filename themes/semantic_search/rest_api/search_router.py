@@ -273,9 +273,13 @@ async def rag_servers():
 
 
 @router.get("/api/rag/models")
-async def rag_models(server: Optional[str] = Query(None)):
-    """Selectable RAG models for ``server`` (Ollama host or provider) + env default."""
-    return {"default": LLM_MODEL, "models": models_for_server(server)}
+async def rag_models(server: Optional[str] = Query(None), kind: Optional[str] = Query(None)):
+    """Selectable RAG models for ``(kind, server)`` + env default.
+
+    ``kind`` disambiguates a server id shared across backends (Ollama/vLLM/
+    llama.cpp/remote); omitted → id-only probing (backward compatible).
+    """
+    return {"default": LLM_MODEL, "models": models_for_server(server, kind)}
 
 
 @router.post("/api/facets", response_model=FacetsResponse)

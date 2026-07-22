@@ -48,11 +48,16 @@ def _fetch_servers() -> dict:
         return {"servers": [], "default": ""}
 
 
-def _fetch_models(server: str = None) -> dict:
-    """Fetch the selectable RAG models for ``server`` from the API (at render)."""
+def _fetch_models(server: str = None, kind: str = None) -> dict:
+    """Fetch the selectable RAG models for ``(kind, server)`` from the API (at render)."""
+    params = {}
+    if server:
+        params["server"] = server
+    if kind:
+        params["kind"] = kind
     try:
         r = httpx.get(f"{SEARCH_API_URL}/api/rag/models",
-                      params={"server": server} if server else None,
+                      params=params or None,
                       timeout=DEFAULT_PROMPT_TIMEOUT_SECONDS)
         r.raise_for_status()
         data = r.json()
@@ -65,7 +70,9 @@ def _fetch_models(server: str = None) -> dict:
 @search_bp.route("/")
 def index():
     servers = _fetch_servers()
-    models = _fetch_models(servers["default"])
+    default_kind = next((s["kind"] for s in servers["servers"]
+                         if s["id"] == servers["default"]), None)
+    models = _fetch_models(servers["default"], default_kind)
     return render_template("index.html", api_base=SEARCH_API_URL,
                            default_system_prompt=_fetch_default_system_prompt(),
                            rag_servers=servers["servers"],
@@ -108,10 +115,16 @@ def mark_semantic_proxy():
 def rag_models_proxy():
     """Forward the model listing for a server to the FastAPI RAG models endpoint."""
     server = request.args.get("server")
+    kind = request.args.get("kind")
+    params = {}
+    if server:
+        params["server"] = server
+    if kind:
+        params["kind"] = kind
     try:
         resp = httpx.get(
             f"{SEARCH_API_URL}/api/rag/models",
-            params={"server": server} if server else None,
+            params=params or None,
             timeout=PROXY_TIMEOUT_SECONDS,
         )
     except httpx.RequestError as exc:
