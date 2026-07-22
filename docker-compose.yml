@@ -25,12 +25,14 @@ services:
       - xpack.license.self_generated.type=trial
       - xpack.ml.use_auto_machine_memory_percent=true
       - ES_JAVA_OPTS=-Xms2g -Xmx2g
+      - path.repo=/backup
     ulimits:
       memlock:
         soft: -1
         hard: -1
     volumes:
       - es-data:/usr/share/elasticsearch/data
+      - es-backup:/backup
     ports:
       - "9200:9200"
     # Reach the external embedding service (llamacpp-embed) published on the host:
@@ -263,6 +265,8 @@ services:
 volumes:
   es-data:
     name: ${PROJECT_NAME}-es-data
+  es-backup:
+    name: ${PROJECT_NAME}-es-backup
   kibana-data:
     name: ${PROJECT_NAME}-kibana-data
   hf-cache:

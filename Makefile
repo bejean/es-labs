@@ -12,6 +12,14 @@ CONCURRENT  ?=
 REFRESH_INTERVAL ?=
 PROJECT_NAME ?= eslabs
 
+# Backup / Restore (override on the command line)
+ES_URL          ?= http://localhost:9200
+KBN_URL         ?= http://localhost:5601
+SNAPSHOT_REPO   ?= backup
+REPO_PATH       ?= /backup
+INDICES         ?= crawl-*
+ARTIFACTS_DIR   ?= ./backup-artifacts
+
 # Force bash so interactive prompts get readline (backspace, arrows, paste).
 SHELL := /bin/bash
 
@@ -24,7 +32,8 @@ SHELL := /bin/bash
         search-logs \
         crawl-setup-minimal crawl-setup-ner crawl-setup-semantic crawl-setup-rerank-fr crawl-setup-bge-m3 \
         crawl-status crawl-diagnosis crawl-backfill-rerank-text crawl-reset crawl-reset-inference \
-        index crawl crawl-test-url crawl-post-process stack-reset-elastic stack-reset-all
+        index crawl crawl-test-url crawl-post-process stack-reset-elastic stack-reset-all \
+        stack-backup-elastic stack-restore-elastic
 
 # === General ===================================================================
 help:              ## List available targets, grouped by theme
@@ -248,8 +257,8 @@ crawl-setup-rerank-fr: ## Import BAAI/bge-reranker-v2-m3 via Eland (1ʳᵉ fois)
 	fi
 	@echo
 
-crawl-setup-bge-m3: ## (Re)create the EXTERNAL bge-m3 endpoint (openai → llamacpp-embed:8090); drops the old internal Eland backend (powers crawl-semantic-m3-{en,fr}-*)
-	@echo "==> [1/3] Assert the embedding service returns 1024-dim vectors (llamacpp-embed must be healthy)"
+crawl-setup-bge-m3: ## (Re)create the EXTERNAL bge-m3 endpoint (openai → llamacpp-embed:8090); drops the old internal Eland backend; + installs the m3 templates (crawler-mappings-semantic-m3-{en,fr} + crawl-{en,fr}-semantic-m3-template) (powers crawl-semantic-m3-{en,fr}-*)
+	@echo "==> [1/4] Assert the embedding service returns 1024-dim vectors (llamacpp-embed must be healthy)"
 	@dims=$$(curl -sS http://localhost:8090/v1/embeddings \
 	    -H 'Content-Type: application/json' \
 	    -d '{"input":"contrat à durée déterminée","model":"bge-m3"}' \
@@ -259,14 +268,28 @@ crawl-setup-bge-m3: ## (Re)create the EXTERNAL bge-m3 endpoint (openai → llama
 	    exit 1 ; \
 	  fi ; \
 	  echo "    OK: 1024 dims"
-	@echo "==> [2/3] Remove any old INTERNAL bge-m3 backend (endpoint + Eland trained model) — service type changes elasticsearch→openai, so no in-place _update"
+	@echo "==> [2/4] Remove any old INTERNAL bge-m3 backend (endpoint + Eland trained model) — service type changes elasticsearch→openai, so no in-place _update"
 	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/text_embedding/bge-m3?force=true" ; echo
 	-curl -sS -X POST   -u elastic:$(ES_PASSWORD) "http://localhost:9200/_ml/trained_models/baai__bge-m3/deployment/_stop?force=true" ; echo
 	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_ml/trained_models/baai__bge-m3" ; echo
-	@echo "==> [3/3] Create the external bge-m3 endpoint (openai → infer-host:8090 via dns-infer; ES validates by calling the service now)"
+	@echo "==> [3/4] Create the external bge-m3 endpoint (openai → infer-host:8090 via dns-infer; ES validates by calling the service now)"
 	curl -sS -X PUT "http://localhost:9200/_inference/text_embedding/bge-m3?timeout=5m" \
 	    -u elastic:$(ES_PASSWORD) -H 'Content-Type: application/json' \
 	    --data-binary @elasticsearch/inference-endpoints/bge-m3.json --fail-with-body
+	@echo
+	@echo "==> [4/4] Install the m3 templates (now that bge-m3 exists, the semantic_text bbq_hnsw index_options validate)"
+	curl -sS -X PUT "http://localhost:9200/_component_template/crawler-mappings-semantic-m3-en" \
+	    -u elastic:$(ES_PASSWORD) -H 'Content-Type: application/json' \
+	    --data-binary @elasticsearch/components/crawler-mappings-semantic-m3-en.json --fail-with-body ; echo
+	curl -sS -X PUT "http://localhost:9200/_component_template/crawler-mappings-semantic-m3-fr" \
+	    -u elastic:$(ES_PASSWORD) -H 'Content-Type: application/json' \
+	    --data-binary @elasticsearch/components/crawler-mappings-semantic-m3-fr.json --fail-with-body ; echo
+	curl -sS -X PUT "http://localhost:9200/_index_template/crawl-en-semantic-m3-template" \
+	    -u elastic:$(ES_PASSWORD) -H 'Content-Type: application/json' \
+	    --data-binary @elasticsearch/index-templates/crawl-en-semantic-m3-template.json --fail-with-body ; echo
+	curl -sS -X PUT "http://localhost:9200/_index_template/crawl-fr-semantic-m3-template" \
+	    -u elastic:$(ES_PASSWORD) -H 'Content-Type: application/json' \
+	    --data-binary @elasticsearch/index-templates/crawl-fr-semantic-m3-template.json --fail-with-body ; echo
 	@echo
 
 crawl-status:      ## Simulate the 8 crawl-* patterns and list installed crawl-* templates
@@ -332,3 +355,18 @@ stack-reset-all:   ## Stop containers and DELETE volumes (model cache + ES data 
 	@printf "\033[31mWARNING\033[0m: this will DELETE all named volumes.\n"
 	@read -e -r -p "Type 'yes' to continue: " ans && [ "$$ans" = "yes" ] || (echo "Aborted." && exit 1)
 	$(COMPOSE_DEV) down -v
+
+# === Backup / Restore ===========================================================
+# Comprehensive backup (snapshot + config bundle), surgical indices-only restore.
+# Requires the path.repo=/backup + es-backup compose wiring to be applied.
+stack-backup-elastic:  ## Snapshot (crawl-*) + export templates/inference/pipelines/dataviews — no destruction
+	ES_URL=$(ES_URL) ES_USER=elastic ES_PASSWORD=$(ES_PASSWORD) KBN_URL=$(KBN_URL) \
+	  SNAPSHOT_REPO=$(SNAPSHOT_REPO) REPO_PATH=$(REPO_PATH) INDICES='$(INDICES)' \
+	  ARTIFACTS_DIR=$(ARTIFACTS_DIR) \
+	  bash elasticsearch/scripts/stack-backup-elastic.sh
+
+stack-restore-elastic: ## Repopulate a NEW cluster in dependency order (trial→inference→indices→dataviews)
+	ES_URL=$(ES_URL) ES_USER=elastic ES_PASSWORD=$(ES_PASSWORD) KBN_URL=$(KBN_URL) \
+	  SNAPSHOT_REPO=$(SNAPSHOT_REPO) REPO_PATH=$(REPO_PATH) \
+	  ARTIFACTS_DIR=$(ARTIFACTS_DIR) MAKE='$(MAKE)' \
+	  bash elasticsearch/scripts/stack-restore-elastic.sh

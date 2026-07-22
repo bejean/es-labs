@@ -162,6 +162,114 @@ Open <http://localhost:5001>. Functional details: see
 [`themes/semantic_search/rest_api/API_DOCUMENTATION.md`](themes/semantic_search/rest_api/API_DOCUMENTATION.md)
 and `REFERENCE_GUIDE.md` §2.5.
 
+## Backup / Restore (Elasticsearch)
+
+Two Make targets capture and repopulate everything that must survive a manual
+volume wipe (a *new* cluster with a different UUID):
+
+```bash
+make stack-backup-elastic        # snapshot crawl-* + export config bundle (non-destructive)
+make stack-restore-elastic       # rebuild a fresh cluster in dependency order
+```
+
+**Prerequisite** — the snapshot repository lives on a filesystem path shared with
+the ES container. The `path.repo=/backup` env var and the `es-backup:/backup`
+volume must be present in `docker-compose.yml` (already wired; apply with
+`make up-dev` after pulling) before either target works. The named volume is
+created `root:root` by Docker, but Elasticsearch runs as uid 1000 / gid 0 and
+cannot write there until it is made group-writable — once, after the volume is
+first created:
+
+```bash
+docker exec -u 0 $(docker ps -qf name=elasticsearch) sh -c 'chown 1000:0 /backup && chmod 2775 /backup'
+```
+
+Overridable variables (defaults match the repo, TLS off):
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `ES_URL` | `http://localhost:9200` | Elasticsearch base URL |
+| `KBN_URL` | `http://localhost:5601` | Kibana base URL (data-view export/import) |
+| `SNAPSHOT_REPO` | `backup` | fs snapshot repository name |
+| `REPO_PATH` | `/backup` | `path.repo` location inside the ES container |
+| `INDICES` | `crawl-*` | index pattern to snapshot |
+| `ARTIFACTS_DIR` | `./backup-artifacts` | output bundle (git-ignored) |
+
+**Comprehensive backup, surgical restore.** The backup takes a *complete*
+snapshot (`include_global_state:true`, all feature states) and writes an audit
+bundle to `ARTIFACTS_DIR/` (`component_templates.json`, `index_templates.json`,
+`inference.json`, `pipelines.json`, `dataviews.ndjson`, `manifest.json`). The
+restore is deliberately **indices-only** (`include_global_state:false`): it
+rebuilds templates, the `rerank-text` pipeline and all 5 inference endpoints from
+the authoritative repo JSON via the canonical `crawl-setup-semantic` /
+`crawl-setup-rerank-fr` / `crawl-setup-bge-m3` targets, then restores just the
+`crawl-*` data. Replaying the snapshot's global state would clobber those
+freshly-created endpoints (and re-import the redacted `bge-m3` config), so it is
+skipped. Restore order is non-negotiable: trial license → inference endpoints →
+deployment-readiness gate → data indices → Kibana data views. The external
+`bge-m3` endpoint validates against `llamacpp-embed:8090` at creation time, so
+that service must be up before restoring (`cd ollama && make up`).
+
+`make stack-restore-elastic` is idempotent — re-running it deletes and restores
+the target indices again.
+
+### Cycle complet backup → reset → restore
+
+Enchaînement copier-coller pour repartir d'un cluster vierge (nouvel UUID, trial
+renouvelé) sans perdre les données. **Ce qui survit au reset :** le volume
+`eslabs-es-backup` (le snapshot, monté sur `/backup`), les caches modèles, et le
+répertoire hôte `./backup-artifacts/` (manifest + data views). `stack-reset-elastic`
+ne supprime **que** `eslabs-es-data` + `eslabs-kibana-data`. À ne **pas** confondre
+avec `stack-reset-all`, qui détruit *tous* les volumes — y compris `es-backup` et le
+fix de permissions `/backup` — et rend donc la restauration impossible.
+
+**0. Prérequis (une fois).** Wiring compose appliqué (`path.repo=/backup` +
+volume `es-backup:/backup`, déjà dans `docker-compose.yml`) puis `/backup`
+accessible en écriture par ES, et service d'embedding externe joignable :
+
+```bash
+make up-dev
+docker exec -u 0 $(docker ps -qf name=elasticsearch) sh -c 'chown 1000:0 /backup && chmod 2775 /backup'
+make -C ollama up                # llamacpp-embed sur :8090, requis par bge-m3 au restore
+```
+
+**1. Backup** (non destructif, stack en marche + Kibana up) :
+
+```bash
+make stack-backup-elastic        # → snapshot snap-<ts> + bundle ./backup-artifacts/ ; vérifier state=SUCCESS
+```
+
+**2. Reset** (wipe → nouveau cluster, trial 30 j renouvelé) :
+
+```bash
+make stack-reset-elastic         # taper "yes" ; supprime UNIQUEMENT es-data + kibana-data, relance ES+Kibana
+```
+
+**3. Start / prérequis avant restore.** ES + Kibana sont déjà relancés par le
+reset (qui attend le health 200). S'assurer que l'embedding externe pour `bge-m3`
+répond bien 1024 dims sur `:8090` (`crawl-setup-bge-m3` le vérifie et échoue
+sinon), et — en option, pour l'UI de recherche — démarrer la pile complète :
+
+```bash
+make -C ollama up                # si pas déjà lancé à l'étape 0
+make up-dev-search               # optionnel : search-api + search-ui
+```
+
+**4. Restore** (surgical, indices-only, rejouable) :
+
+```bash
+make stack-restore-elastic       # trial → inference → gate routing_state=started → restore crawl-* → data views → checks
+```
+
+**5. Vérification** :
+
+```bash
+make crawl-diagnosis             # tous les endpoints d'inférence disponibles
+```
+
+Puis contrôler `_count > 0` sur un index `crawl-semantic-*`, qu'une requête
+sémantique renvoie des hits, et que la data view apparaît dans Kibana.
+
 ## Quick Start — Ollama (optional: local or remote LLM for RAG)
 
 The RAG mode (`/api/rag`) needs an OpenAI-compatible LLM. A standalone, portable

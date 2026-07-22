@@ -102,8 +102,9 @@ make crawl-setup-bge-m3      # optional: dense BGE-M3 endpoint (BAAI/bge-m3 via 
   id `baai__bge-m3`, `num_threads=2`). It is **additive**: the existing
   `crawl-semantic-{en,fr}-*` patterns keep using e5/ELSER. The endpoint is
   created by `make crawl-setup-bge-m3` (separate target, like `rerank-fr`,
-  because it needs the Eland import); `make crawl-setup-semantic` installs the
-  m3 component/index templates. `e5-multi` is set to `num_threads=2` to keep the
+  because it needs the Eland import), which also installs the m3
+  component/index templates — after the endpoint, so their `bbq_hnsw`
+  `index_options` validate against its `model_settings`. `e5-multi` is set to `num_threads=2` to keep the
   ML budget within 16 once `bge-m3` is deployed.
 - Trial license is required for ELSER + Elastic Rerank (already enabled via
   `xpack.license.self_generated.type=trial` in `docker-compose.yml`).

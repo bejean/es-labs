@@ -59,25 +59,23 @@ re-installs the base components it depends on.
 ```bash
 make crawl-setup-minimal     # base components + crawl-{en,fr} templates
 make crawl-setup-ner         # + NER mapping/templates + crawler-ner pipeline
-make crawl-setup-semantic    # + semantic mappings/templates (e5/ELSER + BGE-M3) + rerank-text pipeline + inference endpoints
+make crawl-setup-semantic    # + semantic mappings/templates (e5/ELSER) + rerank-text pipeline + inference endpoints
 make crawl-setup-rerank-fr   # optional FR reranker — ~5–10 min: Eland pulls BAAI/bge-reranker-v2-m3 from HF
-make crawl-setup-bge-m3      # external dense BGE-M3 — (re)creates the openai endpoint → llamacpp-embed:8090 (powers crawl-semantic-m3-{en,fr}-*). Requires the embedding service up.
+make crawl-setup-bge-m3      # external dense BGE-M3 — (re)creates the openai endpoint → llamacpp-embed:8090, then installs the m3 templates (powers crawl-semantic-m3-{en,fr}-*). Requires the embedding service up.
 ```
 
 Equivalent shell for the semantic stack (what the target runs against ES):
 
 ```bash
-# 1. Base + semantic component templates (e5/ELSER + BGE-M3)
+# 1. Base + semantic component templates (e5/ELSER)
 for f in crawler-settings crawler-mappings-en crawler-mappings-fr \
-         crawler-mappings-semantic-en crawler-mappings-semantic-fr \
-         crawler-mappings-semantic-m3-en crawler-mappings-semantic-m3-fr; do
+         crawler-mappings-semantic-en crawler-mappings-semantic-fr; do
   curl -sS -u elastic:$ES_PASSWORD -X PUT "$ES_HOST/_component_template/$f" \
        -H 'Content-Type: application/json' -d @elasticsearch/components/${f}.json
 done
 
-# 2. Index templates (e5/ELSER patterns + BGE-M3 patterns crawl-semantic-m3-{en,fr}-*)
-for t in crawl-en-semantic-template crawl-fr-semantic-template \
-         crawl-en-semantic-m3-template crawl-fr-semantic-m3-template; do
+# 2. Index templates (e5/ELSER patterns crawl-semantic-{en,fr}-*)
+for t in crawl-en-semantic-template crawl-fr-semantic-template; do
   curl -sS -u elastic:$ES_PASSWORD -X PUT "$ES_HOST/_index_template/$t" \
        -H 'Content-Type: application/json' \
        -d @elasticsearch/index-templates/${t}.json
@@ -109,6 +107,18 @@ curl -sS -u elastic:$ES_PASSWORD -X PUT "$ES_HOST/_inference/rerank/rerank-en" \
 curl -sS -u elastic:$ES_PASSWORD -X PUT "$ES_HOST/_inference/text_embedding/bge-m3" \
      -H 'Content-Type: application/json' \
      -d @elasticsearch/inference-endpoints/bge-m3.json
+
+# 6. BGE-M3 m3 templates — installed HERE, after the endpoint: their explicit
+#    bbq_hnsw index_options only validate once bge-m3's model_settings exist.
+for f in crawler-mappings-semantic-m3-en crawler-mappings-semantic-m3-fr; do
+  curl -sS -u elastic:$ES_PASSWORD -X PUT "$ES_HOST/_component_template/$f" \
+       -H 'Content-Type: application/json' -d @elasticsearch/components/${f}.json
+done
+for t in crawl-en-semantic-m3-template crawl-fr-semantic-m3-template; do
+  curl -sS -u elastic:$ES_PASSWORD -X PUT "$ES_HOST/_index_template/$t" \
+       -H 'Content-Type: application/json' \
+       -d @elasticsearch/index-templates/${t}.json
+done
 ```
 
 > **`e5-multi` à `num_threads=2`** (rebudget ML : proc. ML). `num_threads`
