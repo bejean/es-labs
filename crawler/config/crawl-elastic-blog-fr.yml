@@ -31,17 +31,17 @@ domains:
         rules:
           - action: extract
             field_name: publication_date
-            selector: "#sideTable > article > div > div.jsx-3425532769.author-block.mt-6 > time"
+            selector: ".blog-date > time"
             join_as: string         
             source: html
           - action: extract        
             field_name: author     
-            selector: "#sideTable > article > div > div.jsx-3425532769.author-block.mt-6 > div > div.jsx-3523920548.d-flex.flex-wrap > a"
+            selector: "div.jsx-3523920548:nth-child(2) > a"
             join_as: array         
             source: html
           - action: extract        
             field_name: article     
-            selector: "#sideTable > article > div"
+            selector: "div.jsx-4226850885:nth-child(3) > div"
             join_as: string         
             source: html
 

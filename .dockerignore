@@ -1,8 +1,7 @@
 .git/
 .venv/
-scripts/.venv/
-scripts/.idea/
-.idea/
+**/.venv/
+**/.idea/
 .vscode/
 .backup/
 .secrets/
@@ -13,7 +12,7 @@ __pycache__/
 local-cached/
 data/
 logs/
-tests/
+themes/enrichment/ner/tests/
 elastic-start-local/
 illustrations/
 docs/illustrations/
@@ -23,4 +22,4 @@ docs/illustrations/
 *.md
 !README.md
 !REFERENCE_GUIDE.md
-!rest_api/API_DOCUMENTATION.md
+!themes/enrichment/rest_api/API_DOCUMENTATION.md

@@ -21,7 +21,8 @@ All commands assume you have copied `.env.example` to `.env` and set at least `E
 | `make ps` | Show service status |
 | `make shell-api` | Open a bash session inside `rest_api` |
 | `make shell-web` | Open a bash session inside `web_app` |
-| `make clean` | Stop containers **and delete volumes** (loses model cache + ES data) |
+| `make stack-reset-elastic` | Wipe ES + Kibana volumes only, restart them (preserves model caches; renews the 30-day trial license) |
+| `make stack-reset-all` | Stop containers **and delete volumes** (loses model cache + ES data) |
 
 ### 1.2 Dev vs. prod
 
@@ -29,10 +30,12 @@ All commands assume you have copied `.env.example` to `.env` and set at least `E
 |---|---|---|
 | Build target | `dev` | `prod` |
 | Code source | Bind-mounted (`./:/app`), live edits | Copied into the image (`COPY . /app`) |
-| REST API server | `uvicorn ... --reload` | `uvicorn ... --workers 2` |
-| Web app server | `python start_web_app.py` (Flask debug) | `gunicorn --workers 2 ...` |
+| REST API server | `python themes/enrichment/start_rest_api.py` (uvicorn embedded) | `python themes/enrichment/start_rest_api.py` |
+| Web app server | `python themes/enrichment/start_web_app.py` (Flask debug) | `python themes/enrichment/start_web_app.py` (Flask) |
 | Healthchecks | Disabled | Enabled on ES, Kibana, API, Web |
 | Restart policy | No | `unless-stopped` |
+
+> The prod compose currently runs the same Flask/uvicorn entry-points as dev (no gunicorn / `--reload` flag). Switching the prod web app to gunicorn is a Makefile/compose change tracked separately.
 
 ### 1.3 Health verification
 
@@ -53,7 +56,30 @@ curl http://localhost:5601
 | `flair-cache` | Flair models |
 | `spacy-cache` | SpaCy data |
 
-First run is slow because models are downloaded into these volumes. Subsequent runs are instant. Use `make clean` to wipe them.
+First run is slow because models are downloaded into these volumes. Subsequent runs are instant. Use `make stack-reset-all` to wipe them.
+
+### 1.5 Crawler index templates + ingest pipelines
+
+Crawler index templates, ingest pipelines and inference endpoints live under
+[`elasticsearch/`](elasticsearch/README.md), organised as **source (crawl) →
+feature → index target** per language. A single base data model is shared by
+every feature; the `en`/`fr` variants differ only by their analyzer (and the
+embedding endpoint for semantic). The 6 patterns are mutually exclusive:
+
+| Pattern               | Feature   | Mapping                                             | default_pipeline |
+| --------------------- | --------- | --------------------------------------------------- | ---------------- |
+| `crawl-en-*`          | minimal   | base (english)                                      | —                |
+| `crawl-fr-*`          | minimal   | base (french)                                       | —                |
+| `crawl-ner-en-*`      | +ner      | base + `tags.{MISC,ORG,PER,LOC}`                    | `crawler-ner`    |
+| `crawl-ner-fr-*`      | +ner      | base + `tags.{MISC,ORG,PER,LOC}`                    | `crawler-ner`    |
+| `crawl-semantic-en-*` | +semantic | base + `body_semantic` (ELSER) + `rerank_text`      | `rerank-text`    |
+| `crawl-semantic-fr-*` | +semantic | base + `body_semantic` (E5) + `rerank_text`         | `rerank-text`    |
+
+Install order and curl commands are documented in [`elasticsearch/README.md`](elasticsearch/README.md).
+Use `make crawl-setup-minimal` / `crawl-setup-ner` / `crawl-setup-semantic` to
+(re)install each feature stack (idempotent; each re-installs the base
+components); `make crawl-status` simulates the 6 patterns and lists the
+installed `crawl-*` templates.
 
 ---
 
@@ -61,7 +87,7 @@ First run is slow because models are downloaded into these volumes. Subsequent r
 
 ### 2.1 NER (Named Entity Recognition)
 
-Backends, all built through `modules/nlp_ner/factory.py`:
+Backends, all built through `themes/enrichment/ner/modules/nlp_ner/factory.py`:
 
 - **SpaCy** — `fr_core_news_sm` / `md` / `lg`
 - **Transformers** — e.g. `Jean-Baptiste/camembert-ner`
@@ -69,7 +95,7 @@ Backends, all built through `modules/nlp_ner/factory.py`:
 - **SpaCy-LLM** — driven by a `.cfg` config file
 - **Elasticsearch** — for models deployed in an ES cluster
 
-Common filtering rules applied by `base_nlp_ner.py`:
+Common filtering rules applied by `themes/enrichment/ner/modules/nlp_ner/base_nlp_ner.py`:
 - Drop entities with only special characters
 - Require at least one alphabetic character
 - Standardise labels to `ORG`, `PER`, `LOC`
@@ -81,13 +107,14 @@ Docker commands:
 make ner-spacy INPUT=./data MODEL=fr_core_news_lg
 make ner-transformers INPUT=./data MODEL=Jean-Baptiste/camembert-ner
 make ner-flair INPUT=./data MODEL=flair/ner-french
+make ner-quality INPUT=./data
 ```
 
 Override `INPUT` / `MODEL` on the command line. Outputs are written next to the input directory (mounted in the runner container at `/app/data`).
 
 ### 2.2 Keywords extraction
 
-Backends, all built through `modules/nlp_keywords/factory.py`:
+Backends, all built through `themes/enrichment/keywords/modules/nlp_keywords/factory.py`:
 
 - **KeyBERT** — transformer embeddings (default `all-MiniLM-L6-v2`)
 - **KeyLLM** — LLM-driven extraction with **automatic KeyBERT fallback** when the LLM is unavailable
@@ -103,7 +130,7 @@ make keywords-textrank INPUT=./data MODEL=fr_core_news_sm
 
 ### 2.3 Elasticsearch indexer
 
-`scripts/elasticsearch_indexer.py` ingests processed JSON files into an index. Index name, ingest pipeline, host and credentials are all configurable.
+`shared/indexer/elasticsearch_indexer.py` ingests processed JSON files into an index. Index name, ingest pipeline, host and credentials are all configurable.
 
 ```bash
 make index INPUT=./data INDEX=my_index ES_PASSWORD=$$(grep ES_PASSWORD .env | cut -d= -f2)
@@ -118,6 +145,51 @@ The Elastic Open Crawler is launched by `crawler/crawl.sh`. The script itself ru
 ```bash
 make crawl CONFIG=crawler/config/example.yml OUTPUT=./data/output
 ```
+
+### 2.5 Semantic / hybrid search prototype (blog Elastic)
+
+The `themes/semantic_search/` family implements a bilingual EN/FR search demo
+over the `crawl-semantic-{en,fr}-elastic-search-labs` corpus. Four retrieval
+modes are exposed by the same `POST /api/search` endpoint:
+
+| Mode          | Stage 1                                           | Stage 2 (re-ranking)                                    |
+| ------------- | ------------------------------------------------- | -------------------------------------------------------- |
+| `bm25`        | BM25 over `title^3, meta_description^2, body`     | —                                                        |
+| `bm25_rerank` | BM25                                              | `rerank-en` (.rerank-v1) or `rerank-fr` (bge-reranker-v2-m3) |
+| `semantic`    | `semantic_text` on `body_semantic` (ELSER / E5)   | —                                                        |
+| `hybrid`      | BM25 + semantic combined by RRF                   | —                                                        |
+
+At **query** time, language is auto-detected by `lang_ident_model_1` (or forced
+to `en`/`fr`) to pick the target index. At **index** time there is no language
+detection: each source directory is already single-language and indexed directly
+into a `crawl-semantic-en-*` or `crawl-semantic-fr-*` index.
+
+**Ports**
+
+- search-api (FastAPI): http://localhost:8001 — `/api/search`, `/api/health`, `/docs`
+- search-ui  (Flask) : http://localhost:5001 — side-by-side comparison page
+
+**End-to-end commands**
+
+```bash
+make up-dev-search          # ES + Kibana + enrichment API/UI + search-api/search-ui
+make crawl-setup-semantic   # semantic templates + inference endpoints (elser-en/e5-multi/rerank-en)
+make crawl-setup-rerank-fr  # optional: FR reranker via Eland
+make index INPUT=<dir-EN> INDEX=crawl-semantic-en-elastic-search-labs   # ingest EN (embeddings auto via semantic_text)
+make index INPUT=<dir-FR> INDEX=crawl-semantic-fr-elastic-search-labs   # ingest FR
+make crawl-status           # simulate patterns + list templates
+open http://localhost:5001
+```
+
+**API**
+
+```bash
+curl -sS -X POST http://localhost:8001/api/search \
+     -H 'Content-Type: application/json' \
+     -d '{"query":"vector quantization","mode":"hybrid","lang":"auto","size":5}'
+```
+
+Full endpoint reference: [`themes/semantic_search/rest_api/API_DOCUMENTATION.md`](themes/semantic_search/rest_api/API_DOCUMENTATION.md).
 
 ---
 
@@ -138,7 +210,9 @@ curl -X POST http://localhost:8000/api/auth/token \
      -d '{"username": "admin", "password": "admin123"}'
 ```
 
-Full endpoint reference: [`rest_api/API_DOCUMENTATION.md`](rest_api/API_DOCUMENTATION.md).
+Full endpoint reference: [`themes/enrichment/rest_api/API_DOCUMENTATION.md`](themes/enrichment/rest_api/API_DOCUMENTATION.md).
+
+NER and Keywords endpoints are grouped in the Swagger UI under the tags `enrichment:ner` and `enrichment:keywords`.
 
 ### 3.2 Sample Web App (Flask)
 
@@ -151,14 +225,13 @@ Full endpoint reference: [`rest_api/API_DOCUMENTATION.md`](rest_api/API_DOCUMENT
 ## 4. Tests and quality
 
 ```bash
-make test-keywords                          # scripts/test_keybert_keyllm.py
+make test-keywords                          # themes/enrichment/keywords/scripts/test_keybert_keyllm.py
 ```
 
-NER quality comparison is available in `scripts/ner_extraction_quality.py` and `tests/ner/`. Run it inside the runner container if you need it:
+NER quality comparison lives under `themes/enrichment/ner/scripts/ner_extraction_quality.py`, with fixtures and reference output in `themes/enrichment/ner/tests/`. Run it through the Makefile:
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm runner \
-    python scripts/ner_extraction_quality.py --help
+make ner-quality INPUT=./data
 ```
 
 ---

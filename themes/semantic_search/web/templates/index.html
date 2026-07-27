@@ -1,0 +1,908 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Elastic blog search — comparison</title>
+    <style>
+        :root {
+            --bg: #f5f7fa;
+            --panel: #ffffff;
+            --border: #d9dde4;
+            --accent: #1a8cff;
+            --muted: #6b7280;
+            --mode-bm25: #fde68a;
+            --mode-bm25_rerank: #fbcfe8;
+            --mode-semantic: #bbf7d0;
+            --mode-hybrid: #c7d2fe;
+            --mode-hybrid_rerank: #c4b5fd;
+        }
+        * { box-sizing: border-box; }
+        body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: var(--bg); color: #111; }
+        header { background: #0f172a; color: #fff; padding: 1rem 1.5rem; }
+        header h1 { margin: 0; font-size: 1.2rem; font-weight: 600; }
+        header .sub { opacity: .7; font-size: .85rem; margin-top: .15rem; }
+        main { padding: 1rem 1.5rem; }
+        form.search-form {
+            background: var(--panel);
+            padding: 1rem;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            display: grid;
+            grid-template-columns: 1fr 6rem 14rem 6rem auto;
+            gap: .75rem;
+            align-items: end;
+        }
+        form.search-form label { display: block; font-size: .8rem; color: var(--muted); margin-bottom: .25rem; }
+        form.search-form input[type=text], form.search-form input[type=number], form.search-form select {
+            width: 100%;
+            padding: .5rem .6rem;
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            font-size: 1rem;
+        }
+        form.search-form button {
+            padding: .55rem 1.2rem;
+            background: var(--accent);
+            color: #fff;
+            border: 0;
+            border-radius: 4px;
+            font-size: 1rem;
+            cursor: pointer;
+        }
+        form.search-form button:disabled { background: #94a3b8; cursor: wait; }
+        .modes { background: var(--panel); padding: .75rem 1rem; margin-top: .75rem; border: 1px solid var(--border); border-radius: 6px; display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
+        .modes strong { font-size: .85rem; color: var(--muted); }
+        .modes label { font-size: .9rem; display: inline-flex; align-items: center; gap: .35rem; cursor: pointer; }
+        .filters { margin-top: .75rem; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; }
+        .filters summary { padding: .55rem 1rem; cursor: pointer; font-size: .9rem; color: var(--muted); }
+        .filters[open] summary { border-bottom: 1px solid var(--border); }
+        .filters-inner { padding: .75rem 1rem; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; }
+        .rag-options { margin-top: .75rem; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; }
+        .rag-options summary { padding: .55rem 1rem; cursor: pointer; font-size: .9rem; color: var(--muted); }
+        .rag-options[open] summary { border-bottom: 1px solid var(--border); }
+        .rag-options-inner { padding: .75rem 1rem; display: flex; flex-direction: column; gap: .5rem; }
+        .rag-presets { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
+        .rag-presets-label { font-size: .8rem; color: var(--muted); }
+        .rag-preset { font-size: .75rem; padding: .15rem .6rem; border: 1px solid var(--border); border-radius: 999px; background: #fff; color: var(--accent); cursor: pointer; }
+        .rag-preset:hover { background: #eef2f7; }
+        #rag-instruction { width: 100%; padding: .5rem .6rem; border: 1px solid var(--border); border-radius: 4px; font-size: .95rem; }
+        #rag-size { width: 6rem; padding: .5rem .6rem; border: 1px solid var(--border); border-radius: 4px; font-size: .95rem; }
+        #rag-model, #rag-server { width: 100%; max-width: 24rem; padding: .5rem .6rem; border: 1px solid var(--border); border-radius: 4px; font-size: .95rem; background: #fff; }
+        .rag-opt-label { font-size: .8rem; color: var(--muted); margin-top: .25rem; }
+        #rag-system { width: 100%; padding: .5rem .6rem; border: 1px solid var(--border); border-radius: 4px; font-size: .85rem; font-family: inherit; resize: vertical; }
+        .facet-title { font-size: .8rem; color: var(--muted); margin-bottom: .35rem; }
+        .facet-list { max-height: 11rem; overflow-y: auto; border: 1px solid var(--border); border-radius: 4px; background: var(--panel); padding: .25rem; }
+        .facet-list label { display: flex; align-items: center; gap: .4rem; font-size: .85rem; padding: .15rem .25rem; cursor: pointer; border-radius: 3px; }
+        .facet-list label:hover { background: var(--bg); }
+        .facet-list .facet-value { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .facet-list .count { color: var(--muted); font-size: .75rem; }
+        .facet-list .facet-empty { color: var(--muted); font-size: .8rem; padding: .25rem; }
+        .facet-error { color: #b91c1c; font-size: .8rem; padding: .25rem; }
+        .histogram { display: flex; align-items: flex-end; gap: .3rem; height: 8rem; padding: .25rem 0; overflow-x: auto; }
+        .histogram .bar-wrap { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; cursor: pointer; min-width: 2rem; }
+        .histogram .bar { width: 1.4rem; background: var(--border); border-radius: 3px 3px 0 0; transition: background .1s; }
+        .histogram .bar-wrap:hover .bar { background: #b6bdc7; }
+        .histogram .bar-wrap.selected .bar { background: var(--accent); }
+        .histogram .bar-year { font-size: .7rem; color: var(--muted); margin-top: .2rem; }
+        .histogram .bar-count { font-size: .65rem; color: var(--muted); }
+        .histogram .facet-empty { color: var(--muted); font-size: .8rem; padding: .25rem; }
+        .results { margin-top: 1rem; display: grid; gap: .75rem; grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); }
+        .column {
+            background: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            display: flex;
+            flex-direction: column;
+            min-height: 200px;
+        }
+        .column-head { padding: .6rem .9rem; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; font-weight: 600; font-size: .95rem; }
+        .column-head .badge, .rag-head .badge { font-size: .75rem; color: #111; padding: .15rem .5rem; border-radius: 999px; background: #eef2f7; font-weight: 500; }
+        .column-head .took { color: var(--muted); font-weight: 400; font-size: .8rem; }
+        .column-head .head-right { display: flex; align-items: center; gap: .5rem; }
+        .rag-btn { font-size: .72rem; font-weight: 600; padding: .12rem .55rem; border: 1px solid var(--border); border-radius: 999px; background: #fff; color: var(--accent); cursor: pointer; }
+        .rag-btn:hover { background: #eef2f7; }
+        .rag-btn:disabled { opacity: .5; cursor: default; }
+        .rag-opt-row { display: flex; align-items: center; gap: .4rem; }
+        .rag-icon-btn { font-size: .95rem; line-height: 1; padding: 0 .15rem; border: 0; background: none; color: var(--accent); cursor: pointer; }
+        .rag-icon-btn:disabled { opacity: .4; cursor: default; }
+        .column-body { padding: .5rem 0; overflow-y: auto; }
+        .hit { padding: .55rem .9rem; border-bottom: 1px solid #f1f5f9; }
+        .hit:last-child { border-bottom: 0; }
+        .hit .title { font-weight: 600; font-size: .92rem; }
+        .hit .title a { color: #0a4a8f; text-decoration: none; }
+        .hit .title a:hover { text-decoration: underline; }
+        .hit .meta { font-size: .75rem; color: var(--muted); margin: .15rem 0; }
+        .hit .snippet { font-size: .82rem; color: #1f2937; line-height: 1.35; }
+        .hit .snippet mark { background: #fff3a8; padding: 0 .15rem; }
+        .hit .meta .rerank { color: #7c3aed; font-weight: 600; }
+        .hit .sem-matches { margin-top: .4rem; border-left: 3px solid var(--mode-semantic); background: #f0fdf4; padding: .3rem .5rem; border-radius: 3px; }
+        .hit .sem-matches-head { display: flex; justify-content: space-between; align-items: center; gap: .5rem; margin-bottom: .2rem; }
+        .hit .sem-matches-title { font-size: .66rem; text-transform: uppercase; letter-spacing: .03em; color: #15803d; }
+        .hit .sem-mark-btn { font-size: .85rem; line-height: 1; padding: 0 .2rem; border: 0; background: none; color: #15803d; cursor: pointer; }
+        .hit .sem-mark-btn:hover { color: #0f5c2a; }
+        .hit .sem-mark-btn.active { color: #0f5c2a; }
+        .hit .sem-mark-btn:disabled { opacity: .4; cursor: wait; }
+        .hit .sem-frag { font-size: .8rem; color: #1f2937; line-height: 1.35; margin: .15rem 0; }
+        .hit .sem-frag + .sem-frag { border-top: 1px solid #dcfce7; padding-top: .15rem; }
+        .hit .sem-frag mark { background: #fff3a8; padding: 0 .15rem; }
+        .hit .sem-full { margin-top: .25rem; }
+        .hit .sem-full-frag { font-size: .78rem; color: #374151; line-height: 1.35; margin: .15rem 0; }
+        .hit .sem-full-frag + .sem-full-frag { border-top: 1px solid #dcfce7; padding-top: .15rem; }
+        .hit .sem-full-frag mark { background: #fff3a8; padding: 0 .15rem; }
+        .hit .sem-legend { font-size: .68rem; color: var(--muted); font-style: italic; margin-top: .3rem; }
+        .hit .sem-loading { font-size: .75rem; color: var(--muted); }
+        .hit .sem-error { font-size: .72rem; color: #b91c1c; margin-top: .2rem; }
+        .empty, .error { padding: 1rem; color: var(--muted); font-size: .9rem; }
+        .error { color: #b91c1c; }
+        .mode-tag-bm25 { background: var(--mode-bm25); }
+        .mode-tag-bm25_rerank { background: var(--mode-bm25_rerank); }
+        .mode-tag-semantic { background: var(--mode-semantic); }
+        .mode-tag-hybrid { background: var(--mode-hybrid); }
+        .mode-tag-hybrid_rerank { background: var(--mode-hybrid_rerank); }
+        .rag-panel { margin-top: 1rem; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: .75rem 1rem; }
+        .rag-head { font-weight: 600; font-size: .95rem; display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+        .rag-head .took { color: var(--muted); font-weight: 400; font-size: .8rem; }
+        .rag-answer { margin: .6rem 0; font-size: .92rem; line-height: 1.5; white-space: pre-wrap; }
+        .rag-answer a.cite { font-weight: 600; color: var(--accent); text-decoration: none; padding: 0 .1rem; }
+        .rag-answer a.cite:hover { text-decoration: underline; }
+        .rag-sources-title { font-size: .8rem; color: var(--muted); margin-top: .5rem; }
+        .rag-sources { margin: .25rem 0 0; padding-left: 1.3rem; font-size: .85rem; }
+        .rag-sources li { margin: .1rem 0; }
+        .rag-sources a { color: #0a4a8f; text-decoration: none; }
+        .rag-sources a:hover { text-decoration: underline; }
+        .debug { margin: .5rem .9rem; border: 1px solid var(--border); border-radius: 6px; background: #f8fafc; }
+        .debug summary { padding: .4rem .6rem; cursor: pointer; font-size: .8rem; color: var(--muted); }
+        .debug[open] summary { border-bottom: 1px solid var(--border); }
+        .debug-inner { padding: .5rem .6rem; }
+        .debug-step { margin-bottom: .7rem; }
+        .debug-step:last-child { margin-bottom: 0; }
+        .debug-label { font-size: .8rem; font-weight: 600; }
+        .debug-final { font-size: .62rem; background: var(--accent); color: #fff; padding: .05rem .4rem; border-radius: 999px; margin-left: .3rem; vertical-align: middle; }
+        .debug-meta { font-size: .72rem; color: var(--muted); margin: .12rem 0; }
+        .debug pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .75rem; background: #f1f5f9; border: 1px solid var(--border); border-radius: 4px; padding: .4rem .5rem; overflow: auto; margin: .25rem 0; }
+        .debug-hits { margin: .2rem 0 0; padding-left: 1.2rem; font-size: .75rem; color: #1f2937; }
+        .debug-hits li { margin: .05rem 0; }
+        .debug-hits .debug-score { color: var(--muted); }
+    </style>
+</head>
+<body>
+<header>
+    <h1>Elastic blog — bilingual search comparison</h1>
+    <div class="sub">bm25 · bm25_rerank · semantic · hybrid · hybrid_rerank — same corpus, same query.</div>
+</header>
+<main>
+    <form class="search-form" id="search-form">
+        <div>
+            <label for="q">Query</label>
+            <input type="text" id="q" name="q" placeholder="e.g. vector quantization, ES|QL geospatial, RAG…" autofocus>
+        </div>
+        <div>
+            <label for="lang">Language</label>
+            <select id="lang" name="lang">
+                <option value="en" selected>en</option>
+                <option value="fr">fr</option>
+            </select>
+        </div>
+        <div>
+            <label for="index">Index</label>
+            <select id="index" name="index"></select>
+        </div>
+        <div>
+            <label for="size">Results</label>
+            <select id="size" name="size">
+                <option value="10" selected>10</option>
+                <option value="20">20</option>
+                <option value="30">30</option>
+                <option value="40">40</option>
+                <option value="50">50</option>
+                <option value="100">100</option>
+            </select>
+        </div>
+        <button type="submit" id="go">Search</button>
+    </form>
+
+    <div class="modes">
+        <strong>Modes:</strong>
+        <label><input type="checkbox" value="bm25" checked> bm25</label>
+        <label><input type="checkbox" value="bm25_rerank" checked> bm25_rerank</label>
+        <label><input type="checkbox" value="semantic" checked> semantic</label>
+        <label><input type="checkbox" value="hybrid" checked> hybrid</label>
+        <label><input type="checkbox" value="hybrid_rerank" checked> hybrid_rerank</label>
+        <label><input type="checkbox" id="debug-mode"> 🔧 debug</label>
+    </div>
+
+    <details class="filters" id="filters">
+        <summary>Filters / facets</summary>
+        <div class="filters-inner">
+            <div class="facet"><div class="facet-title">Author</div>
+                <div class="facet-list" id="facet-author"></div></div>
+            <div class="facet"><div class="facet-title">Web site</div>
+                <div class="facet-list" id="facet-host"></div></div>
+            <div class="facet facet-years"><div class="facet-title">Publication year</div>
+                <div class="histogram" id="facet-years"></div></div>
+        </div>
+    </details>
+
+    <details class="rag-options" id="rag-options">
+        <summary>RAG options (consigne / system prompt)</summary>
+        <div class="rag-options-inner">
+            <div class="rag-presets">
+                <span class="rag-presets-label">Consigne :</span>
+                <button type="button" class="rag-preset" data-consigne="Fais une synthèse structurée des informations.">Synthèse</button>
+                <button type="button" class="rag-preset" data-consigne="Réponds sous forme de liste de points clés.">Points clés</button>
+                <button type="button" class="rag-preset" data-consigne="Réponds de façon directe et concise.">Réponse directe</button>
+            </div>
+            <input type="text" id="rag-instruction" placeholder="Consigne (requise) — comment répondre"
+                value="Réponds de façon directe et concise.">
+            <div class="rag-opt-row">
+                <label for="rag-system" class="rag-opt-label">System prompt (avancé)</label>
+                <button type="button" id="rag-system-reset" class="rag-icon-btn"
+                        title="Réinitialiser le system prompt" disabled>↺</button>
+            </div>
+            <textarea id="rag-system" rows="6"
+                placeholder="Prompt système (requis). {lang_name} = langue auto.">{{ default_system_prompt }}</textarea>
+            <label for="rag-size" class="rag-opt-label">Passages utilisés (RAG)</label>
+            <input type="number" id="rag-size" min="1" value="5">
+            <label for="rag-server" class="rag-opt-label">Serveur LLM</label>
+            <select id="rag-server">
+                {% set kind_labels = {"ollama": "Ollama", "vllm": "vLLM (local)", "llamacpp": "llama.cpp (local)", "remote": "Distant"} %}
+                {% for kind in ["ollama", "vllm", "llamacpp", "remote"] %}
+                {% set sgroup = rag_servers | selectattr("kind", "equalto", kind) | list %}
+                {% if sgroup %}
+                <optgroup label="{{ kind_labels[kind] }}">
+                    {% for s in sgroup %}
+                    <option value="{{ s.id }}" data-kind="{{ s.kind }}"{% if not s.available %} disabled{% endif %}{% if s.id == rag_default_server %} selected{% endif %}>{{ s.label }}{% if not s.available %} (clé manquante){% endif %}</option>
+                    {% endfor %}
+                </optgroup>
+                {% endif %}
+                {% endfor %}
+            </select>
+            <label for="rag-model" class="rag-opt-label">Modèle LLM</label>
+            <select id="rag-model">
+                <option value="">Défaut (env)</option>
+                {% set provider_labels = {"ollama": "Ollama (local)", "vllm": "vLLM (local)", "llamacpp": "llama.cpp (local)", "openai": "OpenAI", "gemini": "Gemini", "anthropic": "Anthropic"} %}
+                {% for provider in ["ollama", "vllm", "llamacpp", "openai", "gemini", "anthropic"] %}
+                {% set group = rag_models | selectattr("provider", "equalto", provider) | list %}
+                {% if group %}
+                <optgroup label="{{ provider_labels[provider] }}">
+                    {% for m in group %}
+                    <option value="{{ m.id }}"{% if not m.available %} disabled{% endif %}>{{ m.label }}{% if not m.available %}{% if provider == "ollama" %} (non pull){% else %} (clé manquante){% endif %}{% endif %}</option>
+                    {% endfor %}
+                </optgroup>
+                {% endif %}
+                {% endfor %}
+            </select>
+        </div>
+    </details>
+
+    <div class="rag-panel" id="rag-panel" hidden></div>
+
+    <div class="results" id="results"></div>
+</main>
+
+<script>
+const form = document.getElementById("search-form");
+const queryInput = document.getElementById("q");
+const langSelect = document.getElementById("lang");
+const indexSelect = document.getElementById("index");
+const goButton = document.getElementById("go");
+const resultsEl = document.getElementById("results");
+
+// Search context that produced the current columns; reused by per-column RAG buttons.
+let lastSearch = null;
+
+// Raw semantic passages per hit (key `${mode}:${id}`), filled in renderHits and
+// POSTed on demand to /api/mark-semantic-proxy. Cleared on each new submit.
+const semSnippets = new Map();
+
+function selectedModes() {
+    return Array.from(document.querySelectorAll(".modes input:checked:not(#debug-mode)")).map(el => el.value);
+}
+
+// Facet selection state — updated on toggle, applied on the next Search click.
+const sel = { author: new Set(), url_host: new Set(), years: new Set() };
+
+function buildFilters() {
+    const f = {};
+    if (sel.author.size) f.author = [...sel.author];
+    if (sel.url_host.size) f.url_host = [...sel.url_host];
+    if (sel.years.size) f.years = [...sel.years];
+    return Object.keys(f).length ? f : null;
+}
+
+function renderColumn(mode) {
+    return `<div class="column" data-mode="${mode}">
+        <div class="column-head">
+            <span><span class="badge mode-tag-${mode}">${mode}</span></span>
+            <span class="head-right">
+                <button type="button" class="rag-btn" data-mode="${mode}">🤖 RAG</button>
+                <span class="took"></span>
+            </span>
+        </div>
+        <div class="column-body"><div class="empty">Searching…</div></div>
+    </div>`;
+}
+
+function escapeHtml(text) {
+    if (text == null) return "";
+    return String(text)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;");
+}
+
+function clampInt(value, min, max, fallback) {
+    const n = parseInt(value, 10);
+    if (Number.isNaN(n)) return fallback;
+    return Math.min(max, Math.max(min, n));
+}
+
+function renderSnippetWithMarks(text) {
+    // server already added <mark>…</mark>; escape everything else
+    if (!text) return "";
+    const parts = String(text).split(/(<mark>|<\/mark>)/);
+    return parts.map(p => (p === "<mark>" || p === "</mark>") ? p : escapeHtml(p)).join("");
+}
+
+// Small FR+EN stopword list to drop empty words from the query terms.
+const CONDENSE_STOPWORDS = new Set([
+    "the","and","for","are","but","not","you","all","any","can","was","one","our","out","has","how","who","its","get",
+    "les","des","une","dans","pour","par","sur","pas","est","ont","aux","avec","son","ses","qui","que","une","aux",
+]);
+
+// Lowercase + strip accents (deburr) so term matching ignores diacritics.
+function deburr(text) {
+    return String(text == null ? "" : text).normalize("NFD").replace(/[̀-ͯ]/g, "");
+}
+
+// Distinct, deburred query terms (len ≥ 3, non-stopword) used to score/mark sentences.
+function condenseTerms(query) {
+    return [...new Set(
+        deburr(query).toLowerCase().split(/[^a-z0-9]+/)
+            .filter(t => t.length >= 3 && !CONDENSE_STOPWORDS.has(t))
+    )];
+}
+
+// Split into sentences on .!? boundaries, with a fallback to the whole text.
+function condenseSentences(text) {
+    return String(text).split(/(?<=[.!?])\s+/).map(s => s.trim()).filter(Boolean);
+}
+
+// Escape `text`, wrapping whole words that match a query term in <mark>.
+function condenseMark(text, terms) {
+    return String(text).split(/([^\p{L}\p{N}]+)/u).map(tok => {
+        if (!tok) return "";
+        const isWord = /[\p{L}\p{N}]/u.test(tok);
+        const norm = deburr(tok).toLowerCase();
+        if (isWord && terms.some(t => norm.includes(t))) return `<mark>${escapeHtml(tok)}</mark>`;
+        return escapeHtml(tok);
+    }).join("");
+}
+
+// Head of a chunk (~200 chars) used when there is no lexical overlap to mark.
+function condenseHead(text) {
+    const t = String(text).trim();
+    return { html: escapeHtml(t.length > 200 ? t.slice(0, 200).trim() + " …" : t), marked: false, score: 0 };
+}
+
+// Condense one semantic chunk to the sentence(s) carrying the query terms, marked.
+// Falls back gracefully (chunk head, no marks) when nothing overlaps lexically.
+function condenseSemantic(text, query) {
+    const MAX = 300;
+    if (!text) return { html: "", marked: false, score: 0 };
+    const terms = condenseTerms(query);
+    const sentences = condenseSentences(text);
+    if (!terms.length || !sentences.length) return condenseHead(text);
+    let bestIdx = 0, bestScore = -1;
+    sentences.forEach((s, i) => {
+        const ds = deburr(s).toLowerCase();
+        const score = terms.filter(t => ds.includes(t)).length;
+        if (score > bestScore) { bestScore = score; bestIdx = i; }
+    });
+    if (bestScore <= 0) return condenseHead(text);
+    let picked = sentences[bestIdx];
+    if (picked.length < 80 && bestIdx + 1 < sentences.length) picked += " " + sentences[bestIdx + 1];
+    if (picked.length > MAX) picked = picked.slice(0, MAX).trim() + " …";
+    return { html: condenseMark(picked, terms), marked: true, score: bestScore };
+}
+
+// Pick the chunk whose condensed extract carries the most query terms (ties → first, i.e. best ES score).
+function bestSemanticExtract(snippets, query) {
+    let best = null;
+    for (const s of snippets) {
+        const c = condenseSemantic(s, query);
+        if (!best || c.score > best.score) best = c;
+    }
+    return best || { html: "", marked: false, score: 0 };
+}
+
+function renderDebug(debug) {
+    const steps = debug.steps || [];
+    const stepsHtml = steps.map(step => {
+        const finalBadge = step.final ? `<span class="debug-final">final</span>` : "";
+        const metaParts = [escapeHtml(step.request)];
+        if (step.es_took_ms != null) metaParts.push(`${step.es_took_ms} ms`);
+        if (step.total != null) metaParts.push(`${step.total} hits`);
+        const resultLine = step.result
+            ? `<div class="debug-meta">→ predicted: ${escapeHtml(step.result.predicted)}</div>`
+            : "";
+        const queryJson = escapeHtml(JSON.stringify(step.query, null, 2));
+        let hitsList = "";
+        if (step.hits && step.hits.length) {
+            hitsList = `<ol class="debug-hits">` + step.hits.map(h =>
+                `<li>${escapeHtml(h.title || h.id)} <span class="debug-score">${Number(h.score).toFixed(3)}</span></li>`
+            ).join("") + `</ol>`;
+        }
+        return `<div class="debug-step">
+            <div class="debug-label">${escapeHtml(step.label)}${finalBadge}</div>
+            <div class="debug-meta">${metaParts.join(" · ")}</div>
+            ${resultLine}
+            <pre>${queryJson}</pre>
+            ${hitsList}
+        </div>`;
+    }).join("");
+    return `<details class="debug">
+        <summary>🔧 Debug — ${steps.length} step${steps.length === 1 ? "" : "s"}</summary>
+        <div class="debug-inner">${stepsHtml}</div>
+    </details>`;
+}
+
+function renderHits(column, data) {
+    const took = column.querySelector(".took");
+    const body = column.querySelector(".column-body");
+    if (data.error) {
+        took.textContent = "";
+        body.innerHTML = `<div class="error">${escapeHtml(data.error)}</div>`;
+        return;
+    }
+    took.textContent = `${data.took_ms} ms · ${data.total} hits · lang=${data.lang}`;
+    if (!data.hits.length) {
+        body.innerHTML = `<div class="empty">No results.</div>`;
+    } else {
+        // Stash each hit's raw semantic passages so the on-demand marking handler
+        // can POST them for this single document (keyed by mode:id).
+        data.hits.forEach(h => {
+            if (h.semantic_snippets && h.semantic_snippets.length) {
+                semSnippets.set(`${data.mode}:${h.id}`, h.semantic_snippets);
+            }
+        });
+        body.innerHTML = data.hits.map(h => `
+        <div class="hit">
+            <div class="title">${h.url ? `<a href="${escapeHtml(h.url)}" target="_blank" rel="noopener">${escapeHtml(h.title || h.url)}</a>` : escapeHtml(h.title || h.id)}</div>
+            <div class="meta">score=${h.score.toFixed(3)}${h.rerank_score != null ? ` · <span class="rerank">rerank=${h.rerank_score.toFixed(2)}</span>` : ""}${h.author ? ` · ${escapeHtml(h.author.join(", "))}` : ""}${h.publication_date ? ` · ${escapeHtml(h.publication_date)}` : ""}</div>
+            <div class="snippet">${renderSnippetWithMarks(h.snippet)}</div>
+            ${(h.semantic_snippets && h.semantic_snippets.length) ? `<div class="sem-matches" data-sem-key="${escapeHtml(data.mode + ':' + h.id)}">
+                <div class="sem-matches-head">
+                    <span class="sem-matches-title">Correspondance sémantique</span>
+                    <button type="button" class="sem-mark-btn" title="Voir le passage complet et surligner les correspondances">🔍</button>
+                </div>
+                <div class="sem-frag">${bestSemanticExtract(h.semantic_snippets, lastSearch ? lastSearch.query : "").html}</div>
+                <div class="sem-full" hidden></div>
+            </div>` : ""}
+        </div>`).join("");
+    }
+    if (data.debug) {
+        body.insertAdjacentHTML("beforeend", renderDebug(data.debug));
+    }
+}
+
+function renderFacetList(el, buckets, selSet) {
+    const present = new Set(buckets.map(b => b.key));
+    const rows = buckets.slice();
+    // Pin selected values absent from the current buckets (count 0) so they can be unchecked.
+    for (const v of selSet) if (!present.has(v)) rows.push({ key: v, doc_count: 0 });
+    if (!rows.length) {
+        el.innerHTML = `<div class="facet-empty">No values.</div>`;
+        return;
+    }
+    el.innerHTML = rows.map(b => `<label>
+        <input type="checkbox" value="${escapeHtml(b.key)}"${selSet.has(b.key) ? " checked" : ""}>
+        <span class="facet-value" title="${escapeHtml(b.key)}">${escapeHtml(b.key)}</span>
+        <span class="count">${b.doc_count}</span></label>`).join("");
+    el.querySelectorAll("input[type=checkbox]").forEach(cb => {
+        cb.addEventListener("change", () => {
+            if (cb.checked) selSet.add(cb.value); else selSet.delete(cb.value);
+        });
+    });
+}
+
+function renderHistogram(el, buckets, selSet) {
+    const present = new Set(buckets.map(b => b.year));
+    const rows = buckets.slice();
+    for (const y of selSet) if (!present.has(y)) rows.push({ year: y, doc_count: 0 });
+    rows.sort((a, b) => a.year - b.year);
+    if (!rows.length) {
+        el.innerHTML = `<div class="facet-empty">No values.</div>`;
+        return;
+    }
+    const max = Math.max(...rows.map(b => b.doc_count), 1);
+    el.innerHTML = rows.map(b => {
+        const h = Math.max(2, Math.round((b.doc_count / max) * 90));
+        return `<div class="bar-wrap${selSet.has(b.year) ? " selected" : ""}" data-year="${b.year}">
+            <span class="bar-count">${b.doc_count}</span>
+            <div class="bar" style="height:${h}px"></div>
+            <span class="bar-year">${b.year}</span></div>`;
+    }).join("");
+    el.querySelectorAll(".bar-wrap").forEach(w => {
+        w.addEventListener("click", () => {
+            const y = Number(w.dataset.year);
+            if (selSet.has(y)) { selSet.delete(y); w.classList.remove("selected"); }
+            else { selSet.add(y); w.classList.add("selected"); }
+        });
+    });
+}
+
+function renderFacets(data) {
+    const filtersEl = document.getElementById("filters");
+    filtersEl.open = true;
+    if (data.error) {
+        for (const id of ["facet-author", "facet-host", "facet-years"]) {
+            document.getElementById(id).innerHTML = `<div class="facet-error">${escapeHtml(data.error)}</div>`;
+        }
+        return;
+    }
+    renderFacetList(document.getElementById("facet-author"), data.author, sel.author);
+    renderFacetList(document.getElementById("facet-host"), data.url_host, sel.url_host);
+    renderHistogram(document.getElementById("facet-years"), data.years, sel.years);
+}
+
+// Fetch the whole-index facets (match_all, no query) for the selected index.
+// The filter selection belongs to the previous index → reset it first.
+async function loadFacets() {
+    const lang = langSelect.value;
+    const index = indexSelect.value;
+    sel.author.clear();
+    sel.url_host.clear();
+    sel.years.clear();
+    if (!index) {
+        renderFacets({ author: [], url_host: [], years: [] });
+        return;
+    }
+    const r = await fetch("/api/facets-proxy", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lang, index }),
+    });
+    let data;
+    if (!r.ok) {
+        let detail;
+        try { const j = await r.json(); detail = j.message || j.detail; } catch (e) { detail = r.statusText; }
+        data = { error: `[${r.status}] ${detail}` };
+    } else {
+        data = await r.json();
+    }
+    renderFacets(data);
+}
+
+// Populate #index with the concrete indices existing for `lang`, then load facets.
+async function populateIndices(lang) {
+    let indices = [];
+    let error = null;
+    try {
+        const r = await fetch("/api/indices-proxy?lang=" + encodeURIComponent(lang));
+        if (r.ok) { indices = (await r.json()).indices || []; }
+        else {
+            try { const j = await r.json(); error = j.message || j.detail; } catch (e) { error = r.statusText; }
+        }
+    } catch (e) { error = "indices-proxy unreachable"; }
+    indexSelect.innerHTML = indices.map(i => `<option value="${escapeHtml(i)}">${escapeHtml(i)}</option>`).join("");
+    if (!indices.length) {
+        goButton.disabled = true;
+        goButton.title = error ? `Index listing failed: ${error}` : "No index matches the configured patterns for this language";
+    } else {
+        goButton.disabled = false;
+        goButton.title = "";
+    }
+    await loadFacets();
+}
+
+async function runMode(mode, query, lang, index, filters, debug, size) {
+    const body = { query, lang, mode, size };
+    if (index) body.index = index;
+    if (filters) body.filters = filters;
+    if (debug) body.debug = true;
+    const r = await fetch("/api/search-proxy", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+    });
+    if (!r.ok) {
+        let detail;
+        try { detail = (await r.json()).message || (await r.json()).detail; } catch (e) { detail = r.statusText; }
+        return { error: `[${r.status}] ${detail}` };
+    }
+    return await r.json();
+}
+
+function renderRagAnswer(answer, citations) {
+    // server returns plain text with [n] markers; escape, then linkify [n] → citation URL
+    const byN = new Map((citations || []).map(c => [c.n, c]));
+    return escapeHtml(answer).replace(/\[(\d+)\]/g, (m, d) => {
+        const c = byN.get(Number(d));
+        if (c && c.url) {
+            return `<a class="cite" href="${escapeHtml(c.url)}" target="_blank" rel="noopener">[${d}]</a>`;
+        }
+        return m;
+    });
+}
+
+function renderRagDebug(dbg) {
+    const rag = dbg.rag;
+    if (!rag) return "";
+    const meta = [
+        `retrieval_mode: ${escapeHtml(rag.retrieval_mode)}`,
+        `size: ${rag.size}`,
+        `lang: ${escapeHtml(dbg.lang)}`,
+        `model: ${escapeHtml(rag.model || "?")}`,
+        `instruction: ${rag.instruction ? escapeHtml(rag.instruction) : "—"}`,
+    ].join(" · ");
+    const turns = (rag.messages || []).map(m =>
+        `<div class="debug-sub">role: ${escapeHtml(m.role)}</div>` +
+        `<pre>${escapeHtml(m.content)}</pre>`
+    ).join("");
+    const messagesBlock = turns
+        ? `<div class="debug-step"><div class="debug-label">Prompt final (messages envoyés au LLM)</div>${turns}</div>`
+        : "";
+    return `<details class="debug">
+        <summary>🔧 Debug — prompts & paramètres</summary>
+        <div class="debug-inner">
+            <div class="debug-step"><div class="debug-label">Parameters</div><div class="debug-meta">${meta}</div></div>
+            <div class="debug-step"><div class="debug-label">System prompt</div><pre>${escapeHtml(rag.system_prompt)}</pre></div>
+            <div class="debug-step"><div class="debug-label">User prompt (question + consigne + contexte)</div><pre>${escapeHtml(rag.user_prompt)}</pre></div>
+            ${messagesBlock}
+        </div>
+    </details>`;
+}
+
+function renderRag(data, mode, instruction) {
+    const panel = document.getElementById("rag-panel");
+    panel.hidden = false;
+    if (data.error) {
+        panel.innerHTML = `<div class="rag-head"><span>🤖 RAG answer <span class="badge mode-tag-${mode}">${mode}</span></span></div><div class="error">${escapeHtml(data.error)}</div>`;
+        return;
+    }
+    const meta = `${data.took_ms} ms · ${escapeHtml(data.model || "?")} · lang=${escapeHtml(data.lang)}`;
+    const consigneLine = instruction ? `<div class="rag-sources-title">Consigne : ${escapeHtml(instruction)}</div>` : "";
+    const sources = (data.citations || []).map(c => {
+        const label = escapeHtml(c.title || c.url || c.id);
+        const link = c.url ? `<a href="${escapeHtml(c.url)}" target="_blank" rel="noopener">${label}</a>` : label;
+        return `<li>[${c.n}] ${link}</li>`;
+    }).join("");
+    panel.innerHTML = `
+        <div class="rag-head"><span>🤖 RAG answer <span class="badge mode-tag-${mode}">${mode}</span></span><span class="took">${meta}</span></div>
+        ${consigneLine}
+        <div class="rag-answer">${renderRagAnswer(data.answer, data.citations)}</div>
+        <div class="rag-sources-title">Sources</div>
+        <ol class="rag-sources">${sources}</ol>`;
+    if (data.debug) {
+        panel.insertAdjacentHTML("beforeend", renderRagDebug(data.debug));
+    }
+}
+
+async function runRag(query, lang, index, mode, filters, instruction, systemPrompt, debug, size, model, server) {
+    const body = { query, lang, retrieval_mode: mode, size };
+    if (index) body.index = index;
+    if (filters) body.filters = filters;
+    if (instruction) body.instruction = instruction;
+    if (systemPrompt) body.system_prompt = systemPrompt;
+    if (model) body.model = model;
+    if (server) body.server = server;
+    if (debug) body.debug = true;
+    const r = await fetch("/api/rag-proxy", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+    });
+    if (!r.ok) {
+        let detail;
+        try { const j = await r.json(); detail = j.message || j.detail; } catch (e) { detail = r.statusText; }
+        return { error: `[${r.status}] ${detail}` };
+    }
+    return await r.json();
+}
+
+const PROVIDER_LABELS = { ollama: "Ollama (local)", vllm: "vLLM (local)", llamacpp: "llama.cpp (local)", openai: "OpenAI", gemini: "Gemini", anthropic: "Anthropic" };
+
+// Re-populate #rag-model with the models available on the chosen server (AJAX).
+async function populateModels(serverId, kind) {
+    const select = document.getElementById("rag-model");
+    const params = new URLSearchParams();
+    if (serverId) params.set("server", serverId);
+    if (kind) params.set("kind", kind);
+    const qs = params.toString();
+    const url = "/api/rag-models-proxy" + (qs ? "?" + qs : "");
+    let models = [];
+    try {
+        const r = await fetch(url);
+        if (r.ok) models = (await r.json()).models || [];
+    } catch (e) { /* unreachable API → empty list */ }
+    let html = `<option value="">Défaut (env)</option>`;
+    for (const provider of ["ollama", "vllm", "llamacpp", "openai", "gemini", "anthropic"]) {
+        const group = models.filter(m => m.provider === provider);
+        if (!group.length) continue;
+        html += `<optgroup label="${escapeHtml(PROVIDER_LABELS[provider] || provider)}">`;
+        for (const m of group) {
+            const suffix = m.available ? "" : (provider === "ollama" ? " (non pull)" : " (clé manquante)");
+            html += `<option value="${escapeHtml(m.id)}"${m.available ? "" : " disabled"}>${escapeHtml(m.label)}${suffix}</option>`;
+        }
+        html += `</optgroup>`;
+    }
+    select.innerHTML = html;
+}
+
+document.getElementById("rag-server").addEventListener("change", (e) => {
+    const opt = e.target.selectedOptions[0];
+    populateModels(e.target.value, opt ? opt.dataset.kind : undefined);
+});
+
+// Initial (config-baked) system prompt, captured once for the reset icon.
+const DEFAULT_SYSTEM_PROMPT = document.getElementById("rag-system").value;
+
+function ragInputsValid() {
+    return document.getElementById("rag-instruction").value.trim() !== ""
+        && document.getElementById("rag-system").value.trim() !== "";
+}
+function updateRagButtons() {
+    const ok = ragInputsValid();
+    const title = ok ? "" : "Renseignez la consigne et le system prompt pour lancer le RAG";
+    resultsEl.querySelectorAll(".rag-btn").forEach(b => {
+        b.disabled = !ok;
+        b.title = title;
+    });
+}
+
+async function runColumnRag(mode) {
+    if (!lastSearch) return;
+    if (!ragInputsValid()) return;
+    const instruction = document.getElementById("rag-instruction").value.trim();
+    const systemPrompt = document.getElementById("rag-system").value.trim();
+    const ragSize = clampInt(document.getElementById("rag-size").value, 1, Infinity, 5);
+    const model = document.getElementById("rag-model").value;
+    const server = document.getElementById("rag-server").value;
+    const debug = document.getElementById("debug-mode").checked;
+    const panel = document.getElementById("rag-panel");
+    const btn = resultsEl.querySelector(`.column[data-mode="${mode}"] .rag-btn`);
+    panel.hidden = false;
+    panel.innerHTML = `<div class="rag-head"><span>🤖 RAG answer · ${mode}</span></div><div class="empty">Generating answer…</div>`;
+    if (btn) btn.disabled = true;
+    const data = await runRag(lastSearch.query, lastSearch.lang, lastSearch.index, mode, lastSearch.filters, instruction, systemPrompt, debug, ragSize, model, server);
+    renderRag(data, mode, instruction);
+    updateRagButtons();
+}
+
+const SEM_LEGEND = "termes communs avec la requête surlignés ; aucun surlignage = correspondance purement sémantique";
+
+// Toggle a hit's full semantic passage with on-demand lexical marking. First
+// open → one POST /api/mark-semantic-proxy for this single document, then hide
+// the partial extract and show the marked full passage + legend. Result cached;
+// re-open reuses it, re-click folds back to the partial extract.
+async function toggleSemFull(container) {
+    const frag = container.querySelector(".sem-frag");
+    const full = container.querySelector(".sem-full");
+    const btn = container.querySelector(".sem-mark-btn");
+    if (container.classList.contains("sem-open")) {
+        container.classList.remove("sem-open");
+        full.hidden = true;
+        if (frag) frag.hidden = false;
+        btn.classList.remove("active");
+        return;
+    }
+    // Expand — reuse cached marked content when already fetched (no re-call).
+    if (container.dataset.semLoaded === "1") {
+        container.classList.add("sem-open");
+        if (frag) frag.hidden = true;
+        full.hidden = false;
+        btn.classList.add("active");
+        return;
+    }
+    const snippets = semSnippets.get(container.dataset.semKey) || [];
+    if (!lastSearch || !snippets.length) return;
+    const prevErr = container.querySelector(".sem-error");
+    if (prevErr) prevErr.remove();
+    btn.disabled = true;
+    container.classList.add("sem-open");
+    btn.classList.add("active");
+    if (frag) frag.hidden = true;
+    full.hidden = false;
+    full.innerHTML = `<div class="sem-loading">Analyse…</div>`;
+    let marked = null;
+    try {
+        const r = await fetch("/api/mark-semantic-proxy", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ query: lastSearch.query, lang: lastSearch.lang, snippets }),
+        });
+        if (r.ok) marked = (await r.json()).snippets;
+    } catch (e) { /* handled below */ }
+    if (!marked) {
+        // Keep the partial extract; surface a small inline notice.
+        container.classList.remove("sem-open");
+        btn.classList.remove("active");
+        btn.disabled = false;
+        full.hidden = true;
+        full.innerHTML = "";
+        if (frag) frag.hidden = false;
+        const note = document.createElement("div");
+        note.className = "sem-error";
+        note.textContent = "Marquage indisponible.";
+        container.appendChild(note);
+        return;
+    }
+    full.innerHTML = marked.map(s => `<div class="sem-full-frag">${renderSnippetWithMarks(s)}</div>`).join("")
+        + `<div class="sem-legend">${escapeHtml(SEM_LEGEND)}</div>`;
+    container.dataset.semLoaded = "1";
+    btn.disabled = false;
+}
+
+resultsEl.addEventListener("click", (e) => {
+    const semBtn = e.target.closest(".sem-mark-btn");
+    if (semBtn) { toggleSemFull(semBtn.closest(".sem-matches")); return; }
+    const btn = e.target.closest(".rag-btn");
+    if (btn) runColumnRag(btn.dataset.mode);
+});
+
+document.querySelector(".rag-presets").addEventListener("click", (e) => {
+    const b = e.target.closest(".rag-preset");
+    if (b) {
+        document.getElementById("rag-instruction").value = b.dataset.consigne;
+        updateRagButtons();
+    }
+});
+
+const ragSystemEl = document.getElementById("rag-system");
+const ragSystemResetEl = document.getElementById("rag-system-reset");
+document.getElementById("rag-instruction").addEventListener("input", updateRagButtons);
+ragSystemEl.addEventListener("input", () => {
+    ragSystemResetEl.disabled = (ragSystemEl.value === DEFAULT_SYSTEM_PROMPT);
+    updateRagButtons();
+});
+ragSystemResetEl.addEventListener("click", () => {
+    ragSystemEl.value = DEFAULT_SYSTEM_PROMPT;
+    ragSystemResetEl.disabled = true;
+    updateRagButtons();
+});
+
+form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const query = queryInput.value.trim();
+    if (!query) return;
+    const modes = selectedModes();
+    if (!modes.length) {
+        resultsEl.innerHTML = `<div class="empty">Select at least one mode.</div>`;
+        return;
+    }
+    resultsEl.style.setProperty("--cols", modes.length);
+    resultsEl.innerHTML = modes.map(renderColumn).join("");
+    semSnippets.clear();
+    updateRagButtons();
+    goButton.disabled = true;
+
+    const lang = langSelect.value;
+    const index = indexSelect.value;
+    const filters = buildFilters();
+    lastSearch = { query, lang, index, filters };
+    const debug = document.getElementById("debug-mode").checked;
+    const size = parseInt(document.getElementById("size").value, 10) || 10;
+
+    // Reset the shared RAG panel; it is (re)filled on demand via the per-column RAG buttons.
+    const p = document.getElementById("rag-panel");
+    p.hidden = true;
+    p.innerHTML = "";
+
+    // Facets belong to the selected index and no longer move per search.
+    const modeTasks = modes.map(async (mode) => {
+        const data = await runMode(mode, query, lang, index, filters, debug, size);
+        const column = resultsEl.querySelector(`.column[data-mode="${mode}"]`);
+        if (column) renderHits(column, data);
+    });
+
+    await Promise.all(modeTasks);
+    goButton.disabled = false;
+});
+
+langSelect.addEventListener("change", () => populateIndices(langSelect.value));
+indexSelect.addEventListener("change", loadFacets);
+document.addEventListener("DOMContentLoaded", () => populateIndices(langSelect.value));
+</script>
+</body>
+</html>

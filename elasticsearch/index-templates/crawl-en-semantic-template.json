@@ -1,0 +1,10 @@
+{
+  "index_patterns": ["crawl-semantic-en-*"],
+  "composed_of":   ["crawler-settings", "crawler-mappings-en", "crawler-mappings-semantic-en"],
+  "template": {
+    "settings": { "index.default_pipeline": "rerank-text" }
+  },
+  "priority": 200,
+  "version": 1,
+  "_meta": { "description": "Crawl index — EN + semantic (ELSER body_semantic + rerank_text, default_pipeline=rerank-text)" }
+}

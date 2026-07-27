@@ -1,0 +1,8 @@
+{
+  "service": "elasticsearch",
+  "service_settings": {
+    "model_id": ".multilingual-e5-small",
+    "num_allocations": 1,
+    "num_threads": 2
+  }
+}

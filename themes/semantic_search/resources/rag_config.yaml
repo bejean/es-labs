@@ -1,0 +1,95 @@
+# Configuration RAG du prototype de recherche blog bilingue.
+# Chargée au démarrage de l'API. AUCUN secret ici : les modèles distants
+# référencent le NOM de la variable d'env contenant la clé (api_key_env).
+
+# Prompt système. Conserver le jeton {lang_name} (substitué au runtime par langue).
+system_prompt: |
+  Tu es un assistant de recherche documentaire. Tu réponds à la question de
+  l'utilisateur en t'appuyant UNIQUEMENT sur les passages numérotés fournis
+  dans le CONTEXTE.
+  
+  Règles :
+  - Appuie chaque affirmation sur un ou plusieurs passages, en indiquant leur
+    numéro entre crochets, par exemple [1] ou [2][5].
+  - Croise les passages : si l'information complète est répartie sur plusieurs
+    passages, combine-les dans ta réponse.
+  - Si le CONTEXTE ne contient pas l'information demandée, écris-le explicitement
+    et n'invente rien. Ne complète jamais avec des connaissances extérieures au
+    CONTEXTE.
+  - Si les passages se contredisent, signale-le.
+  - Réponds entièrement en {lang_name}.
+
+# Modèles distants du dropdown RAG (les modèles Ollama sont auto-découverts, pas listés ici).
+remote_models:
+  - id: "openai:gpt-4o-mini"
+    label: "GPT-4o mini (OpenAI)"
+    provider: openai
+    base_url: "https://api.openai.com/v1"
+    model: gpt-4o-mini
+    api_key_env: OPENAI_API_KEY
+  - id: "gemini:gemini-1.5-flash"
+    label: "Gemini 1.5 Flash (Google)"
+    provider: gemini
+    base_url: "https://generativelanguage.googleapis.com/v1beta/openai/"
+    model: gemini-1.5-flash
+    api_key_env: GEMINI_API_KEY
+  - id: "anthropic:claude-4-5-haiku"
+    label: "Claude 4.5 Haiku (Anthropic)"
+    provider: anthropic
+    base_url: "https://api.anthropic.com/v1/"
+    model: claude-haiku-4-5-20251001
+    api_key_env: ANTHROPIC_API_KEY
+  - id: "anthropic:claude-4-6-sonnet"
+    label: "Claude 4.6 Sonnet (Anthropic)"
+    provider: anthropic
+    base_url: "https://api.anthropic.com/v1/"
+    model: claude-sonnet-4-6
+    api_key_env: ANTHROPIC_API_KEY
+  - id: "anthropic:claude-4-8-opus"
+    label: "Claude 4.8 Opus (Anthropic)"
+    provider: anthropic
+    base_url: "https://api.anthropic.com/v1/"
+    model: claude-opus-4-8
+    api_key_env: ANTHROPIC_API_KEY
+
+# Profils de modèle : surcharge le comportement par modèle pour TOUS les backends
+# (local Ollama/llama.cpp/vLLM ET distant OpenAI/Gemini/Anthropic), selon un motif
+# glob (fnmatch) sur le NOM du modèle résolu (minuscule), 1er motif gagnant.
+#
+# merge_system: true → le prompt système est fusionné dans le tour `user` au lieu
+# d'un message `role: system` séparé.
+# CRITÈRE pour activer merge_system : UNIQUEMENT si le chat template du modèle
+# LÈVE UNE ERREUR sur un rôle `system` — cas de la famille Gemma (<start_of_turn>
+# user / <start_of_turn>model, sans rôle système). NE PAS ajouter :
+#   - Mistral : son template ACCEPTE `system` et le replie lui-même côté serveur.
+#     Son absence de merge_system est CORRECTE, pas un oubli.
+#   - Qwen / Llama : rôle `system` natif.
+# (En chat-completions l'app ne voit jamais le template appliqué par le serveur :
+#  la détection ne peut pas être dynamique → ce glob statique est le bon design.)
+#
+# rearticulate_guard: true → un rappel court des règles anti-hallucination est
+# ajouté en FIN du tour `user` (lost-in-the-middle). Pertinent pour les modèles à
+# system replié — par l'app (Gemma) OU côté serveur (Mistral) — où la consigne en
+# tête d'un long contexte perd en saillance. Indépendant de merge_system.
+#
+# send_sampling_params: false → n'envoie PAS les paramètres d'échantillonnage
+# (`temperature`) à chat.completions.create. Défaut `true`. À mettre `false` pour
+# les modèles qui les REFUSENT : les modèles Anthropic récents (Opus 4.7/4.8,
+# Sonnet 5, Fable 5) renvoient HTTP 400 « temperature is deprecated » si présent.
+# Les modèles Anthropic plus anciens (Sonnet 4.6, Haiku 4.5) et tous les modèles
+# locaux acceptent encore `temperature` (défaut `true`, inchangé).
+model_profiles:
+  - pattern: "*gemma*"
+    merge_system: true
+    rearticulate_guard: true
+  - pattern: "*mistral*"
+    merge_system: false
+    rearticulate_guard: true
+  - pattern: "*claude-opus-4-7*"
+    send_sampling_params: false
+  - pattern: "*claude-opus-4-8*"
+    send_sampling_params: false
+  - pattern: "*claude-sonnet-5*"
+    send_sampling_params: false
+  - pattern: "*fable*"
+    send_sampling_params: false

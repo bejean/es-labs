@@ -19,3 +19,13 @@ __pycache__/
 elastic-start-local.0.9.0/
 # Added by code-review-graph
 .code-review-graph/
+
+!CLAUDE.md
+
+graphify-out/
+
+.codex/
+
+ollama/ref/
+
+backup-artifacts/

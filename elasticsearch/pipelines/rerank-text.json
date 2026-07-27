@@ -1,0 +1,12 @@
+{
+  "description": "Derive rerank_text = title + '. ' + meta_description (for bm25_rerank)",
+  "processors": [
+    {
+      "script": {
+        "description": "Concatenate title + meta_description into rerank_text",
+        "lang": "painless",
+        "source": "String t = ctx.containsKey('title') && ctx.title != null ? ctx.title : ''; String m = ctx.containsKey('meta_description') && ctx.meta_description != null ? ctx.meta_description : ''; ctx.rerank_text = m.isEmpty() ? t : t + '. ' + m;"
+      }
+    }
+  ]
+}

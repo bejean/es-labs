@@ -1,0 +1,25 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project Overview
+
+This is an Elasticsearch/NLP laboratory organised by thematic family
+under `themes/`:
+1. **`enrichment`** — Named Entity Recognition + Keywords extraction
+   (multiple backends, batch + REST API + Flask UI).
+2. **`semantic_search`** — bilingual EN/FR blog search prototype with
+   4 retrieval modes (`bm25`, `bm25_rerank`, `semantic`, `hybrid`).
+
+For project layout, commands, ports and Quick Starts, see
+[`README.md`](README.md).
+
+## Key Architecture Components
+
+See [`README.md`](README.md) (Components + Project structure) for the
+authoritative breakdown of modules, blueprints, scripts and shared
+infrastructure across both families.
+
+## Accès aux services des stacks docker
+
+- Pour acceder à un service, tu dois passer par le host docker host.docker.internal

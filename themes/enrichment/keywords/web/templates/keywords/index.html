@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+
+{% block title %}Keyword Extraction — NLP Lab{% endblock %}
+
+{% block content %}
+    <h1 id="form-title">{{ title }}</h1>
+    <form method="POST" id="mainForm" action="/keyword">
+        <div class="form-group">
+            <label for="text_input">Enter your text:</label>
+            <textarea id="text_input" name="text_input" rows="5" required>{{ text_value }}</textarea>
+        </div>
+
+        <div class="form-group">
+            <label for="main_option">Select a method:</label>
+            <select id="main_option" name="main_option" required onchange="loadSubOptions()">
+                <option value="" disabled {% if not selected_main %}selected{% endif %}>Choose a method</option>
+                {% for option in options %}
+                    <option value="{{ option.value }}" {% if selected_main == option.value %}selected{% endif %}>
+                        {{ option.label }}
+                    </option>
+                {% endfor %}
+            </select>
+        </div>
+
+        <div id="sub_option_group" class="form-group">
+            <label for="sub_option">Select a model:</label>
+            <select id="sub_option" name="sub_option" required>
+                <option value="" disabled {% if not selected_sub %}selected{% endif %}>Select a model</option>
+            </select>
+        </div>
+
+        <button type="submit">Submit</button>
+    </form>
+
+    {% if error_message %}
+    <div class="error-container">
+        <h3>Error:</h3>
+        <p>{{ error_message }}</p>
+    </div>
+    {% endif %}
+
+    {% if results %}
+    <div class="results-container">
+        <h3>Keyword Extraction Results</h3>
+
+        <div class="stats">
+            <p><strong>Model:</strong> {{ results.mode }} - {{ results.model }}</p>
+            <p><strong>Total Keywords Found:</strong> {{ results.total_keywords }}</p>
+            {% if results.warning_message %}
+            <div class="warning-message">
+                ⚠️ {{ results.warning_message }}
+            </div>
+            {% endif %}
+        </div>
+
+        {% if results.keywords %}
+            <div class="entity-group">
+                <div class="entity-type">Keywords ({{ results.keywords|length }})</div>
+                <div class="entity-list">
+                    {% for keyword in results.keywords %}
+                        <span class="entity-tag">{{ keyword }}</span>
+                    {% endfor %}
+                </div>
+            </div>
+        {% else %}
+            <p>No keywords found in the text.</p>
+        {% endif %}
+    </div>
+    {% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+    const PROCESS_TYPE = 'keyword';
+    const SELECTED_SUB = '{{ selected_sub }}';
+
+    async function loadSubOptions() {
+        const mainSelect = document.getElementById('main_option');
+        const subSelect = document.getElementById('sub_option');
+        const subOptionGroup = document.getElementById('sub_option_group');
+        const selectedValue = mainSelect.value;
+
+        if (!selectedValue) {
+            subOptionGroup.style.display = 'none';
+            return;
+        }
+
+        try {
+            subSelect.innerHTML = '<option value="" disabled selected>Loading options...</option>';
+            subOptionGroup.style.display = 'block';
+
+            const response = await fetch(`/get_sub_options/${PROCESS_TYPE}/${selectedValue}`);
+            const options = await response.json();
+
+            subSelect.innerHTML = '<option value="" disabled selected>Select a model</option>';
+            options.forEach(option => {
+                const opt = document.createElement('option');
+                opt.value = option.value;
+                opt.textContent = option.label;
+                if (SELECTED_SUB === option.value) opt.selected = true;
+                subSelect.appendChild(opt);
+            });
+        } catch (error) {
+            console.error('Error loading sub-options:', error);
+            subSelect.innerHTML = '<option value="" disabled selected>Error loading options</option>';
+        }
+    }
+
+    document.addEventListener('DOMContentLoaded', function() {
+        const mainSelect = document.getElementById('main_option');
+        if (mainSelect.value) loadSubOptions();
+    });
+</script>
+{% endblock %}

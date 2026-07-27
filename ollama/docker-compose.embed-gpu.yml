@@ -1,0 +1,13 @@
+# GPU override for the shared TEI embedder. Layered on docker-compose.yml by the
+# *-up-index targets to run tei-embed on the GPU (Turing image + device
+# reservation) for batch indexing. Search mode runs the base (CPU) config.
+services:
+  tei-embed:
+    image: ${TEI_IMAGE_GPU:-ghcr.io/huggingface/text-embeddings-inference:turing-1.9}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

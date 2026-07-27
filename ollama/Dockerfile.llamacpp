@@ -1,0 +1,13 @@
+# Custom llama.cpp server image: adds the Hugging Face CLI (`hf`) on top of the
+# official server-cuda image so models can be fetched/inspected with `hf` from
+# inside the container. The base image (Ubuntu 24.04) ships python3 but no pip,
+# and is PEP 668 "externally managed" — hence python3-pip + --break-system-packages.
+# Used by both the `llamacpp` and `llamacpp-pull` services (shared image).
+ARG LLAMACPP_IMAGE_TAG=server-cuda
+FROM ghcr.io/ggml-org/llama.cpp:${LLAMACPP_IMAGE_TAG}
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends python3-pip \
+ && pip3 install --no-cache-dir --break-system-packages "huggingface_hub[cli]" \
+ && apt-get clean \
+ && rm -rf /var/lib/apt/lists/*

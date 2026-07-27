@@ -1,0 +1,23 @@
+# Web framework
+fastapi>=0.104.0,<0.110.0
+uvicorn[standard]>=0.24.0,<0.30.0
+
+# HTTP client (used by the Flask UI proxy to call the API)
+httpx>=0.25.0
+
+# Elasticsearch client
+elasticsearch>=8.0.0
+
+# LLM client for RAG generation (OpenAI-compatible: OpenAI/Azure/vLLM/Ollama)
+openai>=1.0.0
+
+# RAG config loader: YAML resource + env overrides, validated via Pydantic v2
+pydantic>=2
+pydantic-settings>=2.2
+PyYAML>=6.0
+
+# Auth (re-uses enrichment auth helpers)
+python-jose[cryptography]>=3.3.0
+passlib[bcrypt]>=1.7.4
+bcrypt<4.1
+python-multipart>=0.0.6

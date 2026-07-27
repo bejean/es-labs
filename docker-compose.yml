@@ -1,6 +1,21 @@
 services:
+  # Single switch point for the inference backends (vllm/ollama/llamacpp/embed):
+  # serves one A record `infer-host → ${INFER_IP}`. Switch local↔laumou by changing
+  # INFER_IP and recreating this container (see `make infer-local` / `make infer-remote`).
+  dns-infer:
+    image: 4km3/dnsmasq:2.90-r3
+    container_name: ${PROJECT_NAME}-dns-infer
+    command: >
+      --no-resolv --no-hosts
+      --address=/infer-host/${INFER_IP:-172.30.0.1}
+      --server=${DNS_UPSTREAM:-1.1.1.1}
+    cap_add: [NET_ADMIN]
+    networks:
+      labs-net:
+        ipv4_address: 172.30.0.10
+
   elasticsearch:
-    image: docker.elastic.co/elasticsearch/elasticsearch:9.0.3
+    image: docker.elastic.co/elasticsearch/elasticsearch:${ES_VERSION}
     container_name: ${PROJECT_NAME}-elasticsearch
     environment:
       - discovery.type=single-node
@@ -9,15 +24,28 @@ services:
       - xpack.security.http.ssl.enabled=false
       - xpack.license.self_generated.type=trial
       - xpack.ml.use_auto_machine_memory_percent=true
-      - ES_JAVA_OPTS=-Xms1g -Xmx1g
+      - ES_JAVA_OPTS=-Xms2g -Xmx2g
+      - path.repo=/backup
     ulimits:
       memlock:
         soft: -1
         hard: -1
     volumes:
       - es-data:/usr/share/elasticsearch/data
+      - es-backup:/backup
     ports:
       - "9200:9200"
+    # Reach the external embedding service (llamacpp-embed) published on the host:
+    # the bge-m3 inference endpoint calls http://host.docker.internal:8090. The
+    # `ollama` stack and `labs-net` share no network, hence host-routing.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # Resolve `infer-host` via dns-infer (unknown names only; service discovery
+    # via the embedded 127.0.0.11 keeps working as it is the resolver's upstream).
+    dns:
+      - "172.30.0.10"
+    depends_on:
+      - dns-infer
     networks:
       - labs-net
     healthcheck:
@@ -29,7 +57,7 @@ services:
       retries: 30
 
   kibana_settings:
-    image: docker.elastic.co/elasticsearch/elasticsearch:9.0.3
+    image: docker.elastic.co/elasticsearch/elasticsearch:${ES_VERSION}
     container_name: ${PROJECT_NAME}-kibana-settings
     depends_on:
       elasticsearch:
@@ -52,7 +80,7 @@ services:
       '
 
   kibana:
-    image: docker.elastic.co/kibana/kibana:9.0.3
+    image: docker.elastic.co/kibana/kibana:${ES_VERSION}
     container_name: ${PROJECT_NAME}-kibana
     depends_on:
       kibana_settings:
@@ -62,6 +90,10 @@ services:
       - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
       - ELASTICSEARCH_USERNAME=kibana_system
       - ELASTICSEARCH_PASSWORD=${KIBANA_PASSWORD:-changeme}
+      - XPACK_SPACES_DEFAULTSOLUTION=es        # vue "Elasticsearch" pour l'espace par défaut
+      - XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY=${KIBANA_ENCRYPTED_SAVED_OBJECTS_KEY:-09004a867c9c2d18b44d5496e449e581}
+      - XPACK_SECURITY_ENCRYPTIONKEY=${KIBANA_SECURITY_ENCRYPTION_KEY:-a17e10a56171b472659c0f78de998dc5}
+      - XPACK_REPORTING_ENCRYPTIONKEY=${KIBANA_REPORTING_ENCRYPTION_KEY:-ddf632a6a7dd0022475ae7dbce383b48}
     volumes:
       - kibana-data:/usr/share/kibana/data
     ports:
@@ -92,6 +124,7 @@ services:
       - "8000:8000"
     networks:
       - labs-net
+    command: python themes/enrichment/start_rest_api.py
 
   web_app:
     build:
@@ -116,6 +149,78 @@ services:
       - "5000:5000"
     networks:
       - labs-net
+    command: python themes/enrichment/start_web_app.py
+
+  search_api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: elasticstack-labs:latest
+    container_name: ${PROJECT_NAME}-search-api
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+      dns-infer:
+        condition: service_started
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - ES_HOST=${ES_HOST:-http://elasticsearch:9200}
+      - ES_PASSWORD=${ES_PASSWORD:-changeme}
+      - LLM_BASE_URL=${LLM_BASE_URL:-}
+      - LLM_API_KEY=${LLM_API_KEY:-}
+      - LLM_MODEL=${LLM_MODEL:-}
+      - LLM_TIMEOUT=${LLM_TIMEOUT:-60}
+      - BODY_TRUNCATE_CHARS=${BODY_TRUNCATE_CHARS:-2000}
+      # Multiple Ollama hosts for the UI server selector (root URLs, no /v1).
+      - OLLAMA_SERVERS=${OLLAMA_SERVERS:-}
+      # Local vLLM hosts for the UI server selector (root URLs, no /v1; no key).
+      - VLLM_SERVERS=${VLLM_SERVERS:-}
+      # Local llama.cpp hosts for the UI server selector (root URLs, no /v1; no key).
+      - LLAMACPP_SERVERS=${LLAMACPP_SERVERS:-}
+      # Remote-provider keys for the in-UI model selector (empty = option greyed out).
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+    # Reach an Ollama published on the host (same-machine LLM_BASE_URL).
+    # Linux needs this for host.docker.internal; no effect for a remote IP.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # Resolve the `infer-host` alias (LLM_BASE_URL / *_SERVERS) via dns-infer.
+    dns:
+      - "172.30.0.10"
+    volumes:
+      - hf-cache:/cache/hf
+      - flair-cache:/cache/flair
+      - spacy-cache:/cache/spacy
+    ports:
+      - "${SEARCH_API_PORT:-8001}:8001"
+    networks:
+      - labs-net
+    command: python themes/semantic_search/start_rest_api.py
+
+  search_ui:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: elasticstack-labs:latest
+    container_name: ${PROJECT_NAME}-search-ui
+    depends_on:
+      search_api:
+        condition: service_started
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - ES_HOST=${ES_HOST:-http://elasticsearch:9200}
+      - ES_PASSWORD=${ES_PASSWORD:-changeme}
+      - SEARCH_API_URL=${SEARCH_API_URL:-http://search_api:8001}
+    ports:
+      - "${SEARCH_UI_PORT:-5001}:5001"
+    networks:
+      - labs-net
+    command: python themes/semantic_search/start_web_app.py
 
   runner:
     build:
@@ -138,9 +243,30 @@ services:
     networks:
       - labs-net
 
+  eland:
+    image: docker.elastic.co/eland/eland:latest
+    container_name: ${PROJECT_NAME}-eland
+    profiles: ["tools"]
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - ES_HOST=${ES_HOST:-http://elasticsearch:9200}
+      - ES_PASSWORD=${ES_PASSWORD:-changeme}
+    networks:
+      - labs-net
+    entrypoint: ["sh", "-c"]
+    command:
+      - 'eland_import_hub_model --url "$$ES_HOST" -u elastic -p "$$ES_PASSWORD" --hub-model-id "$${HUB_MODEL_ID:-BAAI/bge-reranker-v2-m3}" --task-type "$${TASK_TYPE:-text_similarity}" --max-model-input-length "$${MAX_MODEL_INPUT_LENGTH:-512}" --clear-previous'
+
 volumes:
   es-data:
     name: ${PROJECT_NAME}-es-data
+  es-backup:
+    name: ${PROJECT_NAME}-es-backup
   kibana-data:
     name: ${PROJECT_NAME}-kibana-data
   hf-cache:
@@ -153,3 +279,10 @@ volumes:
 networks:
   labs-net:
     driver: bridge
+    # Fixed subnet so the gateway (.1 = local inference target) and dns-infer's
+    # static IP (.10) are stable. Adjust if 172.30.0.0/24 collides with an
+    # existing network.
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+          gateway: 172.30.0.1

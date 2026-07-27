@@ -7,12 +7,7 @@ services:
       - FLASK_DEBUG=1
     volumes:
       - ./:/app
-    command: >
-      uvicorn rest_api.rest_api:app
-      --host 0.0.0.0
-      --port 8000
-      --reload
-      --reload-dir /app
+    command: python themes/enrichment/start_rest_api.py
 
   web_app:
     build:
@@ -22,7 +17,24 @@ services:
       - FLASK_DEBUG=1
     volumes:
       - ./:/app
-    command: python start_web_app.py
+    command: python themes/enrichment/start_web_app.py
+
+  search_api:
+    build:
+      target: dev
+    volumes:
+      - ./:/app
+    command: python themes/semantic_search/start_rest_api.py
+
+  search_ui:
+    build:
+      target: dev
+    environment:
+      - FLASK_ENV=development
+      - FLASK_DEBUG=1
+    volumes:
+      - ./:/app
+    command: python themes/semantic_search/start_web_app.py
 
   runner:
     build:

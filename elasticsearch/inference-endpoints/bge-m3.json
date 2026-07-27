@@ -1,0 +1,10 @@
+{
+  "service": "openai",
+  "service_settings": {
+    "api_key": "ignored-by-llamacpp",
+    "model_id": "bge-m3",
+    "url": "http://infer-host:8090/v1/embeddings",
+    "dimensions": 1024,
+    "similarity": "cosine"
+  }
+}

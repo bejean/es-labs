@@ -1,0 +1,10 @@
+{
+  "index_patterns": ["crawl-ner-fr-*"],
+  "composed_of":   ["crawler-settings", "crawler-mappings-fr", "crawler-mappings-ner"],
+  "template": {
+    "settings": { "index.default_pipeline": "crawler-ner" }
+  },
+  "priority": 200,
+  "version": 1,
+  "_meta": { "description": "Crawl index — FR + NER tags (default_pipeline=crawler-ner)" }
+}

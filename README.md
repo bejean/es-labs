@@ -12,70 +12,101 @@ Related articles:
 
 ## Components
 
-- **REST API** (`rest_api/`, FastAPI, port 8000) — programmatic NER / keyword endpoints
-- **Sample Web App** (`sample_web_app/`, Flask, port 5000) — interactive demo UI
-- **NLP modules** (`modules/nlp_ner/`, `modules/nlp_keywords/`) — factory-based shared library
-- **Batch scripts** (`scripts/`) — crawling post-processing, indexer, quality tests
+- **REST API** (`themes/enrichment/rest_api/`, FastAPI, port 8000) — NER + Keywords endpoints, grouped under the Swagger tags `enrichment:ner` and `enrichment:keywords`
+- **Sample Web App** (`themes/enrichment/sample_web_app/`, Flask, port 5000) — interactive demo UI with NER and Keywords tabs
+- **NLP modules per sub-theme** (`themes/enrichment/{ner,keywords}/modules/`) — factory-based libraries (SpaCy, Transformers, Flair, KeyBERT, KeyLLM, …)
+- **Batch scripts per sub-theme** (`themes/enrichment/{ner,keywords}/scripts/`) plus generic scripts under `shared/` (post-processing, Elasticsearch indexer)
+- **Semantic Search prototype** (`themes/semantic_search/`) — bilingual EN/FR blog search demo with 4 retrieval modes (`bm25`, `bm25_rerank`, `semantic`, `hybrid`). Search API on port 8001, comparison UI on port 5001.
 - **Elasticsearch + Kibana** — included in the main `docker-compose.yml`
 
 ## Project structure
 
 ```
 ElasticStack_ia/labs/
-├── modules/                       # Shared NLP processing modules
-│   ├── nlp_ner/                   # NER: SpaCy, Transformers, Flair, SpaCy-LLM, Elasticsearch
-│   │   ├── base_nlp_ner.py
-│   │   ├── factory.py
-│   │   ├── spacy.py
-│   │   ├── transformers.py
-│   │   ├── flair.py
-│   │   ├── spacy_llm.py
-│   │   └── elasticsearch.py
-│   └── nlp_keywords/              # Keywords: KeyBERT, KeyLLM, TextRank, SpaCy
-│       ├── base_nlp_keywords.py
-│       ├── factory.py
-│       ├── keybert.py
-│       ├── keyllm.py
-│       ├── textrank.py
-│       └── spacy.py
+├── themes/                              # One folder per thematic family
+│   ├── enrichment/                      # Family: enrich documents (NER + Keywords)
+│   │   ├── ner/                         # Sub-theme: Named Entity Recognition
+│   │   │   ├── modules/nlp_ner/         # SpaCy, Transformers, Flair, SpaCy-LLM, Elasticsearch
+│   │   │   │   ├── base_nlp_ner.py
+│   │   │   │   ├── factory.py
+│   │   │   │   ├── spacy.py
+│   │   │   │   ├── transformers.py
+│   │   │   │   ├── flair.py
+│   │   │   │   ├── spacy_llm.py
+│   │   │   │   └── elasticsearch.py
+│   │   │   ├── api/ner_router.py        # FastAPI router mounted by the REST shell
+│   │   │   ├── web/ner_bp.py            # Flask blueprint + model cache for the Web UI
+│   │   │   ├── scripts/                 # Batch: crawler_post_process_ner.py, ner_extraction_quality.py
+│   │   │   └── tests/                   # NER comparison test fixtures + results
+│   │   │
+│   │   ├── keywords/                    # Sub-theme: Keywords extraction
+│   │   │   ├── modules/nlp_keywords/    # KeyBERT, KeyLLM, TextRank, SpaCy
+│   │   │   │   ├── base_nlp_keywords.py
+│   │   │   │   ├── factory.py
+│   │   │   │   ├── keybert.py
+│   │   │   │   ├── keyllm.py
+│   │   │   │   ├── textrank.py
+│   │   │   │   └── spacy.py
+│   │   │   ├── api/keywords_router.py
+│   │   │   ├── web/keywords_bp.py
+│   │   │   ├── scripts/                 # Batch: crawler_post_process_keywords.py, test_keybert_keyllm.py
+│   │   │   └── tests/
+│   │   │
+│   │   ├── rest_api/                    # FastAPI shell wiring NER + Keywords routers
+│   │   │   ├── rest_api.py
+│   │   │   ├── models.py
+│   │   │   ├── requirements.txt
+│   │   │   ├── API_DOCUMENTATION.md
+│   │   │   └── POSTMAN_SETUP.md
+│   │   ├── sample_web_app/              # Flask shell registering NER + Keywords blueprints
+│   │   │   ├── app.py
+│   │   │   └── templates/index.html
+│   │   ├── start_rest_api.py            # Entry-point for the enrichment REST API
+│   │   └── start_web_app.py             # Entry-point for the enrichment Web UI
+│   │
+│   └── semantic_search/                 # Family: bilingual blog search prototype (4 modes)
+│       ├── modules/nlp_semantic_search/ # bm25 / bm25_rerank / semantic / hybrid retrievers
+│       ├── rest_api/                    # FastAPI app (port 8001) + search_router + models
+│       │   ├── rest_api.py
+│       │   ├── search_router.py
+│       │   ├── models.py
+│       │   ├── requirements.txt
+│       │   └── API_DOCUMENTATION.md
+│       ├── sample_web_app/app.py        # Flask shell that registers search_bp
+│       ├── web/search_bp.py             # Blueprint + comparison page + /api/search-proxy
+│       ├── web/templates/index.html     # Side-by-side comparison UI (port 5001)
+│       └── scripts/normalize_blog_input.py  # Quick sanity check of crawler output
 │
-├── rest_api/                      # FastAPI REST API
-│   ├── rest_api.py
-│   ├── models.py
-│   ├── requirements.txt
-│   ├── API_DOCUMENTATION.md
-│   └── POSTMAN_SETUP.md
+├── shared/                              # Generic infrastructure shared across families
+│   ├── post_process/crawler_post_process.py   # Generic crawler post-processing
+│   ├── indexer/elasticsearch_indexer.py       # Generic ES bulk indexer
+│   └── helpers/                               # Common helpers
 │
-├── sample_web_app/                # Flask demo UI
-│   ├── app.py
-│   └── templates/index.html
+├── crawler/                             # Elastic Open Crawler config + launcher
+├── elasticsearch/                       # Composable ES templates + ingest pipelines + inference
+│   ├── components/                      # Reusable component templates (crawler-settings, crawler-mappings-{en,fr,ner,semantic-en,semantic-fr})
+│   ├── index-templates/                 # crawl-{en,fr}[-ner|-semantic]-template (6 patterns crawl-…-*)
+│   ├── inference-endpoints/             # elser-en, e5-multi, rerank-en, rerank-fr, lang-ident
+│   ├── pipelines/                       # crawler-ner.json, rerank-text.json
+│   ├── scripts/setup-{minimal,ner,semantic}-stack.sh  # Per-feature bootstrap (+ shared lib.sh)
+│   └── README.md                        # Install order + curl commands
+├── elastic-start-local/                 # Standalone ES/Kibana stack (kept for reference)
+├── data/                                # Input / processed data (gitignored)
+├── docs/                                # Architecture references and illustrations
 │
-├── scripts/                       # Batch processing scripts
-│   ├── crawler_post_process_ner.py
-│   ├── crawler_post_process_keywords.py
-│   ├── elasticsearch_indexer.py
-│   ├── ner_extraction_quality.py
-│   ├── test_keybert_keyllm.py
-│   ├── requirements.txt
-│   └── helpers/
+├── config.py                            # Centralized Python path wiring for themed modules
+├── requirements-batch.txt               # Dependencies for batch scripts (NER + Keywords)
 │
-├── crawler/                       # Elastic Open Crawler config + launcher
-├── elastic-start-local/           # Standalone ES/Kibana stack (kept for reference)
-├── data/                          # Input / processed data (gitignored)
-├── tests/                         # Test results (gitignored)
-│
-├── config.py                      # Centralized Python path configuration
-├── start_rest_api.py              # REST API startup script
-├── start_web_app.py               # Web app startup script
-│
-├── Dockerfile                     # Multi-stage image (base → deps → dev / prod)
-├── docker-compose.yml             # Base services (ES, Kibana, rest_api, web_app, runner)
-├── docker-compose.dev.yml         # Dev overrides (hot-reload, code mounted)
-├── docker-compose.prod.yml        # Prod overrides (workers, healthchecks)
-├── Makefile                       # Stack lifecycle + scripted batch commands
-├── .env.example                   # Template for required environment variables
-└── REFERENCE_GUIDE.md             # Detailed Docker + pipelines usage guide
+├── Dockerfile                           # Multi-stage image (base → deps → dev / prod)
+├── docker-compose.yml                   # Base services (ES, Kibana, rest_api, web_app, runner)
+├── docker-compose.dev.yml               # Dev overrides (hot-reload, code mounted)
+├── docker-compose.prod.yml              # Prod overrides (healthchecks, restart policy)
+├── Makefile                             # Stack lifecycle + scripted batch commands
+├── .env.example                         # Template for required environment variables
+└── REFERENCE_GUIDE.md                   # Detailed Docker + pipelines usage guide
 ```
+
+> **Architecture by thematic family.** Each family (`enrichment` today, `semantic_search` tomorrow) is self-contained under `themes/<family>/`. Adding a new family is mostly a matter of copying a sub-folder layout; only `shared/` and the root infrastructure (compose, Makefile, `config.py`) are cross-cutting.
 
 > **Note** — `elastic-start-local/` is kept as-is for standalone usage. The main `docker-compose.yml` at the project root also embeds Elasticsearch + Kibana, so you don't need it for the default workflow.
 
@@ -102,27 +133,227 @@ make shell-api                   # bash inside the rest_api container
 make ner-spacy INPUT=./data MODEL=fr_core_news_lg
 make index INPUT=./data INDEX=my_index ES_PASSWORD=changeme
 make down                        # stop the stack
-make clean                       # ⚠️ also drops model cache + ES data
+make stack-reset-elastic         # wipe ES + Kibana volumes only (keeps model caches)
+make stack-reset-all             # ⚠️ also drops model cache + ES data
 ```
 
 See [`REFERENCE_GUIDE.md`](REFERENCE_GUIDE.md) for the full list of commands and pipeline details.
+
+## Quick Start — blog search prototype
+
+Bilingual EN/FR demo over the Elastic blog corpus, comparing 4 retrieval modes
+side-by-side.
+
+Specifications, implementation plan and live status (what is
+delivered, what remains, next step) :
+[`docs/specs-plan-prototype-blog-search.md`](docs/specs-plan-prototype-blog-search.md).
+
+```bash
+cp .env.example .env             # set ES_PASSWORD, KIBANA_PASSWORD, etc.
+make build-dev
+make up-dev-search               # adds search-api (8001) + search-ui (5001)
+make crawl-setup-semantic        # semantic templates + inference endpoints (elser-en/e5-multi/rerank-en)
+make crawl-setup-rerank-fr       # optional: FR reranker (Eland)
+make index INPUT=<dir-EN> INDEX=crawl-semantic-en-elastic-search-labs   # ingest the EN corpus (embeddings auto via semantic_text)
+make index INPUT=<dir-FR> INDEX=crawl-semantic-fr-elastic-search-labs   # ingest the FR corpus
+```
+
+Open <http://localhost:5001>. Functional details: see
+[`themes/semantic_search/rest_api/API_DOCUMENTATION.md`](themes/semantic_search/rest_api/API_DOCUMENTATION.md)
+and `REFERENCE_GUIDE.md` §2.5.
+
+## Backup / Restore (Elasticsearch)
+
+Two Make targets capture and repopulate everything that must survive a manual
+volume wipe (a *new* cluster with a different UUID):
+
+```bash
+make stack-backup-elastic        # snapshot crawl-* + export config bundle (non-destructive)
+make stack-restore-elastic       # rebuild a fresh cluster in dependency order
+```
+
+**Prerequisite** — the snapshot repository lives on a filesystem path shared with
+the ES container. The `path.repo=/backup` env var and the `es-backup:/backup`
+volume must be present in `docker-compose.yml` (already wired; apply with
+`make up-dev` after pulling) before either target works. The named volume is
+created `root:root` by Docker, but Elasticsearch runs as uid 1000 / gid 0 and
+cannot write there until it is made group-writable — once, after the volume is
+first created:
+
+```bash
+docker exec -u 0 $(docker ps -qf name=elasticsearch) sh -c 'chown 1000:0 /backup && chmod 2775 /backup'
+```
+
+Overridable variables (defaults match the repo, TLS off):
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `ES_URL` | `http://localhost:9200` | Elasticsearch base URL |
+| `KBN_URL` | `http://localhost:5601` | Kibana base URL (data-view export/import) |
+| `SNAPSHOT_REPO` | `backup` | fs snapshot repository name |
+| `REPO_PATH` | `/backup` | `path.repo` location inside the ES container |
+| `INDICES` | `crawl-*` | index pattern to snapshot |
+| `ARTIFACTS_DIR` | `./backup-artifacts` | output bundle (git-ignored) |
+
+**Comprehensive backup, surgical restore.** The backup takes a *complete*
+snapshot (`include_global_state:true`, all feature states) and writes an audit
+bundle to `ARTIFACTS_DIR/` (`component_templates.json`, `index_templates.json`,
+`inference.json`, `pipelines.json`, `dataviews.ndjson`, `manifest.json`). The
+restore is deliberately **indices-only** (`include_global_state:false`): it
+rebuilds templates, the `rerank-text` pipeline and all 5 inference endpoints from
+the authoritative repo JSON via the canonical `crawl-setup-semantic` /
+`crawl-setup-rerank-fr` / `crawl-setup-bge-m3` targets, then restores just the
+`crawl-*` data. Replaying the snapshot's global state would clobber those
+freshly-created endpoints (and re-import the redacted `bge-m3` config), so it is
+skipped. Restore order is non-negotiable: trial license → inference endpoints →
+deployment-readiness gate → data indices → Kibana data views. The external
+`bge-m3` endpoint validates against `llamacpp-embed:8090` at creation time, so
+that service must be up before restoring (`cd ollama && make up`).
+
+`make stack-restore-elastic` is idempotent — re-running it deletes and restores
+the target indices again.
+
+### Cycle complet backup → reset → restore
+
+Enchaînement copier-coller pour repartir d'un cluster vierge (nouvel UUID, trial
+renouvelé) sans perdre les données. **Ce qui survit au reset :** le volume
+`eslabs-es-backup` (le snapshot, monté sur `/backup`), les caches modèles, et le
+répertoire hôte `./backup-artifacts/` (manifest + data views). `stack-reset-elastic`
+ne supprime **que** `eslabs-es-data` + `eslabs-kibana-data`. À ne **pas** confondre
+avec `stack-reset-all`, qui détruit *tous* les volumes — y compris `es-backup` et le
+fix de permissions `/backup` — et rend donc la restauration impossible.
+
+**0. Prérequis (une fois).** Wiring compose appliqué (`path.repo=/backup` +
+volume `es-backup:/backup`, déjà dans `docker-compose.yml`) puis `/backup`
+accessible en écriture par ES, et service d'embedding externe joignable :
+
+```bash
+make up-dev
+docker exec -u 0 $(docker ps -qf name=elasticsearch) sh -c 'chown 1000:0 /backup && chmod 2775 /backup'
+make -C ollama up                # llamacpp-embed sur :8090, requis par bge-m3 au restore
+```
+
+**1. Backup** (non destructif, stack en marche + Kibana up) :
+
+```bash
+make stack-backup-elastic        # → snapshot snap-<ts> + bundle ./backup-artifacts/ ; vérifier state=SUCCESS
+```
+
+**2. Reset** (wipe → nouveau cluster, trial 30 j renouvelé) :
+
+```bash
+make stack-reset-elastic         # taper "yes" ; supprime UNIQUEMENT es-data + kibana-data, relance ES+Kibana
+```
+
+**3. Start / prérequis avant restore.** ES + Kibana sont déjà relancés par le
+reset (qui attend le health 200). S'assurer que l'embedding externe pour `bge-m3`
+répond bien 1024 dims sur `:8090` (`crawl-setup-bge-m3` le vérifie et échoue
+sinon), et — en option, pour l'UI de recherche — démarrer la pile complète :
+
+```bash
+make -C ollama up                # si pas déjà lancé à l'étape 0
+make up-dev-search               # optionnel : search-api + search-ui
+```
+
+**4. Restore** (surgical, indices-only, rejouable) :
+
+```bash
+make stack-restore-elastic       # trial → inference → gate routing_state=started → restore crawl-* → data views → checks
+```
+
+**5. Vérification** :
+
+```bash
+make crawl-diagnosis             # tous les endpoints d'inférence disponibles
+```
+
+Puis contrôler `_count > 0` sur un index `crawl-semantic-*`, qu'une requête
+sémantique renvoie des hits, et que la data view apparaît dans Kibana.
+
+## Quick Start — Ollama (optional: local or remote LLM for RAG)
+
+The RAG mode (`/api/rag`) needs an OpenAI-compatible LLM. A standalone, portable
+stack in [`ollama/`](ollama/README.md) provides one — runnable on this machine
+(basic GPU) or copied to a remote GPU host.
+
+```bash
+make -C ollama up                # start Ollama (GPU) + auto-pull llama3.2:3b
+```
+
+Then in `.env` point `search_api` at it and recreate it:
+
+```dotenv
+LLM_BASE_URL=http://host.docker.internal:11434/v1   # remote host → http://<gpu-host-ip>:11434/v1
+LLM_API_KEY=ollama
+LLM_MODEL=llama3.2:3b            # must be one of OLLAMA_MODELS
+```
+
+```bash
+docker compose up -d search_api
+```
+
+Full prerequisites (NVIDIA Container Toolkit), CPU fallback and model choices:
+[`ollama/README.md`](ollama/README.md).
+
+### RAG avec vLLM
+
+The same stack also ships a vLLM backend (OpenAI-native, one served model, no
+API key). Start its profile and point the UI server selector at it:
+
+```bash
+make -C ollama vllm-up           # start vLLM (GPU), serves one model on :8000
+```
+
+```dotenv
+# In .env — root URL, NO /v1 (the model is auto-discovered via /v1/models):
+VLLM_SERVERS="vllm=http://host.docker.internal:8000"
+```
+
+```bash
+docker compose up -d search_api
+```
+
+A **"vLLM (local)"** server then appears in the RAG *Serveur LLM* dropdown; pick
+it and the served model is discovered automatically in *Modèle LLM*.
+
+### RAG avec llama.cpp
+
+The stack also ships a **llama.cpp** backend (`llama-server`, OpenAI-native, one
+served GGUF model, no API key) — a lightweight alternative to vLLM. Start its
+profile and point the UI server selector at it:
+
+```bash
+make -C ollama llamacpp-up       # start llama.cpp (GPU), serves one model on :8080
+```
+
+```dotenv
+# In .env — root URL, NO /v1 (the model is auto-discovered via /v1/models):
+LLAMACPP_SERVERS="llamacpp=http://host.docker.internal:8080"
+```
+
+```bash
+docker compose up -d search_api
+```
+
+A **"llama.cpp (local)"** server then appears in the RAG *Serveur LLM* dropdown;
+pick it and the served model is discovered automatically in *Modèle LLM*.
 
 ## Quick Start (without Docker — advanced)
 
 ```bash
 # Install dependencies
-pip install -r rest_api/requirements.txt
-pip install -r scripts/requirements.txt
+pip install -r themes/enrichment/rest_api/requirements.txt
+pip install -r requirements-batch.txt
 
 # Start the REST API
-python start_rest_api.py        # http://localhost:8000
+python themes/enrichment/start_rest_api.py        # http://localhost:8000
 
 # Start the web UI (in another terminal)
-python start_web_app.py          # http://localhost:5000
+python themes/enrichment/start_web_app.py         # http://localhost:5000
 
-# Run a batch script
-cd scripts/
-python crawler_post_process_ner.py --input ../data --mode spacy --model fr_core_news_lg
+# Run a batch script (from the repo root)
+python themes/enrichment/ner/scripts/crawler_post_process_ner.py \
+    --input ./data --mode spacy --model fr_core_news_lg
 ```
 
 ## Supported models
@@ -137,7 +368,7 @@ python crawler_post_process_ner.py --input ../data --mode spacy --model fr_core_
 | Elasticsearch | Any NER model deployed in an ES cluster |
 | SpaCy-LLM | LLM-backed extraction via a SpaCy config |
 
-The base NER class (`modules/nlp_ner/base_nlp_ner.py`) applies a consistent filter:
+The base NER class (`themes/enrichment/ner/modules/nlp_ner/base_nlp_ner.py`) applies a consistent filter:
 - Drops entities containing special characters (quotes, punctuation only)
 - Requires at least one alphabetic character
 - Normalises labels to `ORG`, `PER`, `LOC`
@@ -154,9 +385,10 @@ The base NER class (`modules/nlp_ner/base_nlp_ner.py`) applies a consistent filt
 
 ## Documentation
 
+- [`docs/specs-plan-prototype-blog-search.md`](docs/specs-plan-prototype-blog-search.md) — Semantic search prototype: specs + implementation plan + live status
 - [`REFERENCE_GUIDE.md`](REFERENCE_GUIDE.md) — Docker commands + functional description of pipelines
-- [`rest_api/API_DOCUMENTATION.md`](rest_api/API_DOCUMENTATION.md) — REST endpoint reference
-- [`rest_api/POSTMAN_SETUP.md`](rest_api/POSTMAN_SETUP.md) — Postman collection setup
+- [`themes/enrichment/rest_api/API_DOCUMENTATION.md`](themes/enrichment/rest_api/API_DOCUMENTATION.md) — REST endpoint reference
+- [`themes/enrichment/rest_api/POSTMAN_SETUP.md`](themes/enrichment/rest_api/POSTMAN_SETUP.md) — Postman collection setup
 - External articles linked at the top of this README
 
 ## Data directories
@@ -164,13 +396,13 @@ The base NER class (`modules/nlp_ner/base_nlp_ner.py`) applies a consistent filt
 - `data/` — Raw and processed JSON files (gitignored)
 - `data/output/` — Crawler output
 - `local-cached/` — SpaCy cached files
-- `tests/ner/` — NER comparison test results
+- `themes/enrichment/ner/tests/` — NER comparison test results
 
 ## General instructions
 
 - Ignore `.backup/`, `.secrets/`, `.vscode/`, `.idea/` directories
-- Ignore `data/`, `tests/`, `local-cached/`, `docs/illustrations/`
-- Batch scripts live in `scripts/`
+- Ignore `data/`, `local-cached/`, `docs/illustrations/`
+- Batch scripts live under `themes/<family>/<sub>/scripts/` (NER, Keywords) and `shared/` (generic post-processing + indexer)
 
 ## Online references
 
