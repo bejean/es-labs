@@ -9,7 +9,7 @@ from typing import Any, Dict, Optional, Tuple, List
 
 from .base_semantic_search import BaseSemanticSearch, HIGHLIGHT_CFG_SEMANTIC
 from .bm25 import build_bm25_query
-from .bm25_rerank import RERANK_WINDOW
+from .bm25_rerank import rerank_window
 from .hybrid import RRF_RANK_CONSTANT, RRF_RANK_WINDOW
 
 
@@ -40,7 +40,7 @@ class HybridRerankRetriever(BaseSemanticSearch):
                     {"standard": {"query": bm25_query}},
                     {"standard": {"query": semantic_query}},
                 ],
-                "rank_window_size": max(RRF_RANK_WINDOW, size),
+                "rank_window_size": max(RRF_RANK_WINDOW, rerank_window(size)),
                 "rank_constant": RRF_RANK_CONSTANT,
             }
         }
@@ -52,7 +52,7 @@ class HybridRerankRetriever(BaseSemanticSearch):
                     "field": "rerank_text",
                     "inference_id": inference_id,
                     "inference_text": query,
-                    "rank_window_size": max(RERANK_WINDOW, size),
+                    "rank_window_size": rerank_window(size),
                 }
             },
             "highlight": HIGHLIGHT_CFG_SEMANTIC,

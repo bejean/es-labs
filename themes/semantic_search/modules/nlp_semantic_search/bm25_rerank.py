@@ -9,7 +9,16 @@ from .base_semantic_search import BaseSemanticSearch, HIGHLIGHT_CFG
 from .bm25 import build_bm25_query
 
 
-RERANK_WINDOW = 20
+RERANK_WINDOW = 20        # plancher (petit n)
+RERANK_WINDOW_MAX = 100   # plafond (borne de latence sur le champ court rerank_text)
+RERANK_OVERSAMPLE = 3     # pool candidat = oversample × size demandé
+
+
+def rerank_window(size: int) -> int:
+    """Taille du pool candidat soumis au reranker : sur-échantillonne la taille
+    demandée pour que le cross-encoder puisse promouvoir des documents classés
+    sous le top-n par la 1ʳᵉ étape. Plancher RERANK_WINDOW, plafond RERANK_WINDOW_MAX."""
+    return min(RERANK_WINDOW_MAX, max(RERANK_WINDOW, size * RERANK_OVERSAMPLE))
 
 
 class Bm25RerankRetriever(BaseSemanticSearch):
@@ -38,7 +47,7 @@ class Bm25RerankRetriever(BaseSemanticSearch):
                     "field": "rerank_text",
                     "inference_id": inference_id,
                     "inference_text": query,
-                    "rank_window_size": max(RERANK_WINDOW, size),
+                    "rank_window_size": rerank_window(size),
                 }
             },
             "highlight": HIGHLIGHT_CFG,
@@ -47,14 +56,14 @@ class Bm25RerankRetriever(BaseSemanticSearch):
         resp = self._rerank_search(index=index, body=body)
         if debug:
             bm25_body = {
-                "size": RERANK_WINDOW,
+                "size": rerank_window(size),
                 "query": build_bm25_query(query, filters_clauses),
                 "_source": {"excludes": ["body_semantic"]},
             }
             bm25_resp = self.es.search(index=index, body=bm25_body)
             self.debug_steps = [
                 self._make_step(
-                    f"Stage 1 — BM25 first stage (isolated, top {RERANK_WINDOW})",
+                    f"Stage 1 — BM25 first stage (isolated, top {rerank_window(size)})",
                     index, bm25_body, bm25_resp, final=False,
                 ),
                 self._make_step(
