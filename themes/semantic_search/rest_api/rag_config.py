@@ -50,9 +50,10 @@ class RemoteModel(BaseModel):
     api_key_env: str
 
 
-class LocalModel(BaseModel):
-    """Prompt-handling override for a locally-served model (Ollama/llama.cpp/vLLM),
-    matched by a glob on the resolved model name (e.g. ``*gemma*``).
+class ModelProfile(BaseModel):
+    """Per-model behaviour override for ANY backend (local Ollama/llama.cpp/vLLM
+    **or** a remote API), matched by a glob on the resolved model name (e.g.
+    ``*gemma*``, ``*claude-opus-4-8*``); first match wins.
 
     ``merge_system`` folds the system prompt into the first user turn instead of
     sending a separate ``role: system`` message — required by chat templates with
@@ -60,17 +61,22 @@ class LocalModel(BaseModel):
 
     ``rearticulate_guard`` appends a short anti-hallucination reminder at the END
     of the user turn (lost-in-the-middle), for system-folded models — folded by
-    the app (Gemma) or server-side (Mistral). Independent of ``merge_system``."""
+    the app (Gemma) or server-side (Mistral). Independent of ``merge_system``.
+
+    ``send_sampling_params`` controls whether sampling params (``temperature``)
+    are sent to ``chat.completions.create``. Set ``false`` for models that reject
+    them (recent Anthropic models return HTTP 400 on ``temperature``)."""
     pattern: str
     merge_system: bool = False
     rearticulate_guard: bool = False
+    send_sampling_params: bool = True
 
 
 class RagConfig(BaseSettings):
     """RAG config: system prompt + remote-model catalog (YAML + ``RAG_*`` env)."""
     system_prompt: str = ""
     remote_models: List[RemoteModel] = []
-    local_models: List[LocalModel] = []
+    model_profiles: List[ModelProfile] = []
 
     model_config = SettingsConfigDict(
         env_prefix="RAG_",
@@ -105,4 +111,4 @@ def get_rag_config() -> RagConfig:
             "RAG config unreadable at %s (%s); using empty config (fallbacks apply)",
             _config_path(), exc,
         )
-        return RagConfig.model_construct(system_prompt="", remote_models=[], local_models=[])
+        return RagConfig.model_construct(system_prompt="", remote_models=[], model_profiles=[])

@@ -399,26 +399,38 @@ def default_system_prompt() -> str:
 
 def _merge_system_into_user(model: str) -> bool:
     """Whether ``model`` needs the system prompt folded into the user turn rather
-    than a separate ``role: system`` message. Driven by the ``local_models`` glob
+    than a separate ``role: system`` message. Driven by the ``model_profiles`` glob
     patterns in the RAG config (first match wins); e.g. Gemma's chat template has
     no system role, so a separate system message is rejected/mishandled."""
     name = (model or "").lower()
-    for lm in get_rag_config().local_models:
-        if fnmatch.fnmatch(name, lm.pattern.lower()):
-            return lm.merge_system
+    for mp in get_rag_config().model_profiles:
+        if fnmatch.fnmatch(name, mp.pattern.lower()):
+            return mp.merge_system
     return False
 
 
 def _rearticulate_guard(model: str) -> bool:
     """Whether to append a short anti-hallucination reminder at the end of the user
-    turn for ``model``. Driven by the same ``local_models`` globs (first match
+    turn for ``model``. Driven by the same ``model_profiles`` globs (first match
     wins); set for system-folded models where the top-of-prompt rule loses
     salience over a long context (lost-in-the-middle)."""
     name = (model or "").lower()
-    for lm in get_rag_config().local_models:
-        if fnmatch.fnmatch(name, lm.pattern.lower()):
-            return lm.rearticulate_guard
+    for mp in get_rag_config().model_profiles:
+        if fnmatch.fnmatch(name, mp.pattern.lower()):
+            return mp.rearticulate_guard
     return False
+
+
+def _send_sampling_params(model: str) -> bool:
+    """Whether to send sampling params (``temperature``) to ``model``. Driven by
+    the same ``model_profiles`` globs (first match wins; default ``True``). Set
+    ``false`` for models that reject them — recent Anthropic models (Opus 4.7/4.8,
+    Sonnet 5, Fable 5) return HTTP 400 when ``temperature`` is present."""
+    name = (model or "").lower()
+    for mp in get_rag_config().model_profiles:
+        if fnmatch.fnmatch(name, mp.pattern.lower()):
+            return mp.send_sampling_params
+    return True
 
 
 # Short reminder re-stated at the END of the user turn for system-folded models.
@@ -458,7 +470,9 @@ def generate_answer(
     if _rearticulate_guard(model):
         # System-folded model: re-state the key rule near the generation zone.
         user = f"{user}\n\n{GUARD_REMINDER}"
-    kwargs: Dict[str, Any] = {"temperature": 0}
+    kwargs: Dict[str, Any] = {}
+    if _send_sampling_params(model):
+        kwargs["temperature"] = 0
     if _is_ollama_target(base_url, model_id):
         prompt_tokens = math.ceil((len(system) + len(user)) / CHARS_PER_TOKEN)
         kwargs["extra_body"] = {"options": {"num_ctx": prompt_tokens + CONTEXT_MARGIN_TOKENS}}
