@@ -20,7 +20,6 @@ class Keybert(BaseNlpKeywords):
             model = SentenceTransformer('all-MiniLM-L6-v2')
             embeddings = model.encode(text, convert_to_tensor=True)
 
-            #model = AutoModel.from_pretrained(self.model, token = "***REMOVED***")
             #hf_model = pipeline("feature-extraction", model=model)
             kw_model = KeyBERT(model=hf_model)
             self.warning_message = None  # Clear any previous warning

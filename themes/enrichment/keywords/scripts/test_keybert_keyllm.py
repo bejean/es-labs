@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-#             token = "***REMOVED***"
 import sys
 from pathlib import Path
 
