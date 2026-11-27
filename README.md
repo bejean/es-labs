@@ -340,8 +340,8 @@ the authoritative repo JSON via the canonical `crawl-setup-semantic` /
 freshly-created endpoints (and re-import the redacted `bge-m3` config), so it is
 skipped. Restore order is non-negotiable: trial license → inference endpoints →
 deployment-readiness gate → data indices → Kibana data views. The external
-`bge-m3` endpoint validates against `llamacpp-embed:8090` at creation time, so
-that service must be up before restoring (`cd ollama && make up`).
+`bge-m3` endpoint validates against `tei-embed` (`:8090`) at creation time, so
+that service must be up before restoring (`make -C ollama llamacpp-up`).
 
 `make stack-restore-elastic` is idempotent — re-running it deletes and restores
 the target indices again.
@@ -363,7 +363,7 @@ accessible en écriture par ES, et service d'embedding externe joignable :
 ```bash
 make up-dev
 docker exec -u 0 $(docker ps -qf name=elasticsearch) sh -c 'chown 1000:0 /backup && chmod 2775 /backup'
-make -C ollama up                # llamacpp-embed sur :8090, requis par bge-m3 au restore
+make -C ollama llamacpp-up       # tei-embed sur :8090, requis par bge-m3 au restore
 ```
 
 **1. Backup** (non destructif, stack en marche + Kibana up) :
@@ -384,7 +384,7 @@ répond bien 1024 dims sur `:8090` (`crawl-setup-bge-m3` le vérifie et échoue
 sinon), et — en option, pour l'UI de recherche — démarrer la pile complète :
 
 ```bash
-make -C ollama up                # si pas déjà lancé à l'étape 0
+make -C ollama llamacpp-up       # si pas déjà lancé à l'étape 0
 make up-dev-search               # optionnel : search-api + search-ui
 ```
 
@@ -410,7 +410,7 @@ stack in [`ollama/`](ollama/README.md) provides one — runnable on this machine
 (basic GPU) or copied to a remote GPU host.
 
 ```bash
-make -C ollama up                # start Ollama (GPU) + auto-pull llama3.2:3b
+make -C ollama ollama-up         # start Ollama (GPU) + auto-pull llama3.2:3b
 ```
 
 Then in `.env` point `search_api` at it and recreate it:

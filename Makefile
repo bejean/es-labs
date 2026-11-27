@@ -279,14 +279,14 @@ crawl-setup-rerank-fr: ## Import BAAI/bge-reranker-v2-m3 via Eland (1ʳᵉ fois)
 	fi
 	@echo
 
-crawl-setup-bge-m3: ## (Re)create the EXTERNAL bge-m3 endpoint (openai → llamacpp-embed:8090); drops the old internal Eland backend; + installs the m3 templates (crawler-mappings-semantic-m3-{en,fr} + crawl-{en,fr}-semantic-m3-template) (powers crawl-semantic-m3-{en,fr}-*)
-	@echo "==> [1/4] Assert the embedding service returns 1024-dim vectors (llamacpp-embed must be healthy)"
+crawl-setup-bge-m3: ## (Re)create the EXTERNAL bge-m3 endpoint (openai → tei-embed:8090); drops the old internal Eland backend; + installs the m3 templates (crawler-mappings-semantic-m3-{en,fr} + crawl-{en,fr}-semantic-m3-template) (powers crawl-semantic-m3-{en,fr}-*)
+	@echo "==> [1/4] Assert the embedding service returns 1024-dim vectors (tei-embed must be healthy)"
 	@dims=$$(curl -sS http://localhost:8090/v1/embeddings \
 	    -H 'Content-Type: application/json' \
 	    -d '{"input":"contrat à durée déterminée","model":"bge-m3"}' \
 	    | python3 -c "import sys,json;print(len(json.load(sys.stdin)['data'][0]['embedding']))" 2>/dev/null) ; \
 	  if [ "$$dims" != "1024" ]; then \
-	    echo "ERROR: embedding service did not return 1024 dims (got '$$dims'). Is llamacpp-embed up? (cd ollama && make ollama-up && make embed-check)" >&2 ; \
+	    echo "ERROR: embedding service did not return 1024 dims (got '$$dims'). Is tei-embed up? (make -C ollama llamacpp-up && make -C ollama embed-check)" >&2 ; \
 	    exit 1 ; \
 	  fi ; \
 	  echo "    OK: 1024 dims"
