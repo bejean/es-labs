@@ -64,18 +64,21 @@ ElasticStack_ia/labs/
 │   │   ├── start_rest_api.py            # Entry-point for the enrichment REST API
 │   │   └── start_web_app.py             # Entry-point for the enrichment Web UI
 │   │
-│   └── semantic_search/                 # Family: bilingual blog search prototype (4 modes)
-│       ├── modules/nlp_semantic_search/ # bm25 / bm25_rerank / semantic / hybrid retrievers
-│       ├── rest_api/                    # FastAPI app (port 8001) + search_router + models
-│       │   ├── rest_api.py
-│       │   ├── search_router.py
-│       │   ├── models.py
-│       │   ├── requirements.txt
-│       │   └── API_DOCUMENTATION.md
-│       ├── sample_web_app/app.py        # Flask shell that registers search_bp
-│       ├── web/search_bp.py             # Blueprint + comparison page + /api/search-proxy
-│       ├── web/templates/index.html     # Side-by-side comparison UI (port 5001)
-│       └── scripts/normalize_blog_input.py  # Quick sanity check of crawler output
+│   ├── semantic_search/                 # Family: bilingual blog search prototype (4 modes)
+│   │   ├── modules/nlp_semantic_search/ # bm25 / bm25_rerank / semantic / hybrid retrievers
+│   │   ├── rest_api/                    # FastAPI app (port 8001) + search_router + models
+│   │   │   ├── rest_api.py
+│   │   │   ├── search_router.py
+│   │   │   ├── models.py
+│   │   │   ├── requirements.txt
+│   │   │   └── API_DOCUMENTATION.md
+│   │   ├── sample_web_app/app.py        # Flask shell that registers search_bp
+│   │   ├── web/search_bp.py             # Blueprint + comparison page + /api/search-proxy
+│   │   ├── web/templates/index.html     # Side-by-side comparison UI (port 5001)
+│   │   └── scripts/normalize_blog_input.py  # Quick sanity check of crawler output
+│   │
+│   └── search_proxy/                    # Family: multi-engine (ES / OpenSearch / Solr) test tool — study + POC
+│       └── poc/                         # poc-solr.sh, poc-opensearch.sh (lot 1, PASS/FAIL)
 │
 ├── shared/                              # Generic infrastructure shared across families
 │   ├── post_process/crawler_post_process.py   # Generic crawler post-processing
@@ -90,6 +93,8 @@ ElasticStack_ia/labs/
 │   ├── pipelines/                       # crawler-ner.json, rerank-text.json
 │   ├── scripts/setup-{minimal,ner,semantic}-stack.sh  # Per-feature bootstrap (+ shared lib.sh)
 │   └── README.md                        # Install order + curl commands
+├── opensearch/                          # search_proxy : ml-commons connectors (TEI bge-m3, TEI reranker)
+├── solr/                                # search_proxy : configset search-proxy (Solr 10.1) + model store bge-m3
 ├── elastic-start-local/                 # Standalone ES/Kibana stack (kept for reference)
 ├── data/                                # Input / processed data (gitignored)
 ├── docs/                                # Architecture references and illustrations
@@ -386,6 +391,7 @@ The base NER class (`themes/enrichment/ner/modules/nlp_ner/base_nlp_ner.py`) app
 ## Documentation
 
 - [`docs/specs-plan-prototype-blog-search.md`](docs/specs-plan-prototype-blog-search.md) — Semantic search prototype: specs + implementation plan + live status
+- [`docs/specs-search-multi-backend.md`](docs/specs-search-multi-backend.md) — Multi-engine (Elasticsearch / OpenSearch / Solr) vector search & RAG test tool `search_proxy`: study, native capability matrix, lots, POC results (lot 1 done)
 - [`REFERENCE_GUIDE.md`](REFERENCE_GUIDE.md) — Docker commands + functional description of pipelines
 - [`themes/enrichment/rest_api/API_DOCUMENTATION.md`](themes/enrichment/rest_api/API_DOCUMENTATION.md) — REST endpoint reference
 - [`themes/enrichment/rest_api/POSTMAN_SETUP.md`](themes/enrichment/rest_api/POSTMAN_SETUP.md) — Postman collection setup

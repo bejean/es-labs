@@ -301,6 +301,33 @@ services:
       retries: 10
       start_period: 180s            # couvre le 1er download safetensors
 
+  # ─── Rerank service (search_proxy) ──────────────────────────────────
+  # Cross-encoder partagé par OpenSearch (connecteur ml-commons) et par le
+  # fallback applicatif Solr (cf. docs/specs-search-multi-backend.md). Même
+  # modèle que le reranker ES `rerank-fr` (Eland). API TEI : POST /rerank.
+  tei-rerank:
+    image: ${TEI_IMAGE:-ghcr.io/huggingface/text-embeddings-inference:cpu-1.9}
+    container_name: ${PROJECT_NAME:-eslabs}-tei-rerank
+    profiles: [ollama, vllm, llamacpp]
+    ports:
+      - "${RERANK_PORT:-8091}:80"
+    volumes:
+      - tei-models:/data
+    environment:
+      - HF_TOKEN=${HF_TOKEN:-}
+      - HUGGINGFACE_HUB_CACHE=/data
+    command:
+      - "--model-id"
+      - "${TEI_RERANK_MODEL_ID:-BAAI/bge-reranker-v2-m3}"
+      - "--auto-truncate"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:80/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 180s
+
 volumes:
   ollama-models:
     name: ${PROJECT_NAME:-eslabs}-ollama-models

@@ -1,0 +1,63 @@
+# Overlay search_proxy (cf. docs/specs-search-multi-backend.md) : OpenSearch et
+# Solr à côté d'Elasticsearch, sur labs-net, résolvant `infer-host` via
+# dns-infer (mêmes serveurs de modèles TEI que l'endpoint ES bge-m3).
+#
+#   docker compose -f docker-compose.yml -f docker-compose.search-proxy.yml \
+#     --profile opensearch --profile solr up -d dns-infer opensearch solr
+services:
+  opensearch:
+    image: opensearchproject/opensearch:${OPENSEARCH_VERSION:-3.10.0}
+    container_name: ${PROJECT_NAME}-opensearch
+    profiles: [opensearch]
+    environment:
+      - discovery.type=single-node
+      - DISABLE_SECURITY_PLUGIN=true          # dev uniquement
+      - DISABLE_INSTALL_DEMO_CONFIG=true
+      - OPENSEARCH_JAVA_OPTS=-Xms1g -Xmx1g
+    ulimits:
+      memlock: {soft: -1, hard: -1}
+      nofile: {soft: 65536, hard: 65536}
+    volumes:
+      - os-data:/usr/share/opensearch/data
+    ports:
+      - "${OPENSEARCH_PORT:-9201}:9200"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    dns:
+      - "172.30.0.10"
+    depends_on:
+      - dns-infer
+    networks:
+      - labs-net
+
+  solr:
+    image: solr:${SOLR_VERSION:-10.1.0}
+    container_name: ${PROJECT_NAME}-solr
+    profiles: [solr]
+    environment:
+      - SOLR_MODULES=language-models
+      - SOLR_HEAP=1g
+      # CombinedQuery exécute toujours une recherche distribuée vers l'URL par
+      # laquelle Solr a été appelé : en standalone, chaque nom d'accès au nœud
+      # doit figurer dans l'allow-list.
+      - SOLR_OPTS=-Dsolr.security.allow.urls=http://localhost:8983/solr/,http://solr:8983/solr/,http://host.docker.internal:8983/solr/
+    command: ["solr-precreate", "crawl", "/opt/solr/server/solr/configsets/search-proxy"]
+    volumes:
+      - solr-data:/var/solr
+      - ./solr/configsets/search-proxy:/opt/solr/server/solr/configsets/search-proxy:ro
+    ports:
+      - "${SOLR_PORT:-8983}:8983"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    dns:
+      - "172.30.0.10"
+    depends_on:
+      - dns-infer
+    networks:
+      - labs-net
+
+volumes:
+  os-data:
+    name: ${PROJECT_NAME}-os-data
+  solr-data:
+    name: ${PROJECT_NAME}-solr-data

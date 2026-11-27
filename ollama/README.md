@@ -222,6 +222,7 @@ Rust) → much higher batch throughput than `llama.cpp` for indexing.
 | Service | Rôle | Port |
 |---|---|---|
 | `tei-embed` | **TEI** (BGE-M3) | `:8090/v1/embeddings` |
+| `tei-rerank` | **TEI** cross-encoder (`BAAI/bge-reranker-v2-m3`, CPU) for `search_proxy` (OpenSearch rerank connector, Solr fallback) — see [`docs/specs-search-multi-backend.md`](../docs/specs-search-multi-backend.md) | `:8091/rerank` |
 
 **Switch search (CPU) / index (GPU).** The GPU is taken by generation, so in
 **search mode** (`*-up`) `tei-embed` runs the **CPU image** (`cpu-1.9`, GPU-less

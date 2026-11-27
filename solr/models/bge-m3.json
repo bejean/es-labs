@@ -1,0 +1,13 @@
+{
+  "class": "dev.langchain4j.model.openai.OpenAiEmbeddingModel",
+  "name": "bge-m3",
+  "params": {
+    "baseUrl": "http://infer-host:8090/v1",
+    "apiKey": "unused",
+    "modelName": "BAAI/bge-m3",
+    "timeout": 60,
+    "logRequests": false,
+    "logResponses": false,
+    "maxRetries": 2
+  }
+}

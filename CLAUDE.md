@@ -10,6 +10,10 @@ under `themes/`:
    (multiple backends, batch + REST API + Flask UI).
 2. **`semantic_search`** — bilingual EN/FR blog search prototype with
    4 retrieval modes (`bm25`, `bm25_rerank`, `semantic`, `hybrid`).
+3. **`search_proxy`** (study + feasibility POC scripts, no tool yet) — multi-engine
+   (Elasticsearch / OpenSearch / Solr 10.1) vector search & RAG test
+   tool, native features of each engine; see
+   [`docs/specs-search-multi-backend.md`](docs/specs-search-multi-backend.md).
 
 For project layout, commands, ports and Quick Starts, see
 [`README.md`](README.md).

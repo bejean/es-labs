@@ -1,0 +1,22 @@
+{
+  "name": "bge-m3 (TEI, OpenAI-compatible)",
+  "description": "Embedding bge-m3 servi par TEI (tei-embed), même serveur que l'endpoint ES bge-m3",
+  "version": 1,
+  "protocol": "http",
+  "credential": {"unused": "none"},
+  "parameters": {
+    "endpoint": "infer-host:8090",
+    "model": "BAAI/bge-m3"
+  },
+  "actions": [
+    {
+      "action_type": "predict",
+      "method": "POST",
+      "url": "http://${parameters.endpoint}/v1/embeddings",
+      "headers": {"Content-Type": "application/json"},
+      "request_body": "{ \"input\": ${parameters.input}, \"model\": \"${parameters.model}\" }",
+      "pre_process_function": "connector.pre_process.openai.embedding",
+      "post_process_function": "connector.post_process.openai.embedding"
+    }
+  ]
+}
