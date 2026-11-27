@@ -586,6 +586,9 @@ async function populateIndices(lang) {
         }
     } catch (e) { error = "indices-proxy unreachable"; }
     indexSelect.innerHTML = indices.map(i => `<option value="${escapeHtml(i)}">${escapeHtml(i)}</option>`).join("");
+    // Corpus du blog Elastic présélectionné quand il existe (sinon le 1er de la liste).
+    const preferred = indices.find(i => i.includes("elastic-blog"));
+    if (preferred) indexSelect.value = preferred;
     if (!indices.length) {
         goButton.disabled = true;
         goButton.title = error ? `Index listing failed: ${error}` : "No index matches the configured patterns for this language";
