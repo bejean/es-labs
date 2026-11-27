@@ -49,3 +49,11 @@ natives (cf. [`docs/specs-search-multi-backend.md`](docs/specs-search-multi-back
   - Raison : déjà déclarée hors v1 pour le prototype ; non confirmée pour
     `search_proxy`. Sans elle, la comparaison entre moteurs reste
     qualitative. À réintégrer uniquement sur accord explicite.
+- **Choix du moteur dans une UI (UI dédiée à `search_proxy`)** — *repoussé* (2026-11-27).
+  - Contexte : l'UI de recherche (`search_ui`, :5001) ne parle qu'au
+    `search_api`, propre à ES ; OpenSearch n'est joignable que par la CLI
+    `python -m themes.search_proxy`. Option envisagée : une petite UI
+    `search_proxy` (sélection des moteurs, résultats côte à côte par mode,
+    latence, recouvrement), sans toucher au `search_api`.
+  - Raison : « pas maintenant » (utilisateur). Aucun lot de la spec ne la
+    prévoit ; à placer avant ou après le lot 3 (Solr) le moment venu.
