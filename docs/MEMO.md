@@ -61,7 +61,7 @@ make crawl-setup-minimal     # base components + crawl-{en,fr} templates
 make crawl-setup-ner         # + NER mapping/templates + crawler-ner pipeline
 make crawl-setup-semantic    # + semantic mappings/templates (e5/ELSER) + rerank-text pipeline + inference endpoints
 make crawl-setup-rerank-fr   # optional FR reranker — ~5–10 min: Eland pulls BAAI/bge-reranker-v2-m3 from HF
-make crawl-setup-bge-m3      # external dense BGE-M3 — (re)creates the openai endpoint → llamacpp-embed:8090, then installs the m3 templates (powers crawl-semantic-m3-{en,fr}-*). Requires the embedding service up.
+make crawl-setup-bge-m3      # external dense BGE-M3 — (re)creates the openai endpoint → tei-embed:8090, then installs the m3 templates (powers crawl-semantic-m3-{en,fr}-*). Requires the embedding service up.
 ```
 
 Equivalent shell for the semantic stack (what the target runs against ES):
@@ -98,9 +98,9 @@ curl -sS -u elastic:$ES_PASSWORD -X PUT "$ES_HOST/_inference/rerank/rerank-en" \
      -d @elasticsearch/inference-endpoints/rerank-en.json
 
 # 5. External dense BGE-M3 endpoint — service "openai" pointing at the dedicated
-#    llama-server --embedding (ollama stack, :8090). No Eland import, no ML node.
+#    TEI embedding server tei-embed (ollama stack, :8090). No Eland import, no ML node.
 #    The embedding service must be up and healthy first:
-#      cd ollama && make ollama-up && make embed-check   # expects: dims = 1024
+#      make -C ollama llamacpp-up && make -C ollama embed-check   # expects: dims = 1024
 #    ES reaches it via host.docker.internal (extra_hosts on the elasticsearch
 #    service). Prefer `make crawl-setup-bge-m3`, which asserts 1024 dims, removes
 #    any old internal Eland backend, then PUTs the openai endpoint:
@@ -124,7 +124,7 @@ done
 > **`e5-multi` à `num_threads=2`** (rebudget ML : proc. ML). `num_threads`
 > n'est **pas** modifiable in-place : pour le changer il faut
 > `DELETE /_inference/text_embedding/<id>?force=true` puis re-PUT (cf. `make crawl-reset-inference`).
-> `bge-m3` est désormais **externe** (openai → llamacpp-embed) : aucun `num_threads`, aucun modèle Eland.
+> `bge-m3` est désormais **externe** (openai → tei-embed) : aucun `num_threads`, aucun modèle Eland.
 
 ### 2.2 Check — `make crawl-status`
 

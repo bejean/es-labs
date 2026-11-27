@@ -35,7 +35,7 @@ services:
       - es-backup:/backup
     ports:
       - "9200:9200"
-    # Reach the external embedding service (llamacpp-embed) published on the host:
+    # Reach the external embedding service (tei-embed) published on the host:
     # the bge-m3 inference endpoint calls http://host.docker.internal:8090. The
     # `ollama` stack and `labs-net` share no network, hence host-routing.
     extra_hosts:

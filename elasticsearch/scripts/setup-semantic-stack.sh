@@ -13,7 +13,7 @@
 # after the endpoint — their explicit bbq_hnsw `index_options` only validate once
 # the `bge-m3` endpoint's model_settings exist. The FR reranker `rerank-fr` (Eland
 # import of bge-reranker-v2-m3) and the dense `bge-m3` endpoint (external `openai`
-# service → llamacpp-embed, no Eland) are separate targets:
+# service → tei-embed, no Eland) are separate targets:
 # `make crawl-setup-rerank-fr` and `make crawl-setup-bge-m3`.
 
 # shellcheck source=lib.sh
