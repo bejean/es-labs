@@ -2,8 +2,9 @@
 # Solr à côté d'Elasticsearch, sur labs-net, résolvant `infer-host` via
 # dns-infer (mêmes serveurs de modèles TEI que l'endpoint ES bge-m3).
 #
-#   docker compose -f docker-compose.yml -f docker-compose.search-proxy.yml \
-#     --profile opensearch --profile solr up -d dns-infer opensearch solr
+# Toujours chargé par COMPOSE_DEV / COMPOSE_PROD du Makefile ; services derrière
+# des profils : démarrés par `make up-dev-proxy` / `up-prod-proxy` seulement,
+# arrêtés par `make down`.
 services:
   opensearch:
     image: opensearchproject/opensearch:${OPENSEARCH_VERSION:-3.10.0}

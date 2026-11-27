@@ -139,7 +139,8 @@ make logs                        # tail logs for all services
 make shell-api                   # bash inside the rest_api container
 make ner-spacy INPUT=./data MODEL=fr_core_news_lg
 make index INPUT=./data INDEX=my_index ES_PASSWORD=changeme
-make down                        # stop the stack
+make up-dev-proxy                # up-dev-search + OpenSearch (9201) + Solr (8983) for search_proxy
+make down                        # stop the stack (OpenSearch + Solr included)
 make stack-reset-elastic         # wipe ES + Kibana volumes only (keeps model caches)
 make stack-reset-all             # ⚠️ also drops model cache + ES data
 ```

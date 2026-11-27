@@ -114,7 +114,9 @@ Nouvel outil à côté du prototype : **`themes/search_proxy/`**. Le
   `fetch_passages` (aujourd'hui `mget` ES) passe par `backend.fetch`.
 - **CLI** : `search-proxy setup|ingest|query|compare|rag --engine es,os,solr --mode …`,
   sortie côte à côte (top-k, scores, latences, marqueurs de fallback).
-- **Infra** : `docker-compose.search-proxy.yml` (profils `opensearch`,
+- **Infra** : `make up-dev-proxy` / `up-prod-proxy` ; `make down`, `ps`,
+  `logs` et `stack-reset-all` incluent OpenSearch et Solr. Fichier
+  `docker-compose.search-proxy.yml` (profils `opensearch`,
   `solr`), rattaché à `labs-net` et à `dns-infer` pour résoudre `infer-host`,
   `extra_hosts: host.docker.internal:host-gateway`, aucun montage hors projet.
 - **Ressources** : ES + OpenSearch + Solr simultanés coûtent en RAM ; les
@@ -225,7 +227,7 @@ Rejouer le POC (TEI 8090/8091, OpenSearch sur 9201, Solr sur 8983) :
 
 ```bash
 (cd ollama && docker compose --profile ollama up -d tei-embed tei-rerank)
-docker compose -f docker-compose.yml -f docker-compose.search-proxy.yml --profile opensearch --profile solr up -d dns-infer opensearch solr
+make up-dev-proxy            # pile search + OpenSearch + Solr ; `make down` arrête tout
 themes/search_proxy/poc/poc-solr.sh
 themes/search_proxy/poc/poc-opensearch.sh
 ```

@@ -1,5 +1,9 @@
-COMPOSE_DEV  = docker compose -f docker-compose.yml -f docker-compose.dev.yml
-COMPOSE_PROD = docker compose -f docker-compose.yml -f docker-compose.prod.yml
+# docker-compose.search-proxy.yml (OpenSearch + Solr) est toujours chargé, mais
+# ses services sont derrière des profils : seules les cibles *-proxy les démarrent ;
+# down / ps / logs / stack-reset-all activent les profils pour les inclure.
+COMPOSE_DEV  = docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.search-proxy.yml
+COMPOSE_PROD = docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.search-proxy.yml
+PROXY_PROFILES = --profile opensearch --profile solr
 
 # Default values for batch targets (override on the command line)
 INPUT      ?= ./data
@@ -23,7 +27,7 @@ ARTIFACTS_DIR   ?= ./backup-artifacts
 # Force bash so interactive prompts get readline (backspace, arrows, paste).
 SHELL := /bin/bash
 
-.PHONY: help build-dev build-prod up-dev up-prod up-dev-search up-prod-search \
+.PHONY: help build-dev build-prod up-dev up-prod up-dev-search up-prod-search up-dev-proxy up-prod-proxy \
         reload-dev-search-front infer-local infer-remote \
         down logs ps shell-api shell-web \
         ner-spacy ner-transformers ner-flair ner-quality \
@@ -65,6 +69,11 @@ define SEARCH_URLS
 	@printf "    \033[36m%-20s\033[0m %s\n" "Search Web UI"  "http://localhost:5001"
 endef
 
+define PROXY_URLS
+	@printf "    \033[36m%-20s\033[0m %s\n" "OpenSearch" "http://localhost:9201"
+	@printf "    \033[36m%-20s\033[0m %s\n" "Solr"       "http://localhost:8983/solr/#/crawl"
+endef
+
 up-dev:            ## Start the dev stack (ES + Kibana + API + Web, hot-reload)
 	$(COMPOSE_DEV) up -d elasticsearch kibana rest_api web_app
 	$(STACK_URLS)
@@ -73,14 +82,14 @@ up-prod:           ## Start the prod stack (workers, healthchecks, no hot-reload
 	$(COMPOSE_PROD) up -d elasticsearch kibana rest_api web_app
 	$(STACK_URLS)
 
-down:              ## Stop and remove containers
-	$(COMPOSE_DEV) down
+down:              ## Stop and remove containers (OpenSearch + Solr included)
+	$(COMPOSE_DEV) $(PROXY_PROFILES) down
 
 logs:              ## Follow logs for all services
-	$(COMPOSE_DEV) logs -f
+	$(COMPOSE_DEV) $(PROXY_PROFILES) logs -f
 
 ps:                ## List running services
-	$(COMPOSE_DEV) ps
+	$(COMPOSE_DEV) $(PROXY_PROFILES) ps
 
 # --- Interactive shells (dev) ---
 shell-api:         ## Open a bash shell inside the rest_api container
@@ -156,6 +165,19 @@ up-prod-search:    ## Start the prod stack including search-api + search-ui
 	$(COMPOSE_PROD) up -d elasticsearch kibana rest_api web_app search_api search_ui
 	$(STACK_URLS)
 	$(SEARCH_URLS)
+
+# --- search_proxy (docs/specs-search-multi-backend.md) ---
+up-dev-proxy:      ## Start the dev search stack + OpenSearch + Solr (search_proxy)
+	$(COMPOSE_DEV) up -d elasticsearch kibana rest_api web_app search_api search_ui opensearch solr
+	$(STACK_URLS)
+	$(SEARCH_URLS)
+	$(PROXY_URLS)
+
+up-prod-proxy:     ## Start the prod search stack + OpenSearch + Solr (search_proxy)
+	$(COMPOSE_PROD) up -d elasticsearch kibana rest_api web_app search_api search_ui opensearch solr
+	$(STACK_URLS)
+	$(SEARCH_URLS)
+	$(PROXY_URLS)
 
 reload-dev-search-front: ## Restart search-api + search-ui (reload code after edits)
 	$(COMPOSE_DEV) restart search_api search_ui
@@ -351,10 +373,10 @@ stack-reset-elastic: ## Wipe ONLY es-data + kibana-data volumes (preserves model
 	 done; \
 	 echo "ERROR: Elasticsearch did not become healthy within 90s." >&2; exit 1
 
-stack-reset-all:   ## Stop containers and DELETE volumes (model cache + ES data lost)
+stack-reset-all:   ## Stop containers and DELETE volumes (model cache + ES/OpenSearch/Solr data lost)
 	@printf "\033[31mWARNING\033[0m: this will DELETE all named volumes.\n"
 	@read -e -r -p "Type 'yes' to continue: " ans && [ "$$ans" = "yes" ] || (echo "Aborted." && exit 1)
-	$(COMPOSE_DEV) down -v
+	$(COMPOSE_DEV) $(PROXY_PROFILES) down -v
 
 # === Backup / Restore ===========================================================
 # Comprehensive backup (snapshot + config bundle), surgical indices-only restore.

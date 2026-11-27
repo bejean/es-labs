@@ -16,7 +16,9 @@ All commands assume you have copied `.env.example` to `.env` and set at least `E
 | `make build-prod` | Build the prod image (base → deps → prod, code baked in) |
 | `make up-dev` | Start ES, Kibana, REST API and Web App in dev mode |
 | `make up-prod` | Same in prod mode (workers + healthchecks) |
-| `make down` | Stop and remove containers (volumes preserved) |
+| `make up-dev-proxy` | `up-dev-search` + OpenSearch (9201) + Solr (8983) for `search_proxy` |
+| `make up-prod-proxy` | Same in prod mode |
+| `make down` | Stop and remove containers, OpenSearch and Solr included (volumes preserved) |
 | `make logs` | Follow logs for all services |
 | `make ps` | Show service status |
 | `make shell-api` | Open a bash session inside `rest_api` |
