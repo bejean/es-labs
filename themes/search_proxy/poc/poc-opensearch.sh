@@ -33,8 +33,8 @@ curl -s -XPUT "$O/_cluster/settings" -H "$H" -d "{\"persistent\":{
   | check "cluster settings" "d['acknowledged']"
 
 step "1. Modèle distant bge-m3 (connecteur -> TEI /v1/embeddings)"
-cleanup_model bge-m3
-EMB=$(register bge-m3 bge-m3-embedding.json \
+cleanup_model poc-bge-m3
+EMB=$(register poc-bge-m3 bge-m3-embedding.json \
   '{"model_type":"text_embedding","embedding_dimension":1024,"framework_type":"sentence_transformers","additional_config":{"space_type":"cosinesimil"}}')
 sleep 3
 curl -s -XPOST "$O/_plugins/_ml/models/$EMB/_predict" -H "$H" -d '{"parameters":{"input":["bonjour"]}}' \
@@ -66,8 +66,8 @@ curl -s "$O/$IDX/_search?search_pipeline=hybrid-rrf" -H "$H" -d '{"query":{"hybr
   | check "d1 en tête, score RRF 2/61" "d['hits']['hits'][0]['_id']=='d1' and abs(d['hits']['hits'][0]['_score']-2/61)<1e-4"
 
 step "5. Rerank natif (processeur rerank ml_opensearch -> connecteur TEI /rerank)"
-cleanup_model bge-reranker-v2-m3
-RR=$(register bge-reranker-v2-m3 bge-reranker-v2-m3.json)
+cleanup_model poc-bge-reranker-v2-m3
+RR=$(register poc-bge-reranker-v2-m3 bge-reranker-v2-m3.json)
 sleep 3
 curl -s -XPUT "$O/_search/pipeline/rerank-tei" -H "$H" \
   -d "{\"response_processors\":[{\"rerank\":{\"ml_opensearch\":{\"model_id\":\"$RR\"},\"context\":{\"document_fields\":[\"title\",\"body\"]}}}]}" >/dev/null

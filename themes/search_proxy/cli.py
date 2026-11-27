@@ -1,0 +1,107 @@
+"""CLI search_proxy.
+
+    python -m themes.search_proxy setup   --engine os --lang fr
+    python -m themes.search_proxy ingest  --engine es,os --input data/output-clean/elastic-blog-fr \
+                                          --index crawl-semantic-m3-fr-elastic-blog-fr
+    python -m themes.search_proxy query   --engine os --mode hybrid --lang fr --index ... "requête"
+    python -m themes.search_proxy compare --engine es,os --mode hybrid --lang fr --index ... \
+                                          (--queries-file docs/queries-test.txt | "requête")
+"""
+import argparse
+import sys
+import textwrap
+from typing import List
+
+from .backends import ENGINES, MODES, SearchResult, build_backend
+
+
+def _engines(value: str) -> List[str]:
+    engines = [e.strip() for e in value.split(",") if e.strip()]
+    for e in engines:
+        if e not in ENGINES:
+            raise argparse.ArgumentTypeError(f"moteur inconnu : {e} (attendus : {', '.join(ENGINES)})")
+    return engines
+
+
+def _short(text, width):
+    text = (text or "").replace("\n", " ")
+    return text if len(text) <= width else text[: width - 1] + "…"
+
+
+def _print_result(r: SearchResult) -> None:
+    flag = " [fallback]" if r.fallback else ""
+    print(f"[{r.engine}] {r.mode}{flag} — {r.total} hits, {r.took_ms:.0f} ms")
+    for i, h in enumerate(r.hits, 1):
+        print(f"  {i:2}. {h['score']:8.4f}  {_short(h['title'], 70)}  ({h['id']})")
+
+
+def _compare(results: List[SearchResult], size: int) -> None:
+    width = 46
+    print("  ".join(f"{'#':>2} " + f"[{r.engine}] {r.mode} · {r.took_ms:.0f} ms".ljust(width) for r in results))
+    for i in range(size):
+        cells = []
+        for r in results:
+            h = r.hits[i] if i < len(r.hits) else None
+            cells.append(f"{i + 1:>2} " + (_short(h["title"], width) if h else "").ljust(width))
+        print("  ".join(cells))
+    if len(results) >= 2:
+        a, b = ({h["id"] for h in r.hits} for r in results[:2])
+        common = len(a & b)
+        print(f"  recouvrement top-{size} {results[0].engine}/{results[1].engine} : {common}/{size}")
+
+
+def main(argv=None) -> None:
+    p = argparse.ArgumentParser(prog="search-proxy", description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    s = sub.add_parser("setup", help="schéma, modèles et pipelines natifs (idempotent)")
+    s.add_argument("--engine", type=_engines, required=True)
+    s.add_argument("--lang", choices=["fr", "en"], required=True)
+
+    s = sub.add_parser("ingest", help="indexer un dossier de sortie crawler nettoyée")
+    s.add_argument("--engine", type=_engines, required=True)
+    s.add_argument("--input", required=True, help="ex. data/output-clean/elastic-blog-fr")
+    s.add_argument("--index", required=True, help="ex. crawl-semantic-m3-fr-elastic-blog-fr")
+    s.add_argument("--max-docs", type=int, default=0)
+    s.add_argument("--batch-size", type=int, default=20)
+
+    for name in ("query", "compare"):
+        s = sub.add_parser(name)
+        s.add_argument("--engine", type=_engines, required=True)
+        s.add_argument("--mode", choices=MODES, required=True)
+        s.add_argument("--lang", choices=["fr", "en"], required=True)
+        s.add_argument("--index", required=True)
+        s.add_argument("--size", type=int, default=10)
+        if name == "compare":
+            s.add_argument("--queries-file", help="une requête par ligne (# = commentaire)")
+            s.add_argument("query", nargs="?")
+        else:
+            s.add_argument("query")
+
+    args = p.parse_args(argv)
+    backends = [build_backend(e) for e in args.engine]
+
+    if args.cmd == "setup":
+        for b in backends:
+            b.setup(args.lang)
+    elif args.cmd == "ingest":
+        from shared.indexer.elasticsearch_indexer import iter_docs
+        for b in backends:
+            print(f"[{b.name}] ingestion de {args.input} → {args.index}")
+            n = b.ingest(iter_docs(args.input, args.max_docs), args.index, args.batch_size)
+            print(f"[{b.name}] {n} documents")
+    elif args.cmd == "query":
+        for b in backends:
+            _print_result(b.search(args.mode, args.query, args.lang, args.index, args.size))
+    else:
+        if args.queries_file:
+            with open(args.queries_file, encoding="utf-8") as f:
+                queries = [l.strip() for l in f if l.strip() and not l.lstrip().startswith("#")]
+        elif args.query:
+            queries = [args.query]
+        else:
+            sys.exit("compare : fournir une requête ou --queries-file")
+        for q in queries:
+            print("\n" + textwrap.shorten(f"» {q}", 110))
+            _compare([b.search(args.mode, q, args.lang, args.index, args.size) for b in backends], args.size)

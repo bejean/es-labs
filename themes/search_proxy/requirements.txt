@@ -1,0 +1,2 @@
+# Adaptateur Elasticsearch : réutilise les retrievers du prototype themes/semantic_search
+elasticsearch>=8.0.0

@@ -1,0 +1,51 @@
+"""Adaptateur Elasticsearch : réutilise tel quel le prototype themes/semantic_search.
+
+Les requêtes de chaque mode sont celles des retrievers du prototype
+(NlpSemanticSearchFactory) : aucune duplication de DSL. Le schéma, les
+pipelines et les endpoints d'inférence restent gérés par les cibles make
+existantes (crawl-setup-semantic, crawl-setup-rerank-fr, crawl-setup-bge-m3).
+"""
+import os
+from typing import Any, Dict, Iterable, List
+
+from elasticsearch import Elasticsearch
+
+from themes.semantic_search.modules.nlp_semantic_search import NlpSemanticSearchFactory
+
+from ..httpclient import JsonHttp
+from .base import NATIVE, SearchBackend, SearchResult, bulk_index
+
+
+class ElasticsearchBackend(SearchBackend):
+    name = "es"
+
+    def __init__(self):
+        url = os.environ.get("ES_URL", "http://host.docker.internal:9200")
+        user = os.environ.get("ES_USER", "elastic")
+        password = os.environ.get("ES_PASSWORD", "changeme")
+        self.es = Elasticsearch(url, basic_auth=(user, password), verify_certs=False, request_timeout=120)
+        self.http = JsonHttp(url, user, password)
+
+    def capabilities(self) -> Dict[str, str]:
+        return {"embedding": NATIVE, "chunking": NATIVE, "query_embedding": NATIVE,
+                "hybrid_rrf": NATIVE, "rerank": NATIVE}
+
+    def setup(self, lang: str) -> None:
+        print("Elasticsearch : schéma et modèles gérés par les cibles existantes —\n"
+              "  make crawl-setup-semantic && make crawl-setup-rerank-fr && make crawl-setup-bge-m3")
+
+    def ingest(self, docs: Iterable[Dict[str, Any]], index: str, batch_size: int = 20) -> int:
+        # Le template crawl-semantic-m3-{lang}-* applique default_pipeline=rerank-text.
+        return bulk_index(self.http, docs, index, batch_size)
+
+    def _search(self, mode: str, query: str, lang: str, index: str, size: int) -> SearchResult:
+        retriever = NlpSemanticSearchFactory.build(mode, es_client=self.es)
+        hits, total = retriever.search(query=query, lang=lang, size=size, index=index)
+        for h in hits:  # champs internes du prototype, hors format commun
+            for k in ("semantic_snippets", "rerank_score", "_rerank_text"):
+                h.pop(k, None)
+        return SearchResult(self.name, mode, hits, total, 0.0)
+
+    def fetch(self, ids: List[str], index: str) -> Dict[str, Dict[str, Any]]:
+        resp = self.http.request("POST", f"/{index}/_mget?_source=title,url,body", {"ids": ids})
+        return {d["_id"]: d["_source"] for d in resp["docs"] if d.get("found")}

@@ -6,6 +6,10 @@
   "credential": {
     "unused": "none"
   },
+  "client_config": {
+    "read_timeout": 300,
+    "connection_timeout": 30
+  },
   "parameters": {
     "endpoint": "infer-host:8091"
   },

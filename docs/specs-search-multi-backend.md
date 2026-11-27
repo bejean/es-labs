@@ -1,8 +1,9 @@
 # Outil de test recherche vectorielle / sémantique / RAG multi-moteurs (`search_proxy`)
 
-> Statut : **lot 1 (POC de faisabilité) fait**, 2026-11-27 — go sur toutes les
-> briques natives prévues, sauf la vectorisation des chunks par Solr (§5.1).
-> Pas encore d'outil `search_proxy` : seuls les scripts de POC existent. Ce document fait
+> Statut : **lot 2 fait**, 2026-11-27 — interface, adaptateurs Elasticsearch et
+> OpenSearch, CLI `setup / ingest / query / compare` (§4.1, §5.2). Lot 1 (POC) :
+> go sur toutes les briques natives prévues, sauf la vectorisation des chunks
+> par Solr (§5.1). Ce document fait
 > autorité pour les décisions de la famille `themes/search_proxy/` ; le README
 > et `CLAUDE.md` y renvoient.
 
@@ -126,18 +127,57 @@ Nouvel outil à côté du prototype : **`themes/search_proxy/`**. Le
   cet autre projet redémarre avant la stack labs ; seul un changement de
   sous-réseau de l'un des deux le règle durablement.
 
+### 4.1 Implémentation (lot 2)
+
+Code : `themes/search_proxy/` — `backends/base.py` (interface, hit normalisé,
+`_bulk` commun), `backends/elasticsearch.py`, `backends/opensearch.py`,
+`cli.py`, `httpclient.py` (client JSON stdlib, aucune dépendance ajoutée).
+
+- **Modes** : les 5 du prototype (`bm25`, `semantic`, `hybrid`, `bm25_rerank`,
+  `hybrid_rerank`), mêmes noms.
+- **Adaptateur ES** : appelle tels quels les retrievers du prototype
+  (`NlpSemanticSearchFactory`) ; aucune requête dupliquée. `setup` renvoie vers
+  les cibles make existantes. Seule dépendance Python : `elasticsearch`
+  (`themes/search_proxy/requirements.txt`).
+- **Adaptateur OpenSearch** :
+  - `setup` est idempotent. Il crée :
+    - les réglages ml-commons ;
+    - les modèles distants `bge-m3` et `bge-reranker-v2-m3` (attente du
+      déploiement) ;
+    - le pipeline d'ingestion `search-proxy-ingest` : script `rerank-text`
+      de l'ES, plus la copie `body` → `body_semantic` ;
+    - le template `crawl-semantic-m3-{lang}-*`, dont le mapping est **dérivé
+      des composants ES** (mêmes champs, mêmes analyseurs) ;
+    - trois search pipelines : RRF, rerank, et RRF + rerank.
+  - Requête lexicale : `build_bm25_query` du prototype.
+  - Fenêtres RRF et rerank, `rank_constant` : constantes du prototype.
+  - Le rerank porte sur `rerank_text`, comme côté ES.
+- **Hit normalisé** : clés de `_format_hits` du prototype (`id`, `title`,
+  `url`, `snippet`, `score`, `publication_date`, `author`) ; le résultat porte
+  `engine`, `mode`, `took_ms` (mesuré côté client) et `fallback`.
+
+Usage (depuis la racine du dépôt ; `ES_URL`, `ES_USER`, `ES_PASSWORD`,
+`OPENSEARCH_URL` et `INFER_HOST` sont surchargeables) :
+
+```bash
+python -m themes.search_proxy setup   --engine os --lang fr
+python -m themes.search_proxy ingest  --engine es,os --input data/output-clean/elastic-blog-fr --index crawl-semantic-m3-fr-elastic-blog-fr --batch-size 2
+python -m themes.search_proxy query   --engine os --mode hybrid --lang fr --index crawl-semantic-m3-fr-elastic-blog-fr "requête"
+python -m themes.search_proxy compare --engine es,os --mode hybrid_rerank --lang fr --index crawl-semantic-m3-fr-elastic-blog-fr --queries-file docs/queries-test.txt
+```
+
 ## 5. Lots
 
 | Lot | Contenu | Statut |
 |---|---|---|
 | 0 | Ce document d'étude | **fait** (2026-11-27) |
 | 1 | POC de faisabilité native, go/no-go par brique (§5.1) | **fait** (2026-11-27) |
-| 2 | Interface `SearchBackend` + adaptateurs ES et OpenSearch + CLI `query` / `compare` | à faire |
+| 2 | Interface `SearchBackend` + adaptateurs ES et OpenSearch + CLI `query` / `compare` | **fait** (2026-11-27), §4.1 et §5.2 |
 | 3 | Adaptateur Solr 10.1 (+ fallbacks déclarés) | à faire |
 | 4 | RAG multi-moteurs | à faire |
 | 5 | Évaluation quantitative (qrels, nDCG@10, recall) | **hors périmètre**, voir [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md) ; à réintégrer seulement sur accord explicite |
 
-**Prochaine étape :** lot 2.
+**Prochaine étape :** lot 3.
 
 ### 5.1 Résultats du lot 1 (POC)
 
@@ -177,6 +217,10 @@ Constats à reporter dans les lots suivants :
     après modification de `solr/configsets/search-proxy`, recréer le volume
     `solr-data` ou passer par les API Schema / Config.
 
+Les modèles du POC OpenSearch s'appellent `poc-bge-m3` et
+`poc-bge-reranker-v2-m3`, pour que le nettoyage du script ne supprime pas les
+modèles de l'outil (`bge-m3`, `bge-reranker-v2-m3`).
+
 Rejouer le POC (TEI 8090/8091, OpenSearch sur 9201, Solr sur 8983) :
 
 ```bash
@@ -190,11 +234,66 @@ Les deux scripts passent dans la configuration cible (moteurs sur
 `labs-net`, TEI joint par `infer-host` via `dns-infer`). Hors `labs-net`,
 préfixer les scripts par `INFER_HOST=host.docker.internal`.
 
+### 5.2 Résultats du lot 2
+
+Corpus : `data/output-clean/elastic-blog-fr` (490 articles), indexé dans les
+deux moteurs sous `crawl-semantic-m3-fr-elastic-blog-fr` via `ingest`. TEI
+`bge-m3` tournait sur GPU (RTX 2070 Super, 8 Go), en mode indexation.
+
+Requête « comment améliorer la pertinence de la recherche sémantique »,
+top 5 :
+
+| Mode | ES (ms) | OpenSearch (ms) | Recouvrement top 5 |
+|---|---|---|---|
+| bm25 | 83 | 38 | 4/5 |
+| semantic | 32 | 58 | **1/5** |
+| hybrid | 89 | 237 | 3/5 |
+| bm25_rerank | 7 260 | 5 898 | 4/5 |
+| hybrid_rerank | 4 915 | 5 508 | 5/5 |
+
+Les latences sont mesurées côté client, sur une seule requête : elles sont
+indicatives. Les deux rerankers tournent sur CPU (Eland dans l'ES, TEI pour
+OpenSearch).
+
+Constats :
+
+- **Sémantique pur : 1/5 malgré le même modèle.** Ce n'est pas un problème
+  de `k` : le classement OpenSearch est identique de k=5 à k=200. Les scores
+  sont très serrés (0,79 à 0,81 dans les deux moteurs), et deux différences
+  de configuration suffisent à les réordonner :
+  - le découpage : `sentence` / 250 mots / 1 phrase de recouvrement côté ES,
+    `fixed_token_length` 250 / 10 % côté OpenSearch, qui n'a pas de découpage
+    par phrase ;
+  - la quantification `bbq_hnsw` côté ES, absente du mapping OpenSearch.
+
+  Les isoler est un candidat naturel pour l'évaluation (lot 5).
+- **Le rerank réaligne** les deux moteurs (5/5 en `hybrid_rerank`) : même
+  cross-encoder, même champ `rerank_text`.
+- **OpenSearch, ingestion :**
+  - la création implicite d'un index par `_bulk` échoue avec un champ
+    `semantic` (« Failed to find model ») : l'adaptateur crée l'index
+    explicitement ;
+  - le connecteur d'embedding plafonne les lots envoyés à TEI
+    (`input_docs_processed_step_size: 32`) ;
+  - il porte un `client_config.read_timeout` de 300 s : sur CPU, un lot de
+    chunks dépasse le délai par défaut de 30 s.
+- **TEI GPU, mémoire :** avec `TEI_MAX_BATCH_TOKENS=262144` (`ollama/.env`),
+  TEI regroupe trop de tokens pour une carte de 8 Go. Il plante en CUDA OOM
+  dès que les lots `_bulk` sont gros, que l'appelant soit OpenSearch ou ES.
+  Contournement : `--batch-size 2` pour OpenSearch, `1` pour ES. Correctif
+  durable : baisser cette valeur pour un GPU local de 8 Go. Elle n'a pas été
+  modifiée, car elle relève de la configuration de l'utilisateur.
+- **Ingestion sur CPU :** TEI met plusieurs minutes pour 10 articles. Sur CPU,
+  indexer le corpus n'est pas réaliste ; utiliser le mode indexation GPU
+  (overlay `docker-compose.embed-gpu.yml`).
+
 ## 6. Vérification prévue
 
 - Lot 1 : `themes/search_proxy/poc/poc-{solr,opensearch}.sh`, idempotents,
   sortie PASS/FAIL (7 PASS Solr, 8 PASS OpenSearch le 2026-11-27).
-- Lots 2-4 : `search-proxy compare --engine es,os,solr --mode hybrid` sur
+- Lot 2 (fait) : les 5 modes × 2 moteurs sur `elastic-blog-fr` (§5.2) ;
+  `compare --queries-file` et `fetch` vérifiés.
+- Lots 3-4 : `search-proxy compare --engine es,os,solr --mode hybrid` sur
   [`queries-test.txt`](queries-test.txt) (mêmes documents attendus en tête
   sur les requêtes triviales, latences et fallbacks affichés) ;
   `search-proxy rag` sur [`rag-test.txt`](rag-test.txt).
