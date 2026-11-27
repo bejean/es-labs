@@ -113,7 +113,7 @@ ElasticStack_ia/labs/
 └── REFERENCE_GUIDE.md                   # Detailed Docker + pipelines usage guide
 ```
 
-> **Architecture by thematic family.** Each family (`enrichment` today, `semantic_search` tomorrow) is self-contained under `themes/<family>/`. Adding a new family is mostly a matter of copying a sub-folder layout; only `shared/` and the root infrastructure (compose, Makefile, `config.py`) are cross-cutting.
+> **Architecture by thematic family.** Each family (`enrichment`, `semantic_search`, `search_proxy`) is self-contained under `themes/<family>/`. Adding a new family is mostly a matter of copying a sub-folder layout; only `shared/` and the root infrastructure (compose, Makefile, `config.py`) are cross-cutting. One deliberate exception: `search_proxy` reuses the `semantic_search` retrievers for its Elasticsearch adapter.
 
 > **Note** — `elastic-start-local/` is kept as-is for standalone usage. The main `docker-compose.yml` at the project root also embeds Elasticsearch + Kibana, so you don't need it for the default workflow.
 
