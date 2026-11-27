@@ -14,7 +14,8 @@ Deux variantes interrogent le même core :
   et les indexe en documents enfants ; la requête reste native
   (`knn_text_to_vector` + `childrenOf`, score du meilleur chunk).
 
-Commun aux deux : BM25 `edismax` (mêmes champs et poids que le prototype),
+Commun aux deux : BM25 équivalent du `multi_match best_fields` du prototype
+(disjonction d'un `edismax` par champ, mêmes champs et poids),
 hybride RRF natif (`/hybrid`, CombinedQuerySearchHandler). Le rerank
 cross-encoder n'existe pas dans Solr : fallback applicatif, appel direct de
 TEI `/rerank` sur `rerank_text` (même champ, même calcul que l'ES).
@@ -36,8 +37,14 @@ from .base import FALLBACK, NATIVE, NONE, SearchBackend, SearchResult, make_hit
 ROOT = Path(__file__).resolve().parents[3]
 CONFIGSET = "search-proxy"
 MODEL = "bge-m3"
-# Mêmes champs et poids que build_bm25_query (multi_match best_fields ⇒ tie 0).
-QF = "title^3 meta_description^2 headings^2 body"
+# Mêmes champs et poids que build_bm25_query. `best_fields` est centré sur les
+# champs (chaque champ score tous les termes, on garde le meilleur champ) alors
+# qu'un edismax multi-champs est centré sur les termes : on reproduit donc
+# best_fields par une disjonction (maxscore, tie 0) d'un edismax par champ. La
+# requête utilisateur passe par le paramètre sp_q, jamais dans la chaîne.
+BM25_FIELDS = (("title", 3), ("meta_description", 2), ("headings", 2), ("body", 1))
+BEST_FIELDS = {"maxscore": {"tie": 0, "query": " ".join(
+    f'_query_:"{{!edismax qf={f}^{b} v=$sp_q}}"' for f, b in BM25_FIELDS)}}
 PARENTS = "*:* -_nest_path_:*"
 FL = "id,title,url,meta_description,publication_date,author,score"
 # Découpage du fallback, calqué sur le chunking ES `sentence` (250 mots, 1 phrase de recouvrement).
@@ -209,20 +216,20 @@ class SolrBackend(SearchBackend):
         rerank = mode.endswith("_rerank")
         rr_window = rerank_window(size)
         fl = FL + (",rerank_text" if rerank else "")
-        lexical = {"edismax": {"query": query, "qf": QF, "tie": 0}}
         if mode in ("bm25", "bm25_rerank", "semantic"):
             fetch = rr_window if rerank else size
-            q = self._vector_query(query, size) if mode == "semantic" else lexical
+            q = self._vector_query(query, size) if mode == "semantic" else BEST_FIELDS
             body = {"query": q, "limit": fetch, "fields": fl.split(","),
-                    "params": self._chunk_params(query, size) if mode == "semantic" else {}}
+                    "params": self._chunk_params(query, size) if mode == "semantic" else {"sp_q": query}}
             resp = self.http.request("POST", f"/{index}/select?wt=json", body)
         else:  # hybrid, hybrid_rerank — RRF natif. Chaque sous-requête rend `limit`
             # documents : `limit` sert donc de fenêtre RRF (rank_window_size côté ES).
             window = max(RRF_RANK_WINDOW, size, rr_window if rerank else 0)
-            body = {"queries": {"lexical": lexical, "vector": self._vector_query(query, window)},
+            body = {"queries": {"lexical": BEST_FIELDS, "vector": self._vector_query(query, window)},
                     "limit": window, "fields": fl.split(","),
                     "params": {"combiner": True, "combiner.query": ["lexical", "vector"],
                                "combiner.algorithm": "rrf", "combiner.rrf.k": str(RRF_RANK_CONSTANT),
+                               "sp_q": query,
                                **self._chunk_params(query, window)}}
             resp = self.http.request("POST", f"/{index}/hybrid?wt=json", body)
             fetch = rr_window if rerank else size

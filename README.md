@@ -208,7 +208,7 @@ ElasticStack_ia/labs/
 │   └── search_proxy/                    # Family: multi-engine (ES / OpenSearch / Solr) test tool
 │       ├── backends/                    # SearchBackend interface + es / os / solr adapters (native features + declared fallbacks)
 │       ├── cli.py                       # python -m themes.search_proxy setup|ingest|query|compare
-│       └── poc/                         # poc-solr.sh, poc-opensearch.sh (lot 1, PASS/FAIL)
+│       └── poc/                         # poc-solr.sh, poc-opensearch.sh (lot 1, PASS/FAIL), knn-recall-solr.py (rappel kNN vs exact)
 │
 ├── shared/                              # Generic infrastructure shared across families
 │   ├── post_process/crawler_post_process.py   # Generic crawler post-processing
@@ -523,6 +523,7 @@ The base NER class (`themes/enrichment/ner/modules/nlp_ner/base_nlp_ner.py`) app
 
 - [`docs/specs-plan-prototype-blog-search.md`](docs/specs-plan-prototype-blog-search.md) — Semantic search prototype: specs + implementation plan + live status
 - [`docs/specs-search-multi-backend.md`](docs/specs-search-multi-backend.md) — Multi-engine (Elasticsearch / OpenSearch / Solr) vector search & RAG test tool `search_proxy`: study, native capability matrix, usage, POC and comparison results (lots 2 and 3 done)
+- [`docs/search-proxy-ecarts-moteurs.md`](docs/search-proxy-ecarts-moteurs.md) — Behaviour gaps between Elasticsearch, OpenSearch and Solr found by `search_proxy`: causes, workarounds tried, impossibilities (base for the final synthesis / blog post)
 - [`REFERENCE_GUIDE.md`](REFERENCE_GUIDE.md) — Docker commands + functional description of pipelines
 - [`themes/enrichment/rest_api/API_DOCUMENTATION.md`](themes/enrichment/rest_api/API_DOCUMENTATION.md) — REST endpoint reference
 - [`themes/enrichment/rest_api/POSTMAN_SETUP.md`](themes/enrichment/rest_api/POSTMAN_SETUP.md) — Postman collection setup

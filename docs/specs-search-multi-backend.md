@@ -200,8 +200,11 @@ qui lisent le **même core** :
   envoyés sont filtrés (la chaîne `textToVector` ne crée pas de champs).
 - **Découpage du fallback** : par phrases, 250 mots au plus, une phrase de
   recouvrement, pour imiter la stratégie `sentence` de l'ES.
-- **BM25** : `edismax`, `qf = title^3 meta_description^2 headings^2 body`,
-  `tie = 0` (équivalent du `multi_match best_fields` du prototype).
+- **BM25** : équivalent exact du `multi_match best_fields` du prototype, par
+  une disjonction `maxscore` (`tie: 0`) d'un `edismax` par champ (`title^3`,
+  `meta_description^2`, `headings^2`, `body`). Un `edismax` multi-champs
+  serait centré sur les termes et classerait autrement (cf.
+  [écarts §1](search-proxy-ecarts-moteurs.md#1-bm25--requête-centrée-sur-les-termes-ou-sur-les-champs)).
 - **Hybride** : `/hybrid` (CombinedQuerySearchHandler, RRF,
   `combiner.rrf.k` = `RRF_RANK_CONSTANT`). Il n'y a pas de paramètre de
   fenêtre : chaque sous-requête rend `limit` documents, donc `limit` sert de
@@ -306,7 +309,7 @@ Les latences sont mesurées côté client, sur une seule requête : elles sont
 indicatives. Les deux rerankers tournent sur CPU (Eland dans l'ES, TEI pour
 OpenSearch).
 
-Constats :
+Constats (analyse détaillée des écarts : [`search-proxy-ecarts-moteurs.md`](search-proxy-ecarts-moteurs.md)) :
 
 - **Sémantique pur : 1/5 malgré le même modèle.** Ce n'est pas un problème
   de `k` : le classement OpenSearch est identique de k=5 à k=200. Les scores
@@ -342,41 +345,27 @@ Constats :
 
 Même corpus (490 articles) et même requête qu'au §5.2, top 5. Le core Solr
 `crawl-semantic-m3-fr-elastic-blog-fr` contient 490 documents et 3 645 chunks
-enfants. TEI `bge-m3` sur GPU pendant l'ingestion et la comparaison.
+enfants. Mesure faite après l'alignement de la requête BM25 de Solr et la
+purge des documents supprimés de l'index ES
+(`_forcemerge?only_expunge_deletes=true`). TEI `bge-m3` sur GPU pendant
+l'ingestion, sur CPU pendant la mesure ; rerankers sur CPU.
 
 | Mode | ES (ms) | OS (ms) | `solr` (ms) | `solr-chunks` (ms) | Recouvrement avec ES : OS / `solr` / `solr-chunks` |
 |---|---|---|---|---|---|
-| bm25 | 12 | 40 | 18 | 7 | 4/5 · 3/5 · 3/5 |
-| semantic | 49 | 50 | 28 | 39 | 1/5 · 2/5 · 2/5 |
-| hybrid | 60 | 281 | 79 | 81 | 3/5 · 1/5 · 2/5 |
-| bm25_rerank | 7 893 | 4 934 | 5 126 | 5 454 | 4/5 · 4/5 · 4/5 |
-| hybrid_rerank | 4 463 | 5 967 | 5 515 | 5 943 | 5/5 · 3/5 · 3/5 |
+| bm25 | 9 | 21 | 8 | 8 | 5/5 · 5/5 · 5/5 |
+| semantic | 114 | 151 | 254 | 123 | 1/5 · 3/5 · 1/5 |
+| hybrid | 254 | 351 | 333 | 382 | 3/5 · 2/5 · 4/5 |
+| bm25_rerank | 30 | 4 479 | 4 576 | 4 877 | 5/5 · 5/5 · 5/5 |
+| hybrid_rerank | 637 | 5 562 | 5 365 | 5 536 | 5/5 · 4/5 · 5/5 |
 
-Une seule requête, latences mesurées côté client : résultats indicatifs.
+Une seule requête, latences côté client : résultats indicatifs. Les latences
+ES de rerank, très basses, sont celles d'une requête rejouée (7,9 s au
+premier passage) et restent à vérifier.
 
-Constats :
-
-- **BM25 : 3/5 malgré les mêmes champs et poids.** Le 1er résultat est
-  identique ; les écarts suivants viennent des analyseurs (`text_fr` de Solr
-  et `french` de l'ES n'ont pas exactement les mêmes filtres) et du calcul
-  `edismax` face au `multi_match`. Non isolé : candidat pour le lot 5.
-- **Sémantique : le découpage applicatif ne rapproche pas Solr de l'ES** sur
-  cette requête (2/5 dans les deux variantes). Comme au §5.2, les scores sont
-  très serrés et le classement dépend du découpage et de la quantification.
-- **Le rerank fallback reproduit le rerank natif** : en `bm25_rerank`, les
-  trois premiers résultats sont identiques dans les quatre moteurs (même
-  cross-encoder, même champ `rerank_text`). En `hybrid_rerank`, l'écart vient
-  du pool de candidats de la fusion, pas du reranker.
-- **Coût de l'ingestion Solr** : la chaîne native appelle TEI document par
-  document, et le fallback appelle TEI pour les chunks. L'ingestion des 490
-  articles demande le mode indexation GPU de TEI.
-- **Solr, pièges rencontrés** :
-  - le `configSetBaseDir` est `/var/solr/data/configsets`, pas le dossier
-    `server/solr/configsets` utilisé par `solr-precreate` ;
-  - un configset partagé en lecture seule met le model store en mémoire
-    (voir §4.2) ;
-  - la substitution de propriété fonctionne dans l'attribut `type` d'un champ
-    du schéma (`text_${search.proxy.lang:fr}`).
+Les causes de chaque écart, les solutions essayées et ce qui reste
+impossible sont consignés dans
+[`search-proxy-ecarts-moteurs.md`](search-proxy-ecarts-moteurs.md), qui fait
+autorité sur ce sujet.
 
 ## 6. Vérification prévue
 
