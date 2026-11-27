@@ -1,0 +1,248 @@
+"""Adaptateur Solr 10.1 (cf. spec §3 et résultats du POC §5.1).
+
+Un core par index, créé depuis le configset `solr/configsets/search-proxy`
+(propriété `search.proxy.lang` → analyseur text_fr / text_en, alignés sur
+l'analyseur french / english des mappings ES).
+
+Deux variantes interrogent le même core :
+
+- `solr` (natif) : la chaîne `textToVector` (module language-models, TEI
+  bge-m3) vectorise `body` → `body_vector`, **un vecteur par document** :
+  Solr n'a pas de découpage natif.
+- `solr-chunks` (fallback déclaré) : l'application découpe `body` comme l'ES
+  (phrases, 250 mots, 1 phrase de recouvrement), vectorise les chunks via TEI
+  et les indexe en documents enfants ; la requête reste native
+  (`knn_text_to_vector` + `childrenOf`, score du meilleur chunk).
+
+Commun aux deux : BM25 `edismax` (mêmes champs et poids que le prototype),
+hybride RRF natif (`/hybrid`, CombinedQuerySearchHandler). Le rerank
+cross-encoder n'existe pas dans Solr : fallback applicatif, appel direct de
+TEI `/rerank` sur `rerank_text` (même champ, même calcul que l'ES).
+"""
+import json
+import os
+import re
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Any, Dict, Iterable, List
+
+from themes.semantic_search.modules.nlp_semantic_search.bm25_rerank import rerank_window
+from themes.semantic_search.modules.nlp_semantic_search.hybrid import RRF_RANK_CONSTANT, RRF_RANK_WINDOW
+
+from ..httpclient import JsonHttp
+from .base import FALLBACK, NATIVE, NONE, SearchBackend, SearchResult, make_hit
+
+ROOT = Path(__file__).resolve().parents[3]
+CONFIGSET = "search-proxy"
+MODEL = "bge-m3"
+# Mêmes champs et poids que build_bm25_query (multi_match best_fields ⇒ tie 0).
+QF = "title^3 meta_description^2 headings^2 body"
+PARENTS = "*:* -_nest_path_:*"
+FL = "id,title,url,meta_description,publication_date,author,score"
+# Découpage du fallback, calqué sur le chunking ES `sentence` (250 mots, 1 phrase de recouvrement).
+CHUNK_WORDS = 250
+EMBED_BATCH = 16
+# Champs envoyés à Solr (la chaîne textToVector ne crée pas de champs inconnus).
+FIELDS = ("id", "title", "url", "url_host", "body", "meta_description", "headings",
+          "author", "publication_date")
+
+
+def lang_of(index: str) -> str:
+    """Langue tirée du nom d'index (convention crawl-semantic-m3-{lang}-*, comme le template OpenSearch)."""
+    m = re.search(r"(?:^|-)(en|fr)(?:-|$)", index)
+    if not m:
+        raise ValueError(f"langue introuvable dans le nom d'index {index!r} (attendu : …-fr-… ou …-en-…)")
+    return m.group(1)
+
+
+def chunk_text(text: str, max_words: int = CHUNK_WORDS) -> List[str]:
+    """Découpe par phrases, ≤ max_words mots par chunk, 1 phrase de recouvrement."""
+    sentences = [s for s in re.split(r"(?<=[.!?…])\s+", text or "") if s.strip()]
+    pieces: List[str] = []
+    for s in sentences:  # une phrase plus longue que la limite est coupée en mots
+        words = s.split()
+        pieces += [" ".join(words[i:i + max_words]) for i in range(0, len(words), max_words)]
+    chunks, cur, n = [], [], 0
+    for p in pieces:
+        w = len(p.split())
+        if cur and n + w > max_words:
+            chunks.append(" ".join(cur))
+            cur = [cur[-1]] if len(cur[-1].split()) + w <= max_words else []
+            n = sum(len(c.split()) for c in cur)
+        cur.append(p)
+        n += w
+    if cur:
+        chunks.append(" ".join(cur))
+    return chunks
+
+
+def _post_json(url: str, body: Any, timeout: float = 300) -> Any:
+    req = urllib.request.Request(url, json.dumps(body).encode(), {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.load(resp)
+
+
+class SolrBackend(SearchBackend):
+    name = "solr"
+    chunks = False
+
+    def __init__(self):
+        self.base = os.environ.get("SOLR_URL", "http://host.docker.internal:8983/solr").rstrip("/")
+        self.http = JsonHttp(self.base, timeout=600)
+        # Nom sous lequel Solr joint TEI (labs-net : infer-host via dns-infer).
+        self.infer_host = os.environ.get("INFER_HOST", "infer-host")
+        # TEI vu depuis l'application (fallbacks chunks et rerank).
+        self.tei_embed = os.environ.get("TEI_EMBED_URL", "http://host.docker.internal:8090").rstrip("/")
+        self.tei_rerank = os.environ.get("TEI_RERANK_URL", "http://host.docker.internal:8091").rstrip("/")
+        self._ready: set = set()
+
+    def capabilities(self) -> Dict[str, str]:
+        return {"embedding": NATIVE, "chunking": NONE, "query_embedding": NATIVE,
+                "hybrid_rrf": NATIVE, "rerank": FALLBACK}
+
+    # ---------- setup ----------
+
+    def setup(self, lang: str) -> None:
+        print("Solr : rien à préparer globalement. Chaque index est un core créé à la 1re"
+              f" ingestion depuis le configset {CONFIGSET} (langue tirée du nom d'index).")
+
+    def _ensure_core(self, index: str) -> None:
+        """Crée le core si besoin et (ré)enregistre le modèle.
+
+        Le configset est monté en lecture seule et partagé : Solr garde alors le
+        model store en mémoire (« switching to use InMemory storage ») ; il est
+        perdu au redémarrage de Solr, d'où ce contrôle avant chaque usage.
+        """
+        if index in self._ready:
+            return
+        status = self.http.request("GET", f"/admin/cores?action=STATUS&core={index}&wt=json")
+        if not status["status"].get(index):
+            lang = lang_of(index)
+            q = urllib.parse.urlencode({"action": "CREATE", "name": index, "configSet": CONFIGSET,
+                                        "property.search.proxy.lang": lang, "wt": "json"})
+            self.http.request("GET", f"/admin/cores?{q}")
+            print(f"  core {index} créé (configset {CONFIGSET}, langue {lang})")
+        store = self.http.request("GET", f"/{index}/schema/text-to-vector-model-store?wt=json")
+        if not any(m["name"] == MODEL for m in store.get("models", [])):
+            model = json.loads((ROOT / "solr/models/bge-m3.json").read_text().replace("infer-host", self.infer_host))
+            self.http.request("PUT", f"/{index}/schema/text-to-vector-model-store", model)
+            print(f"  modèle {MODEL} enregistré dans {index}")
+        self._ready.add(index)
+
+    # ---------- ingest / fetch ----------
+
+    def _embed(self, texts: List[str]) -> List[List[float]]:
+        out: List[List[float]] = []
+        for i in range(0, len(texts), EMBED_BATCH):
+            resp = _post_json(f"{self.tei_embed}/v1/embeddings",
+                              {"input": texts[i:i + EMBED_BATCH], "model": "BAAI/bge-m3"})
+            out += [d["embedding"] for d in sorted(resp["data"], key=lambda d: d["index"])]
+        return out
+
+    def _to_solr(self, doc: Dict[str, Any]) -> Dict[str, Any]:
+        d = {k: doc[k] for k in FIELDS if doc.get(k) not in (None, "", [])}
+        if "publication_date" in d:
+            d["publication_date"] = f"{d['publication_date'][:10]}T00:00:00Z"
+        # rerank_text : même calcul que le pipeline ES elasticsearch/pipelines/rerank-text.json.
+        t, m = doc.get("title") or "", doc.get("meta_description") or ""
+        d["rerank_text"] = t if not m else f"{t}. {m}"
+        # Fallback chunks : découpés et vectorisés par l'application, indexés en enfants.
+        texts = chunk_text(doc.get("body") or "")
+        if texts:
+            d["chunks"] = [{"id": f"{d['id']}#c{i}", "chunk_text": t, "chunk_vector": v}
+                           for i, (t, v) in enumerate(zip(texts, self._embed(texts)))]
+        return d
+
+    def ingest(self, docs: Iterable[Dict[str, Any]], index: str, batch_size: int = 20) -> int:
+        """Alimente les deux variantes : body_vector (natif) et chunks enfants (fallback).
+
+        Un document est réindexé avec ses enfants : Solr remplace le bloc entier.
+        """
+        self._ensure_core(index)
+        count, batch = 0, []
+
+        def flush():
+            if batch:
+                self.http.request("POST", f"/{index}/update?update.chain=textToVector&wt=json", batch)
+                batch.clear()
+
+        for doc in docs:
+            batch.append(self._to_solr(doc))
+            count += 1
+            if count % batch_size == 0:
+                flush()
+                print(f"  {count} documents indexés", flush=True)
+        flush()
+        self.http.request("GET", f"/{index}/update?commit=true&wt=json")
+        return count
+
+    def fetch(self, ids: List[str], index: str) -> Dict[str, Dict[str, Any]]:
+        q = urllib.parse.urlencode({"ids": ",".join(ids), "fl": "id,title,url,body", "wt": "json"})
+        resp = self.http.request("GET", f"/{index}/get?{q}")
+        return {d["id"]: d for d in resp["response"]["docs"]}
+
+    # ---------- search ----------
+
+    def _vector_query(self, query: str, k: int) -> Dict[str, Any]:
+        """Requête vectorielle JSON DSL : vecteur du document, ou meilleur chunk enfant."""
+        if not self.chunks:
+            return {"knn_text_to_vector": {"model": MODEL, "f": "body_vector", "topK": k, "query": query}}
+        return {"lucene": {"query": "{!parent which=$sp_parents score=max v=$sp_chunks}"}}
+
+    def _chunk_params(self, query: str, k: int) -> Dict[str, str]:
+        if not self.chunks:
+            return {}
+        local = f"{{!knn_text_to_vector model={MODEL} f=chunk_vector topK={k} childrenOf=$sp_parents}}"
+        return {"sp_parents": PARENTS, "sp_chunks": local + query}
+
+    def _rerank(self, query: str, docs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Fallback : TEI /rerank sur rerank_text (le texte du cross-encoder ES)."""
+        if not docs:
+            return docs
+        texts = [d.get("rerank_text") or d.get("title") or "" for d in docs]
+        ranked = _post_json(f"{self.tei_rerank}/rerank", {"query": query, "texts": texts})
+        return [dict(docs[r["index"]], score=r["score"]) for r in ranked]
+
+    def _search(self, mode: str, query: str, lang: str, index: str, size: int) -> SearchResult:
+        self._ensure_core(index)
+        rerank = mode.endswith("_rerank")
+        rr_window = rerank_window(size)
+        fl = FL + (",rerank_text" if rerank else "")
+        lexical = {"edismax": {"query": query, "qf": QF, "tie": 0}}
+        if mode in ("bm25", "bm25_rerank", "semantic"):
+            fetch = rr_window if rerank else size
+            q = self._vector_query(query, size) if mode == "semantic" else lexical
+            body = {"query": q, "limit": fetch, "fields": fl.split(","),
+                    "params": self._chunk_params(query, size) if mode == "semantic" else {}}
+            resp = self.http.request("POST", f"/{index}/select?wt=json", body)
+        else:  # hybrid, hybrid_rerank — RRF natif. Chaque sous-requête rend `limit`
+            # documents : `limit` sert donc de fenêtre RRF (rank_window_size côté ES).
+            window = max(RRF_RANK_WINDOW, size, rr_window if rerank else 0)
+            body = {"queries": {"lexical": lexical, "vector": self._vector_query(query, window)},
+                    "limit": window, "fields": fl.split(","),
+                    "params": {"combiner": True, "combiner.query": ["lexical", "vector"],
+                               "combiner.algorithm": "rrf", "combiner.rrf.k": str(RRF_RANK_CONSTANT),
+                               **self._chunk_params(query, window)}}
+            resp = self.http.request("POST", f"/{index}/hybrid?wt=json", body)
+            fetch = rr_window if rerank else size
+        docs = resp["response"]["docs"][:fetch]
+        if rerank:
+            docs = self._rerank(query, docs)
+        hits = []
+        for d in docs[:size]:
+            if isinstance(d.get("publication_date"), str):
+                d["publication_date"] = d["publication_date"][:10]
+            hits.append(make_hit(d["id"], d, d.get("score")))
+        fallback = rerank or (self.chunks and mode != "bm25")
+        return SearchResult(self.name, mode, hits, int(resp["response"]["numFound"]), 0.0, fallback=fallback)
+
+
+class SolrChunksBackend(SolrBackend):
+    """Variante fallback : vecteurs par chunk calculés par l'application, requête native best-child."""
+    name = "solr-chunks"
+    chunks = True
+
+    def capabilities(self) -> Dict[str, str]:
+        return {"embedding": FALLBACK, "chunking": FALLBACK, "query_embedding": NATIVE,
+                "hybrid_rrf": NATIVE, "rerank": FALLBACK}

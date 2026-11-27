@@ -1,7 +1,9 @@
 # Outil de test recherche vectorielle / sémantique / RAG multi-moteurs (`search_proxy`)
 
-> Statut : **lot 2 fait**, 2026-11-27 — interface, adaptateurs Elasticsearch et
-> OpenSearch, CLI `setup / ingest / query / compare` (§4.1, §5.2). Lot 1 (POC) :
+> Statut : **lot 3 fait**, 2026-11-27 — adaptateur Solr 10.1 en deux variantes,
+> `solr` (natif) et `solr-chunks` (fallback chunks applicatif) (§4.2, §5.3).
+> Lot 2 : interface, adaptateurs Elasticsearch et OpenSearch, CLI
+> `setup / ingest / query / compare` (§4.1, §5.2). Lot 1 (POC) :
 > go sur toutes les briques natives prévues, sauf la vectorisation des chunks
 > par Solr (§5.1). Ce document fait
 > autorité pour les décisions de la famille `themes/search_proxy/` ; le README
@@ -168,6 +170,53 @@ python -m themes.search_proxy query   --engine os --mode hybrid --lang fr --inde
 python -m themes.search_proxy compare --engine es,os --mode hybrid_rerank --lang fr --index crawl-semantic-m3-fr-elastic-blog-fr --queries-file docs/queries-test.txt
 ```
 
+### 4.2 Implémentation (lot 3 : Solr)
+
+Code : `themes/search_proxy/backends/solr.py`. Décision utilisateur
+(2026-11-27) : tirer le meilleur de Solr en documentant les contournements,
+**natif par défaut** et fallback comparable à côté. Deux moteurs pour la CLI,
+qui lisent le **même core** :
+
+| Moteur CLI | Vecteurs | Statut |
+|---|---|---|
+| `solr` | chaîne `textToVector` : `body` → `body_vector`, **un vecteur par document** (TEI tronque au-delà de 8 192 tokens) | natif ; capacité `chunking = none` |
+| `solr-chunks` | chunks découpés et vectorisés **par l'application** (TEI `/v1/embeddings`), indexés en documents enfants `chunks` ; requête native `knn_text_to_vector` + `childrenOf`, score du meilleur chunk | fallback déclaré (`fallback: true` sauf en `bm25`) |
+
+- **Un core par index**, créé à la première ingestion par CoreAdmin
+  `CREATE configSet=search-proxy`. La langue vient du nom d'index
+  (convention `crawl-semantic-m3-{lang}-*`, comme le template OpenSearch) et
+  passe en propriété de core `search.proxy.lang` : le schéma choisit alors
+  `text_fr` ou `text_en`, équivalents des analyseurs `french` / `english` de
+  l'ES. Le configset est monté en lecture seule dans le `configSetBaseDir`
+  de Solr (`/var/solr/data/configsets/search-proxy`).
+- **Model store en mémoire.** Avec un configset partagé en lecture seule,
+  Solr garde le model store en mémoire (« switching to use InMemory
+  storage ») : le modèle `bge-m3` est perdu au redémarrage de Solr.
+  L'adaptateur vérifie et réenregistre le modèle (`solr/models/bge-m3.json`)
+  avant chaque ingestion ou recherche sur un core.
+- **Une ingestion alimente les deux variantes** (`--engine solr` suffit) :
+  `body_vector` par la chaîne native, chunks enfants par l'application, et
+  `rerank_text` calculé comme le pipeline ES `rerank-text.json`. Les champs
+  envoyés sont filtrés (la chaîne `textToVector` ne crée pas de champs).
+- **Découpage du fallback** : par phrases, 250 mots au plus, une phrase de
+  recouvrement, pour imiter la stratégie `sentence` de l'ES.
+- **BM25** : `edismax`, `qf = title^3 meta_description^2 headings^2 body`,
+  `tie = 0` (équivalent du `multi_match best_fields` du prototype).
+- **Hybride** : `/hybrid` (CombinedQuerySearchHandler, RRF,
+  `combiner.rrf.k` = `RRF_RANK_CONSTANT`). Il n'y a pas de paramètre de
+  fenêtre : chaque sous-requête rend `limit` documents, donc `limit` sert de
+  fenêtre RRF (`max(RRF_RANK_WINDOW, size)`) et la CLI tronque à `size`.
+- **Rerank** : fallback applicatif, appel direct de TEI `/rerank` sur
+  `rerank_text` des `rerank_window(size)` premiers documents (même champ et
+  même fenêtre que l'ES).
+- Variables surchargeables : `SOLR_URL`, `INFER_HOST`, `TEI_EMBED_URL`,
+  `TEI_RERANK_URL`.
+
+```bash
+python -m themes.search_proxy ingest  --engine solr --input data/output-clean/elastic-blog-fr --index crawl-semantic-m3-fr-elastic-blog-fr --batch-size 10
+python -m themes.search_proxy compare --engine es,os,solr,solr-chunks --mode hybrid --lang fr --index crawl-semantic-m3-fr-elastic-blog-fr "requête"
+```
+
 ## 5. Lots
 
 | Lot | Contenu | Statut |
@@ -175,11 +224,11 @@ python -m themes.search_proxy compare --engine es,os --mode hybrid_rerank --lang
 | 0 | Ce document d'étude | **fait** (2026-11-27) |
 | 1 | POC de faisabilité native, go/no-go par brique (§5.1) | **fait** (2026-11-27) |
 | 2 | Interface `SearchBackend` + adaptateurs ES et OpenSearch + CLI `query` / `compare` | **fait** (2026-11-27), §4.1 et §5.2 |
-| 3 | Adaptateur Solr 10.1 (+ fallbacks déclarés) | à faire |
+| 3 | Adaptateur Solr 10.1 (+ fallbacks déclarés) | **fait** (2026-11-27), §4.2 et §5.3 |
 | 4 | RAG multi-moteurs | à faire |
 | 5 | Évaluation quantitative (qrels, nDCG@10, recall) | **hors périmètre**, voir [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md) ; à réintégrer seulement sur accord explicite |
 
-**Prochaine étape :** lot 3.
+**Prochaine étape :** lot 4 (RAG multi-moteurs).
 
 ### 5.1 Résultats du lot 1 (POC)
 
@@ -289,13 +338,55 @@ Constats :
   indexer le corpus n'est pas réaliste ; utiliser le mode indexation GPU
   (overlay `docker-compose.embed-gpu.yml`).
 
+### 5.3 Résultats du lot 3
+
+Même corpus (490 articles) et même requête qu'au §5.2, top 5. Le core Solr
+`crawl-semantic-m3-fr-elastic-blog-fr` contient 490 documents et 3 645 chunks
+enfants. TEI `bge-m3` sur GPU pendant l'ingestion et la comparaison.
+
+| Mode | ES (ms) | OS (ms) | `solr` (ms) | `solr-chunks` (ms) | Recouvrement avec ES : OS / `solr` / `solr-chunks` |
+|---|---|---|---|---|---|
+| bm25 | 12 | 40 | 18 | 7 | 4/5 · 3/5 · 3/5 |
+| semantic | 49 | 50 | 28 | 39 | 1/5 · 2/5 · 2/5 |
+| hybrid | 60 | 281 | 79 | 81 | 3/5 · 1/5 · 2/5 |
+| bm25_rerank | 7 893 | 4 934 | 5 126 | 5 454 | 4/5 · 4/5 · 4/5 |
+| hybrid_rerank | 4 463 | 5 967 | 5 515 | 5 943 | 5/5 · 3/5 · 3/5 |
+
+Une seule requête, latences mesurées côté client : résultats indicatifs.
+
+Constats :
+
+- **BM25 : 3/5 malgré les mêmes champs et poids.** Le 1er résultat est
+  identique ; les écarts suivants viennent des analyseurs (`text_fr` de Solr
+  et `french` de l'ES n'ont pas exactement les mêmes filtres) et du calcul
+  `edismax` face au `multi_match`. Non isolé : candidat pour le lot 5.
+- **Sémantique : le découpage applicatif ne rapproche pas Solr de l'ES** sur
+  cette requête (2/5 dans les deux variantes). Comme au §5.2, les scores sont
+  très serrés et le classement dépend du découpage et de la quantification.
+- **Le rerank fallback reproduit le rerank natif** : en `bm25_rerank`, les
+  trois premiers résultats sont identiques dans les quatre moteurs (même
+  cross-encoder, même champ `rerank_text`). En `hybrid_rerank`, l'écart vient
+  du pool de candidats de la fusion, pas du reranker.
+- **Coût de l'ingestion Solr** : la chaîne native appelle TEI document par
+  document, et le fallback appelle TEI pour les chunks. L'ingestion des 490
+  articles demande le mode indexation GPU de TEI.
+- **Solr, pièges rencontrés** :
+  - le `configSetBaseDir` est `/var/solr/data/configsets`, pas le dossier
+    `server/solr/configsets` utilisé par `solr-precreate` ;
+  - un configset partagé en lecture seule met le model store en mémoire
+    (voir §4.2) ;
+  - la substitution de propriété fonctionne dans l'attribut `type` d'un champ
+    du schéma (`text_${search.proxy.lang:fr}`).
+
 ## 6. Vérification prévue
 
 - Lot 1 : `themes/search_proxy/poc/poc-{solr,opensearch}.sh`, idempotents,
   sortie PASS/FAIL (7 PASS Solr, 8 PASS OpenSearch le 2026-11-27).
 - Lot 2 (fait) : les 5 modes × 2 moteurs sur `elastic-blog-fr` (§5.2) ;
   `compare --queries-file` et `fetch` vérifiés.
-- Lots 3-4 : `search-proxy compare --engine es,os,solr --mode hybrid` sur
+- Lot 3 (fait) : les 5 modes × 4 moteurs (`es`, `os`, `solr`,
+  `solr-chunks`) sur `elastic-blog-fr` (§5.3), `fetch` Solr vérifié.
+- Lot 4 : `search-proxy compare --engine es,os,solr --mode hybrid` sur
   [`queries-test.txt`](queries-test.txt) (mêmes documents attendus en tête
   sur les requêtes triviales, latences et fallbacks affichés) ;
   `search-proxy rag` sur [`rag-test.txt`](rag-test.txt).

@@ -4,8 +4,12 @@
     python -m themes.search_proxy ingest  --engine es,os --input data/output-clean/elastic-blog-fr \
                                           --index crawl-semantic-m3-fr-elastic-blog-fr
     python -m themes.search_proxy query   --engine os --mode hybrid --lang fr --index ... "requête"
-    python -m themes.search_proxy compare --engine es,os --mode hybrid --lang fr --index ... \
+    python -m themes.search_proxy compare --engine es,os,solr,solr-chunks --mode hybrid --lang fr --index ... \
                                           (--queries-file docs/queries-test.txt | "requête")
+
+Solr : `solr` (1 vecteur par document, natif) et `solr-chunks` (chunks vectorisés
+par l'application, fallback) lisent le même core ; une ingestion `--engine solr`
+alimente les deux.
 """
 import argparse
 import sys
@@ -44,10 +48,13 @@ def _compare(results: List[SearchResult], size: int) -> None:
             h = r.hits[i] if i < len(r.hits) else None
             cells.append(f"{i + 1:>2} " + (_short(h["title"], width) if h else "").ljust(width))
         print("  ".join(cells))
-    if len(results) >= 2:
-        a, b = ({h["id"] for h in r.hits} for r in results[:2])
-        common = len(a & b)
-        print(f"  recouvrement top-{size} {results[0].engine}/{results[1].engine} : {common}/{size}")
+    flags = [r.engine for r in results if r.fallback]
+    if flags:
+        print(f"  fallback applicatif : {', '.join(flags)}")
+    ref = {h["id"] for h in results[0].hits} if results else set()
+    for r in results[1:]:  # recouvrement de chaque moteur avec le premier
+        common = len(ref & {h["id"] for h in r.hits})
+        print(f"  recouvrement top-{size} {results[0].engine}/{r.engine} : {common}/{size}")
 
 
 def main(argv=None) -> None:

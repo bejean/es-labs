@@ -170,12 +170,21 @@
       Unless this field is marked with required="false", it will be a required field
     -->
 
-    <!-- ===== search_proxy (POC lot 1) ===== -->
+    <!-- ===== search_proxy (lots 1 et 3) =====
+         Champs lexicaux alignés sur elasticsearch/components/crawler-mappings-{en,fr}.json
+         (analyseur french / english). Langue choisie à la création du core :
+         propriété `search.proxy.lang` (fr par défaut) → text_fr ou text_en. -->
     <fieldType name="knn_bge_m3" class="solr.DenseVectorField" vectorDimension="1024" similarityFunction="cosine"/>
-    <field name="title" type="text_general" indexed="true" stored="true" multiValued="false"/>
+    <field name="title" type="text_${search.proxy.lang:fr}" indexed="true" stored="true" multiValued="false"/>
+    <field name="meta_description" type="text_${search.proxy.lang:fr}" indexed="true" stored="true" multiValued="false"/>
+    <field name="headings" type="text_${search.proxy.lang:fr}" indexed="true" stored="true" multiValued="true"/>
+    <field name="rerank_text" type="text_${search.proxy.lang:fr}" indexed="true" stored="true" multiValued="false"/>
+    <field name="author" type="strings" indexed="true" stored="true"/>
+    <field name="publication_date" type="pdate" indexed="true" stored="true"/>
+    <field name="url_host" type="string" indexed="true" stored="true"/>
     <field name="url" type="string" indexed="true" stored="true"/>
     <field name="lang" type="string" indexed="true" stored="true"/>
-    <field name="body" type="text_general" indexed="true" stored="true" multiValued="false"/>
+    <field name="body" type="text_${search.proxy.lang:fr}" indexed="true" stored="true" multiValued="false"/>
     <field name="body_vector" type="knn_bge_m3" indexed="true" stored="true"/>
     <!-- chunks : documents enfants (_nest_path_ /chunks) -->
     <field name="chunk_text" type="text_general" indexed="true" stored="true" multiValued="false"/>

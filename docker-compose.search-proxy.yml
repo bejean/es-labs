@@ -46,6 +46,9 @@ services:
     volumes:
       - solr-data:/var/solr
       - ./solr/configsets/search-proxy:/opt/solr/server/solr/configsets/search-proxy:ro
+      # configSetBaseDir de Solr : les cores créés par l'adaptateur (un core par
+      # index, CoreAdmin CREATE configSet=search-proxy) partagent ce configset.
+      - ./solr/configsets/search-proxy:/var/solr/data/configsets/search-proxy:ro
     ports:
       - "${SOLR_PORT:-8983}:8983"
     extra_hosts:

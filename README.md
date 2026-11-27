@@ -40,7 +40,8 @@ Prototypes retrieval over the same crawled corpus (bilingual EN/FR):
   - Indices: `crawl-semantic-*`.
 - **`search_proxy`**: CLI that runs the same scenarios on **Elasticsearch,
   OpenSearch and Solr**, using each engine's native features, and compares the
-  results side by side. Solr adapter: lot 3. See
+  results side by side (Solr: native one-vector-per-document `solr` and
+  application-chunked fallback `solr-chunks`). See
   [`docs/specs-search-multi-backend.md`](docs/specs-search-multi-backend.md).
 
 **What the two perimeters share:**
@@ -118,11 +119,13 @@ flowchart LR
   search_api -->|"RAG generation"| llm
   proxy --> es
   proxy --> os
-  proxy -.->|"lot 3"| solr
+  proxy --> solr
   es -->|"bge-m3 endpoint"| tei
   os --> tei
   os --> teir
   solr --> tei
+  proxy -.->|"Solr fallbacks: chunks, rerank"| tei
+  proxy -.-> teir
   webui --> llm
   dns -.->|"infer-host"| AI
 ```
@@ -203,7 +206,7 @@ ElasticStack_ia/labs/
 │   │   └── scripts/normalize_blog_input.py  # Quick sanity check of crawler output
 │   │
 │   └── search_proxy/                    # Family: multi-engine (ES / OpenSearch / Solr) test tool
-│       ├── backends/                    # SearchBackend interface + es / os adapters (native features)
+│       ├── backends/                    # SearchBackend interface + es / os / solr adapters (native features + declared fallbacks)
 │       ├── cli.py                       # python -m themes.search_proxy setup|ingest|query|compare
 │       └── poc/                         # poc-solr.sh, poc-opensearch.sh (lot 1, PASS/FAIL)
 │
@@ -519,7 +522,7 @@ The base NER class (`themes/enrichment/ner/modules/nlp_ner/base_nlp_ner.py`) app
 ## Documentation
 
 - [`docs/specs-plan-prototype-blog-search.md`](docs/specs-plan-prototype-blog-search.md) — Semantic search prototype: specs + implementation plan + live status
-- [`docs/specs-search-multi-backend.md`](docs/specs-search-multi-backend.md) — Multi-engine (Elasticsearch / OpenSearch / Solr) vector search & RAG test tool `search_proxy`: study, native capability matrix, usage, POC and comparison results (lot 2 done)
+- [`docs/specs-search-multi-backend.md`](docs/specs-search-multi-backend.md) — Multi-engine (Elasticsearch / OpenSearch / Solr) vector search & RAG test tool `search_proxy`: study, native capability matrix, usage, POC and comparison results (lots 2 and 3 done)
 - [`REFERENCE_GUIDE.md`](REFERENCE_GUIDE.md) — Docker commands + functional description of pipelines
 - [`themes/enrichment/rest_api/API_DOCUMENTATION.md`](themes/enrichment/rest_api/API_DOCUMENTATION.md) — REST endpoint reference
 - [`themes/enrichment/rest_api/POSTMAN_SETUP.md`](themes/enrichment/rest_api/POSTMAN_SETUP.md) — Postman collection setup
