@@ -9,7 +9,7 @@
 >
 > Contexte, architecture et résultats chiffrés par lot :
 > [`specs-search-multi-backend.md`](specs-search-multi-backend.md).
-> Dernière mise à jour : 2026-11-27 (lots 1 à 3, mesure HNSW et segments).
+> Dernière mise à jour : 2026-11-27 (lots 1 à 3, mesure HNSW et segments, file kNN Solr alignée).
 
 ## Conditions de comparaison
 
@@ -39,9 +39,9 @@
 | 2 | BM25 | Formule ES « legacy » : scores ×2,2 | sans objet (constante) | accepté |
 | 3 | BM25 | Documents supprimés comptés dans l'IDF de l'ES | oui | **aligné** par purge |
 | 4 | Analyse | Analyseurs français | déjà identiques | vérifié |
-| 5 | Sémantique | Découpage en chunks différent (ou absent dans Solr) | partiellement | 1/5 à 3/5 |
+| 5 | Sémantique | Découpage en chunks différent (ou absent dans Solr) | partiellement | 0,44 sans découpage, 0,72 avec (10 requêtes) |
 | 6 | Sémantique | Quantification `bbq_hnsw` dans l'ES seulement | non testé | ouvert |
-| 7 | Sémantique | HNSW approximatif : résultats qui bougent avec la segmentation Lucene | en partie (file de candidats, segments figés) | mesuré ; réglage Solr à aligner |
+| 7 | Sémantique | HNSW approximatif : résultats qui bougent avec la segmentation | en partie (file de candidats, segments figés) | file Solr alignée sur l'ES |
 | 8 | Hybride | Fenêtre RRF exprimée différemment ; pas de fenêtre dans Solr | oui | aligné par `limit` |
 | 9 | Hybride | Score RRF faux dans Solr avec `fields: ["id","score"]` | oui | contourné |
 | 10 | Rerank | Pas de cross-encoder natif dans Solr | non | fallback applicatif, même ordre |
@@ -155,10 +155,22 @@
     native `TextToVectorUpdateProcessorFactory` ne vectorise ni les
     documents enfants ni un champ multivalué : le calcul des vecteurs doit
     sortir du moteur.
-- **Résultat** : le découpage applicatif ne rapproche pas systématiquement
-  Solr de l'ES (2/5 puis 1/5 selon l'état des segments ES, contre 2/5 puis
-  3/5 pour un vecteur par article). Le découpage n'est pas la seule variable
-  (§6, §7).
+- **Résultat sur une requête** : peu concluant (2/5 puis 1/5 selon l'état
+  des segments ES, contre 2/5 puis 3/5 pour un vecteur par article).
+- **Résultat sur 10 requêtes** (recouvrement moyen du top 5 avec l'ES, après
+  l'alignement de la file de candidats du §7) :
+
+  | | `semantic` | `hybrid` |
+  |---|---|---|
+  | OpenSearch (découpage natif `fixed_token_length`) | 0,72 | 0,80 |
+  | `solr` (un vecteur par article) | 0,44 | 0,64 |
+  | `solr-chunks` (découpage applicatif calqué sur l'ES) | 0,72 | 0,88 |
+
+  Le découpage est donc le premier facteur d'écart en sémantique : sans lui,
+  Solr ne retrouve qu'un peu moins de la moitié des documents de l'ES ; avec
+  un découpage proche, il rejoint OpenSearch. Le reste de l'écart tient au
+  découpage pas tout à fait identique, à la quantification (§6) et à la
+  recherche approchée (§7). Une seule requête ne suffit pas à conclure.
 - **Impossible** : découpage par phrase dans OpenSearch ; découpage et
   vectorisation de chunks dans Solr sans code applicatif.
 
@@ -185,8 +197,10 @@
 
 ### Le phénomène
 
-Les trois moteurs reposent sur Lucene, et leur recherche vectorielle
-approchée hérite de trois propriétés de Lucene :
+L'ES et Solr utilisent le HNSW de Lucene. OpenSearch, dans cette
+configuration, utilise le moteur **faiss** (le champ `semantic` crée un
+`knn_vector` `engine: faiss`, `hnsw`), mais garde le même principe d'un index
+vectoriel par segment Lucene. Trois propriétés en découlent :
 
 1. **Un graphe HNSW par segment.** Un index Lucene est une suite de
    segments immuables. Le format vectoriel HNSW (`Lucene99HnswVectorsFormat`
@@ -204,9 +218,14 @@ approchée hérite de trois propriétés de Lucene :
    candidats de taille `ef` [HNSW]. Plus la file est petite, plus la
    recherche risque de s'arrêter dans un minimum local : une zone du graphe
    où aucun voisin n'est meilleur, alors que de meilleurs vecteurs existent
-   ailleurs. Dans Lucene, cette file vaut la taille demandée à la requête :
-   `num_candidates` dans l'ES (par défaut 1,5 × `k`) [ES-knn], `topK` dans
-   Solr.
+   ailleurs. La taille de cette file est réglée différemment dans chaque
+   moteur (relevé du 2026-11-27 sur l'index du blog) :
+
+   | | Elasticsearch 9.4 | OpenSearch 3.10 | Solr 10.1 |
+   |---|---|---|---|
+   | Implémentation | HNSW Lucene, `bbq_hnsw` (bfloat16 + quantification binaire) | faiss HNSW, vecteurs float | HNSW Lucene, vecteurs float |
+   | Construction | `m: 16`, `ef_construction: 100` | défauts faiss (non relevés) | défauts Solr : 16 connexions, largeur 100 |
+   | File à la recherche | `num_candidates` = 1,5 × `k`, porté à `k × oversample` = **3 × `k`** par le rescoring `bbq` [ES-knn] | `index.knn.algo_param.ef_search` = **100**, quel que soit `k` | **`topK`** : la file vaut le nombre de résultats demandés |
 
 Conséquence : **le nombre de segments change la quantité d'exploration.**
 Avec N segments, la requête lance N recherches indépendantes, chacune avec
@@ -246,6 +265,7 @@ rappel@5 moyen par rapport au top 5 exact :
 | vecteur de l'article, `topK=5` (490 vecteurs) | 1,00 | 1,00 |
 | vecteur de l'article, `topK=50` | 1,00 | 1,00 |
 | meilleur chunk, `topK=5` (3 645 vecteurs) | **0,90** | **0,76** |
+| meilleur chunk, `topK=15` (file de l'ES pour `k=5`) | — | 0,88 |
 | meilleur chunk, `topK=50` | 1,00 | 1,00 |
 
 Détail de la requête « recherche vectorielle et embeddings », un seul
@@ -279,10 +299,19 @@ chunks forment un graphe sept fois plus grand.
   - Solr : seul `topK` a été utilisé ici. Demander `topK` plus grand que le
     nombre de résultats voulus et ne garder que les premiers revient au même
     (`topK=50` : rappel 1,00) ;
-  - OpenSearch : le réglage équivalent de son plugin k-NN n'a pas été testé.
-- **L'adaptateur Solr n'élargit pas encore la file** : en `semantic`, il
-  demande `topK = size`. C'est un écart de réglage avec l'ES, qui part de
-  1,5 × `k`.
+  - OpenSearch : `ef_search` (100 par défaut) donne déjà une file bien plus
+    large que celle de l'ES pour un top 5 ou un top 10. Non modifié.
+- **Solution appliquée à l'adaptateur Solr** (2026-11-27) : il demandait
+  `topK = k`. Il demande maintenant `topK = 3 × k`, la file effective de l'ES
+  avec `bbq_hnsw`, et ne garde que les `k` premiers (constante
+  `KNN_CANDIDATES_FACTOR`, en `semantic` comme dans la jambe vectorielle de
+  l'hybride). Résultats :
+  - rappel@5 de la recherche par chunks, index en un segment : 0,76 → 0,88
+    (`topK=15`) ;
+  - recouvrement moyen de `solr-chunks` avec l'ES sur 10 requêtes : 0,66 →
+    0,72 en `semantic`, 0,86 → 0,88 en `hybrid` ;
+  - variante `solr` (vecteur par article) : inchangée (0,44 et 0,64), son
+    graphe de 490 vecteurs était déjà parcouru exactement.
 - **Pour mesurer** : figer la segmentation (même nombre de segments, ou
   fusion en un segment partout) avant de comparer, et vérifier l'état des
   segments (`_cat/segments`, `/admin/segments`) avec chaque série de mesures.

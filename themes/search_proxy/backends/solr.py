@@ -49,6 +49,11 @@ PARENTS = "*:* -_nest_path_:*"
 FL = "id,title,url,meta_description,publication_date,author,score"
 # Découpage du fallback, calqué sur le chunking ES `sentence` (250 mots, 1 phrase de recouvrement).
 CHUNK_WORDS = 250
+# File de candidats kNN : Solr parcourt chaque graphe HNSW avec une file de
+# `topK`. L'ES, pour le même `k`, en examine 3 × k (num_candidates porté à
+# k × oversample par le rescoring bbq_hnsw, oversample 3 par défaut). On demande
+# donc topK = 3 × k et on ne garde que les k premiers (cf. écarts §7).
+KNN_CANDIDATES_FACTOR = 3
 EMBED_BATCH = 16
 # Champs envoyés à Solr (la chaîne textToVector ne crée pas de champs inconnus).
 FIELDS = ("id", "title", "url", "url_host", "body", "meta_description", "headings",
@@ -194,13 +199,15 @@ class SolrBackend(SearchBackend):
     def _vector_query(self, query: str, k: int) -> Dict[str, Any]:
         """Requête vectorielle JSON DSL : vecteur du document, ou meilleur chunk enfant."""
         if not self.chunks:
-            return {"knn_text_to_vector": {"model": MODEL, "f": "body_vector", "topK": k, "query": query}}
+            return {"knn_text_to_vector": {"model": MODEL, "f": "body_vector",
+                                           "topK": k * KNN_CANDIDATES_FACTOR, "query": query}}
         return {"lucene": {"query": "{!parent which=$sp_parents score=max v=$sp_chunks}"}}
 
     def _chunk_params(self, query: str, k: int) -> Dict[str, str]:
         if not self.chunks:
             return {}
-        local = f"{{!knn_text_to_vector model={MODEL} f=chunk_vector topK={k} childrenOf=$sp_parents}}"
+        topk = k * KNN_CANDIDATES_FACTOR
+        local = f"{{!knn_text_to_vector model={MODEL} f=chunk_vector topK={topk} childrenOf=$sp_parents}}"
         return {"sp_parents": PARENTS, "sp_chunks": local + query}
 
     def _rerank(self, query: str, docs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:

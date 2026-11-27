@@ -209,6 +209,10 @@ qui lisent le **même core** :
   `combiner.rrf.k` = `RRF_RANK_CONSTANT`). Il n'y a pas de paramètre de
   fenêtre : chaque sous-requête rend `limit` documents, donc `limit` sert de
   fenêtre RRF (`max(RRF_RANK_WINDOW, size)`) et la CLI tronque à `size`.
+- **File de candidats kNN** : `topK = 3 × k` puis troncature à `k`, pour
+  examiner autant de candidats que l'ES avec `bbq_hnsw` (`num_candidates`
+  porté à `k × oversample`, oversample 3). Mesure et explication :
+  [écarts §7](search-proxy-ecarts-moteurs.md).
 - **Rerank** : fallback applicatif, appel direct de TEI `/rerank` sur
   `rerank_text` des `rerank_window(size)` premiers documents (même champ et
   même fenêtre que l'ES).

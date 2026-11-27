@@ -59,7 +59,8 @@ for q, v in zip(QUERIES, qv):
     exact_chunk = [i for i, _ in sorted(best.items(), key=lambda kv: -kv[1])[:K]]
     row = []
     for label, topk, exact, chunked in (("doc topK=5", 5, exact_doc, False), ("doc topK=50", 50, exact_doc, False),
-                                        ("chunk topK=5", 5, exact_chunk, True), ("chunk topK=50", 50, exact_chunk, True)):
+                                        ("chunk topK=5", 5, exact_chunk, True), ("chunk topK=15", 15, exact_chunk, True),
+                                        ("chunk topK=50", 50, exact_chunk, True)):
         if chunked:
             params = {"q": "{!parent which=$p score=max v=$c}", "p": "*:* -_nest_path_:*",
                       "c": f"{{!knn_text_to_vector model=bge-m3 f=chunk_vector topK={topk} childrenOf=$p}}{q}"}
