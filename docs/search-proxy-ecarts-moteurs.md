@@ -326,6 +326,11 @@ chunks forment un graphe sept fois plus grand.
   (exhaustive) donne un résultat indépendant des segments, au prix de la
   latence.
 
+Mesure en attente : le rappel de l'ES et d'OpenSearch face à leur propre
+recherche exhaustive, pour séparer l'effet du découpage de celui de
+l'approximation. Objectif et méthode : [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)
+(« Rappel kNN des trois moteurs face à une recherche exhaustive »).
+
 ### Références
 
 - [HNSW] Yu. A. Malkov, D. A. Yashunin, *Efficient and robust approximate
