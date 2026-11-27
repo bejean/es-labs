@@ -121,7 +121,7 @@ services:
       - flair-cache:/cache/flair
       - spacy-cache:/cache/spacy
     ports:
-      - "8000:8000"
+      - "${REST_API_PORT:-8002}:8002"
     networks:
       - labs-net
     command: python themes/enrichment/start_rest_api.py

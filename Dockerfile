@@ -38,7 +38,7 @@ RUN pip install --upgrade pip setuptools wheel \
 FROM deps AS dev
 
 ENV PYTHONPATH=/app
-EXPOSE 5000 8000
+EXPOSE 5000 8002
 
 CMD ["python", "-c", "print('dev image — override command via docker compose')"]
 
@@ -51,6 +51,6 @@ COPY config.py requirements-batch.txt /app/
 COPY crawler/ /app/crawler/
 
 ENV PYTHONPATH=/app
-EXPOSE 5000 8000
+EXPOSE 5000 8002
 
 CMD ["python", "themes/enrichment/start_rest_api.py"]

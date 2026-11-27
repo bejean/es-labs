@@ -80,7 +80,7 @@ python rest_api.py
 
 | Variable | Default Value | Description |
 |----------|---------------|-------------|
-| `base_url` | `http://localhost:8000` | API server base URL |
+| `base_url` | `http://localhost:8002` | API server base URL |
 | `default_username` | `admin` | Login username |
 | `default_password` | `admin123` | Login password |
 | `jwt_token` | *(auto-set)* | JWT access token |
@@ -156,7 +156,7 @@ python rest_api.py
 ### **Local Development**
 ```json
 {
-  "base_url": "http://localhost:8000",
+  "base_url": "http://localhost:8002",
   "default_username": "admin",
   "default_password": "admin123"
 }
@@ -267,7 +267,7 @@ pm.test("Save data to environment", function () {
 2. **Connection Refused**
    - Ensure API server is running
    - Check `base_url` in environment
-   - Verify port (default: 8000)
+   - Verify port (default: 8002)
 
 3. **File Upload Issues**
    - Select actual file in form-data

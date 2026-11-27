@@ -39,14 +39,14 @@ python start_api.py
 **Option 3: Direct execution (advanced)**
 ```bash
 cd rest_api/
-python -c "import sys; sys.path.append('..'); import config; from rest_api import app; import uvicorn; uvicorn.run(app, host='0.0.0.0', port=8000)"
+python -c "import sys; sys.path.append('..'); import config; from rest_api import app; import uvicorn; uvicorn.run(app, host='0.0.0.0', port=8002)"
 ```
 
 **Server will be available at:**
-- 🌐 **API Base URL**: http://localhost:8000
-- 📚 **Interactive Documentation**: http://localhost:8000/docs
-- 📖 **Alternative Documentation**: http://localhost:8000/redoc
-- ❤️ **Health Check**: http://localhost:8000/api/health
+- 🌐 **API Base URL**: http://localhost:8002
+- 📚 **Interactive Documentation**: http://localhost:8002/docs
+- 📖 **Alternative Documentation**: http://localhost:8002/redoc
+- ❤️ **Health Check**: http://localhost:8002/api/health
 
 ### Default Credentials
 ```
@@ -119,7 +119,7 @@ The REST API seamlessly integrates with the existing Flask NLP application:
 **Endpoint:** `POST /api/auth/token`
 
 ```bash
-curl -X POST "http://localhost:8000/api/auth/token" \
+curl -X POST "http://localhost:8002/api/auth/token" \
   -H "Content-Type: application/json" \
   -d '{
     "username": "admin",
@@ -145,7 +145,7 @@ curl -X POST "http://localhost:8000/api/auth/token" \
 Include the token in the `Authorization` header for all subsequent requests:
 ```bash
 curl -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
-  http://localhost:8000/api/items
+  http://localhost:8002/api/items
 ```
 
 ### Get Current User Info
@@ -153,7 +153,7 @@ curl -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
 
 ```bash
 curl -H "Authorization: Bearer YOUR_TOKEN" \
-  http://localhost:8000/api/auth/me
+  http://localhost:8002/api/auth/me
 ```
 
 ## 📊 API Endpoints
@@ -164,7 +164,7 @@ curl -H "Authorization: Bearer YOUR_TOKEN" \
 **Endpoint:** `GET /api/health`
 
 ```bash
-curl http://localhost:8000/api/health
+curl http://localhost:8002/api/health
 ```
 
 **Response:**
@@ -194,11 +194,11 @@ curl http://localhost:8000/api/health
 ```bash
 # Basic request
 curl -H "Authorization: Bearer YOUR_TOKEN" \
-  "http://localhost:8000/api/items"
+  "http://localhost:8002/api/items"
 
 # With filters and pagination
 curl -H "Authorization: Bearer YOUR_TOKEN" \
-  "http://localhost:8000/api/items?page=1&page_size=5&category=nlp&status=active&search=sample"
+  "http://localhost:8002/api/items?page=1&page_size=5&category=nlp&status=active&search=sample"
 ```
 
 **Response:**
@@ -236,14 +236,14 @@ curl -H "Authorization: Bearer YOUR_TOKEN" \
 
 ```bash
 curl -H "Authorization: Bearer YOUR_TOKEN" \
-  http://localhost:8000/api/items/1
+  http://localhost:8002/api/items/1
 ```
 
 #### Create New Item
 **Endpoint:** `POST /api/items`
 
 ```bash
-curl -X POST "http://localhost:8000/api/items" \
+curl -X POST "http://localhost:8002/api/items" \
   -H "Authorization: Bearer YOUR_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -263,7 +263,7 @@ curl -X POST "http://localhost:8000/api/items" \
 **Endpoint:** `PUT /api/items/{item_id}`
 
 ```bash
-curl -X PUT "http://localhost:8000/api/items/1" \
+curl -X PUT "http://localhost:8002/api/items/1" \
   -H "Authorization: Bearer YOUR_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -277,7 +277,7 @@ curl -X PUT "http://localhost:8000/api/items/1" \
 **Endpoint:** `DELETE /api/items/{item_id}`
 
 ```bash
-curl -X DELETE "http://localhost:8000/api/items/1" \
+curl -X DELETE "http://localhost:8002/api/items/1" \
   -H "Authorization: Bearer YOUR_TOKEN"
 ```
 
@@ -288,13 +288,13 @@ curl -X DELETE "http://localhost:8000/api/items/1" \
 
 ```bash
 # Upload a file with description
-curl -X POST "http://localhost:8000/api/upload" \
+curl -X POST "http://localhost:8002/api/upload" \
   -H "Authorization: Bearer YOUR_TOKEN" \
   -F "file=@/path/to/your/document.pdf" \
   -F "description=Important project document"
 
 # Upload without description
-curl -X POST "http://localhost:8000/api/upload" \
+curl -X POST "http://localhost:8002/api/upload" \
   -H "Authorization: Bearer YOUR_TOKEN" \
   -F "file=@/path/to/data.json"
 ```
@@ -323,12 +323,12 @@ curl -X POST "http://localhost:8000/api/upload" \
 ```bash
 # Download and save to file
 curl -H "Authorization: Bearer YOUR_TOKEN" \
-  "http://localhost:8000/api/download/1" \
+  "http://localhost:8002/api/download/1" \
   --output downloaded_file.pdf
 
 # Download and view info
 curl -I -H "Authorization: Bearer YOUR_TOKEN" \
-  "http://localhost:8000/api/download/1"
+  "http://localhost:8002/api/download/1"
 ```
 
 #### List Uploaded Files
@@ -336,7 +336,7 @@ curl -I -H "Authorization: Bearer YOUR_TOKEN" \
 
 ```bash
 curl -H "Authorization: Bearer YOUR_TOKEN" \
-  http://localhost:8000/api/files
+  http://localhost:8002/api/files
 ```
 
 ### NLP Processing
@@ -345,7 +345,7 @@ curl -H "Authorization: Bearer YOUR_TOKEN" \
 **Endpoint:** `POST /api/nlp/ner`
 
 ```bash
-curl -X POST "http://localhost:8000/api/nlp/ner" \
+curl -X POST "http://localhost:8002/api/nlp/ner" \
   -H "Authorization: Bearer YOUR_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -385,7 +385,7 @@ curl -X POST "http://localhost:8000/api/nlp/ner" \
 **Endpoint:** `POST /api/nlp/keywords`
 
 ```bash
-curl -X POST "http://localhost:8000/api/nlp/keywords" \
+curl -X POST "http://localhost:8002/api/nlp/keywords" \
   -H "Authorization: Bearer YOUR_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
@@ -407,11 +407,11 @@ curl -X POST "http://localhost:8000/api/nlp/keywords" \
 ```bash
 # Get NER configuration
 curl -H "Authorization: Bearer YOUR_TOKEN" \
-  http://localhost:8000/api/nlp/config/ner
+  http://localhost:8002/api/nlp/config/ner
 
 # Get keyword extraction configuration
 curl -H "Authorization: Bearer YOUR_TOKEN" \
-  http://localhost:8000/api/nlp/config/keyword
+  http://localhost:8002/api/nlp/config/keyword
 ```
 
 ## 🚨 Error Handling
@@ -506,7 +506,7 @@ import json
 from typing import Optional, Dict, Any
 
 class NLPLabAPIClient:
-    def __init__(self, base_url: str = "http://localhost:8000"):
+    def __init__(self, base_url: str = "http://localhost:8002"):
         self.base_url = base_url
         self.token: Optional[str] = None
     
@@ -651,7 +651,7 @@ if __name__ == "__main__":
 const axios = require('axios');
 
 class NLPLabAPIClient {
-    constructor(baseUrl = 'http://localhost:8000') {
+    constructor(baseUrl = 'http://localhost:8002') {
         this.baseUrl = baseUrl;
         this.token = null;
     }
@@ -753,7 +753,7 @@ Complete Postman collection available with:
 
 ### Interactive Documentation
 
-Visit http://localhost:8000/docs for:
+Visit http://localhost:8002/docs for:
 - 🎯 **Try It Out**: Test endpoints directly in browser
 - 📝 **Schema Explorer**: View all request/response models
 - 🔍 **Search**: Find endpoints quickly
@@ -764,26 +764,26 @@ Visit http://localhost:8000/docs for:
 ```bash
 # Test complete workflow
 # 1. Health check
-curl http://localhost:8000/api/health
+curl http://localhost:8002/api/health
 
 # 2. Authenticate
-TOKEN=$(curl -s -X POST "http://localhost:8000/api/auth/token" \
+TOKEN=$(curl -s -X POST "http://localhost:8002/api/auth/token" \
   -H "Content-Type: application/json" \
   -d '{"username": "admin", "password": "admin123"}' | \
   python -c "import sys, json; print(json.load(sys.stdin)['data']['access_token'])")
 
 # 3. Create item
-curl -X POST "http://localhost:8000/api/items" \
+curl -X POST "http://localhost:8002/api/items" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"name": "Test Item", "category": "nlp"}'
 
 # 4. List items
 curl -H "Authorization: Bearer $TOKEN" \
-  "http://localhost:8000/api/items"
+  "http://localhost:8002/api/items"
 
 # 5. Process NLP
-curl -X POST "http://localhost:8000/api/nlp/ner" \
+curl -X POST "http://localhost:8002/api/nlp/ner" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"text": "Paris is in France", "mode": "spacy", "model": "fr_core_news_lg"}'
@@ -800,7 +800,7 @@ docker build -t nlp-lab-api .
 # Run container
 docker run -d \
   --name nlp-lab-api \
-  -p 8000:8000 \
+  -p 8002:8002 \
   -e SECRET_KEY="your-production-secret-key" \
   nlp-lab-api
 ```
@@ -815,7 +815,7 @@ pip install gunicorn
 gunicorn rest_api:app \
   -w 4 \
   -k uvicorn.workers.UvicornWorker \
-  --bind 0.0.0.0:8000 \
+  --bind 0.0.0.0:8002 \
   --access-logfile - \
   --error-logfile -
 ```
@@ -837,7 +837,7 @@ server {
     server_name your-api-domain.com;
 
     location / {
-        proxy_pass http://127.0.0.1:8000;
+        proxy_pass http://127.0.0.1:8002;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -911,7 +911,7 @@ WORKERS = 4
 ## 📚 Additional Resources
 
 ### OpenAPI Specification
-- **Download**: http://localhost:8000/openapi.json
+- **Download**: http://localhost:8002/openapi.json
 - **Format**: OpenAPI 3.0 compatible
 - **Usage**: Import into any OpenAPI-compatible tool
 

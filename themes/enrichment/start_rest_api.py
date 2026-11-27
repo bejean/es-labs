@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Entry-point for the enrichment FastAPI server (port 8000)."""
+"""Entry-point for the enrichment FastAPI server (port 8002)."""
 import os
 import sys
 from pathlib import Path
@@ -30,7 +30,7 @@ if __name__ == "__main__":
 
     print("Starting ElasticStack NLP Lab REST API (enrichment)...")
     print(f"  project root: {PROJECT_ROOT}")
-    print(f"  url: http://localhost:8000")
-    print(f"  docs: http://localhost:8000/docs")
+    print(f"  url: http://localhost:8002")
+    print(f"  docs: http://localhost:8002/docs")
 
-    uvicorn.run(app, host="0.0.0.0", port=8000, reload=False, log_level="info")
+    uvicorn.run(app, host="0.0.0.0", port=8002, reload=False, log_level="info")

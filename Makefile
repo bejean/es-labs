@@ -58,7 +58,7 @@ build-prod:        ## Build the prod image (deps + prod stage, code baked in)
 # --- Lifecycle (dev) ---
 define STACK_URLS
 	@printf "\n\033[1;32m▸ Stack is up — access URLs:\033[0m\n"
-	@printf "    \033[36m%-20s\033[0m %s\n" "Enrichment API"    "http://localhost:8000 (docs /docs)"
+	@printf "    \033[36m%-20s\033[0m %s\n" "Enrichment API"    "http://localhost:8002 (docs /docs)"
 	@printf "    \033[36m%-20s\033[0m %s\n" "Enrichment Web UI" "http://localhost:5000"
 	@printf "    \033[36m%-20s\033[0m %s\n" "Kibana"            "http://localhost:5601"
 	@printf "    \033[36m%-20s\033[0m %s\n" "Elasticsearch"     "http://localhost:9200"

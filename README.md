@@ -1,6 +1,6 @@
 # ElasticStack NLP Lab
 
-> Laboratory combining Elasticsearch and NLP: web crawling, Named Entity Recognition (NER), keywords extraction, and indexing into Elasticsearch.
+> Laboratory combining Elasticsearch and NLP: web crawling, document enrichment (Named Entity Recognition, keywords extraction), semantic search and RAG — with a multi-engine comparison tool (Elasticsearch, OpenSearch, Solr).
 
 Author: Dominique Béjean — dominique.bejean@eolya.fr
 
@@ -10,14 +10,139 @@ Related articles:
 
 ---
 
+## Overview
+
+The lab covers **two perimeters** that share the same input data and the same
+Elasticsearch cluster, but no application code.
+
+### 1. Enrichment — `themes/enrichment/`
+
+Extracts structured information from crawled pages **before indexing**:
+
+- **Named entities** (persons, organisations, places…) with several backends:
+  spaCy, Transformers, Flair, spaCy-LLM, or a model deployed in Elasticsearch.
+- **Keywords**: KeyBERT, KeyLLM, TextRank.
+
+Exposed three ways: a REST API (`rest_api`, port 8002), a demo UI (`web_app`,
+port 5000), and batch scripts that enrich the crawler output. The results land
+in the `crawl-ner-*` indices; the in-cluster variant uses the `crawler-ner`
+ingest pipeline.
+
+### 2. Semantic search & RAG — `themes/semantic_search/`, `themes/search_proxy/`
+
+Prototypes retrieval over the same crawled corpus (bilingual EN/FR):
+
+- **`semantic_search`**: search API (`search_api`, port 8001) and comparison
+  UI (`search_ui`, port 5001).
+  - 5 retrieval modes: `bm25`, `semantic`, `hybrid` (RRF), `bm25_rerank`,
+    `hybrid_rerank`.
+  - Facets, and **RAG** answer generation through an OpenAI-compatible LLM.
+  - Indices: `crawl-semantic-*`.
+- **`search_proxy`**: CLI that runs the same scenarios on **Elasticsearch,
+  OpenSearch and Solr**, using each engine's native features, and compares the
+  results side by side. Solr adapter: lot 3. See
+  [`docs/specs-search-multi-backend.md`](docs/specs-search-multi-backend.md).
+
+**What the two perimeters share:**
+
+- the input data chain: crawler → `shared/post_process` → `data/output-clean/`
+  → `shared/indexer` ;
+- the Elasticsearch cluster, its base mappings and its ML processor budget ;
+- the Docker image, the Makefile and `config.py`.
+
+Search does not use the extracted entities or keywords (yet).
+
+### Role of the Ollama stack — `ollama/`
+
+A **separate compose project** that hosts the model servers needed by the
+**search perimeter only**. The enrichment models run in-process or inside
+Elasticsearch. The stack runs on this machine or on a remote GPU host:
+
+- **Generation LLM** for RAG: Ollama (11434), vLLM (8000) or llama.cpp (8080).
+  One profile is active at a time, each with an Open WebUI chat front-end on
+  port 3000.
+- **`tei-embed`** (8090): BAAI/bge-m3 embeddings, used by:
+  - the Elasticsearch `bge-m3` inference endpoint ;
+  - the OpenSearch connector ;
+  - Solr text-to-vector.
+- **`tei-rerank`** (8091): BAAI/bge-reranker-v2-m3 cross-encoder, used by the
+  OpenSearch rerank processor and as Solr's fallback.
+
+The main stack reaches it through the name **`infer-host`**. The `dns-infer`
+container resolves it either to the local Docker gateway or to the remote GPU
+host (`make infer-local` / `make infer-remote`).
+
+> Port 8000 is left to vLLM: the enrichment `rest_api` listens on 8002
+> (`REST_API_PORT`), so both stacks can run on the same machine.
+
+### Services and relations
+
+```mermaid
+flowchart LR
+  subgraph DATA["Data chain (one-shot jobs)"]
+    crawler["Elastic Open Crawler<br/>crawler/crawl.sh"] --> raw[("data/output")]
+    raw --> pp["crawler_post_process"] --> clean[("data/output-clean")]
+  end
+
+  subgraph MAIN["Main stack — docker-compose.yml (network labs-net)"]
+    subgraph ENR["Enrichment"]
+      web_app["web_app :5000<br/>Flask demo"] --> rest_api["rest_api :8002<br/>NER + keywords API"]
+    end
+    subgraph SRCH["Semantic search & RAG"]
+      search_ui["search_ui :5001<br/>comparison UI"] --> search_api["search_api :8001<br/>search + RAG API"]
+      proxy["search_proxy CLI"]
+    end
+    runner["runner (profile runner)<br/>batch NER / keywords, indexer"]
+    eland["eland (profile tools)<br/>model import"]
+    kibana["kibana :5601"]
+    es[("elasticsearch :9200")]
+    os[("opensearch :9201<br/>make up-dev-proxy")]
+    solr[("solr :8983<br/>make up-dev-proxy")]
+    dns["dns-infer<br/>resolves infer-host"]
+  end
+
+  subgraph AI["Ollama stack — ollama/docker-compose.yml (local or remote GPU host)"]
+    llm["LLM server<br/>ollama :11434 | vllm :8000 | llamacpp :8080"]
+    webui["open-webui :3000"]
+    tei["tei-embed :8090<br/>bge-m3"]
+    teir["tei-rerank :8091<br/>bge-reranker-v2-m3"]
+  end
+
+  clean --> runner
+  clean --> proxy
+  runner -->|"index crawl-ner-* / crawl-semantic-*"| es
+  rest_api -->|"NER backend 'elasticsearch'"| es
+  eland -->|"NER / reranker models"| es
+  kibana --> es
+  search_api --> es
+  search_api -->|"RAG generation"| llm
+  proxy --> es
+  proxy --> os
+  proxy -.->|"lot 3"| solr
+  es -->|"bge-m3 endpoint"| tei
+  os --> tei
+  os --> teir
+  solr --> tei
+  webui --> llm
+  dns -.->|"infer-host"| AI
+```
+
+Arrows labelled with model servers go through `infer-host`. OpenSearch and
+Solr are behind compose profiles: only `make up-dev-proxy` /
+`make up-prod-proxy` start them, and `make down` stops everything.
+
+---
+
 ## Components
 
-- **REST API** (`themes/enrichment/rest_api/`, FastAPI, port 8000) — NER + Keywords endpoints, grouped under the Swagger tags `enrichment:ner` and `enrichment:keywords`
+- **REST API** (`themes/enrichment/rest_api/`, FastAPI, port 8002) — NER + Keywords endpoints, grouped under the Swagger tags `enrichment:ner` and `enrichment:keywords`
 - **Sample Web App** (`themes/enrichment/sample_web_app/`, Flask, port 5000) — interactive demo UI with NER and Keywords tabs
 - **NLP modules per sub-theme** (`themes/enrichment/{ner,keywords}/modules/`) — factory-based libraries (SpaCy, Transformers, Flair, KeyBERT, KeyLLM, …)
 - **Batch scripts per sub-theme** (`themes/enrichment/{ner,keywords}/scripts/`) plus generic scripts under `shared/` (post-processing, Elasticsearch indexer)
-- **Semantic Search prototype** (`themes/semantic_search/`) — bilingual EN/FR blog search demo with 4 retrieval modes (`bm25`, `bm25_rerank`, `semantic`, `hybrid`). Search API on port 8001, comparison UI on port 5001.
-- **Elasticsearch + Kibana** — included in the main `docker-compose.yml`
+- **Semantic Search prototype** (`themes/semantic_search/`) — bilingual EN/FR blog search demo with 5 retrieval modes (`bm25`, `bm25_rerank`, `semantic`, `hybrid`, `hybrid_rerank`) + RAG. Search API on port 8001, comparison UI on port 5001.
+- **search_proxy** (`themes/search_proxy/`) — multi-engine test CLI (Elasticsearch, OpenSearch, Solr), native features of each engine
+- **Elasticsearch + Kibana** — included in the main `docker-compose.yml`; **OpenSearch + Solr** in the `docker-compose.search-proxy.yml` overlay
+- **Ollama stack** (`ollama/`) — separate compose project: LLM servers for RAG + TEI embedding / rerank servers (see Overview)
 
 ## Project structure
 
@@ -126,7 +251,7 @@ make up-dev                      # start ES + Kibana + REST API + Web App
 ```
 
 Then open:
-- REST API docs: http://localhost:8000/docs
+- REST API docs: http://localhost:8002/docs
 - Web App: http://localhost:5000
 - Kibana: http://localhost:5601
 - Elasticsearch: http://localhost:9200 (user `elastic`)
@@ -354,7 +479,7 @@ pip install -r themes/enrichment/rest_api/requirements.txt
 pip install -r requirements-batch.txt
 
 # Start the REST API
-python themes/enrichment/start_rest_api.py        # http://localhost:8000
+python themes/enrichment/start_rest_api.py        # http://localhost:8002
 
 # Start the web UI (in another terminal)
 python themes/enrichment/start_web_app.py         # http://localhost:5000

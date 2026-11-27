@@ -42,7 +42,7 @@ All commands assume you have copied `.env.example` to `.env` and set at least `E
 ### 1.3 Health verification
 
 ```bash
-curl http://localhost:8000/api/health
+curl http://localhost:8002/api/health
 curl http://localhost:5000/
 curl -u elastic:$ES_PASSWORD http://localhost:9200
 curl http://localhost:5601
@@ -199,15 +199,15 @@ Full endpoint reference: [`themes/semantic_search/rest_api/API_DOCUMENTATION.md`
 
 ### 3.1 REST API (FastAPI)
 
-- URL: http://localhost:8000
-- Interactive docs: http://localhost:8000/docs
+- URL: http://localhost:8002
+- Interactive docs: http://localhost:8002/docs
 - Default credentials: `admin` / `admin123`
 
 Quick smoke test:
 
 ```bash
-curl http://localhost:8000/api/health
-curl -X POST http://localhost:8000/api/auth/token \
+curl http://localhost:8002/api/health
+curl -X POST http://localhost:8002/api/auth/token \
      -H "Content-Type: application/json" \
      -d '{"username": "admin", "password": "admin123"}'
 ```
