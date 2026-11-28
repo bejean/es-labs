@@ -9,7 +9,7 @@
 >
 > Contexte, architecture et résultats chiffrés par lot :
 > [`specs-search-multi-backend.md`](specs-search-multi-backend.md).
-> Dernière mise à jour : 2026-11-27 (lots 1 à 3, mesure HNSW et segments, file kNN Solr alignée).
+> Dernière mise à jour : 2026-11-28 (lots 1 à 3, mesure HNSW et segments, file kNN Solr alignée, file kNN par segment de Lucene 10 et cycle de vie des segments Solr).
 
 ## Conditions de comparaison
 
@@ -209,10 +209,14 @@ vectoriel par segment Lucene. Trois propriétés en découlent :
    `dense_vector` ne s'applique qu'aux nouveaux segments, et il faut
    réindexer ou fusionner pour tout convertir [ES-dense-vector].
 2. **Une recherche par segment, puis une fusion.** Une requête kNN
-   (`KnnFloatVectorQuery`) parcourt le graphe de chaque segment avec une
-   file de `k` candidats, puis garde les `k` meilleurs de l'ensemble.
-   L'ES ajoute un niveau : `k` et `num_candidates` s'entendent **par shard**,
-   et le shard parcourt chacun de ses segments [ES-knn].
+   (`KnnFloatVectorQuery`, ou `DiversifyingChildrenFloatKnnVectorQuery`
+   pour le `childrenOf` de Solr) parcourt le graphe de chaque segment, puis
+   garde les `k` meilleurs de l'ensemble. Depuis Lucene 10.3, la file de
+   chaque segment n'est **pas** `k` mais une part de `k` proportionnelle à la
+   taille du segment, plus une marge (stratégie « optimiste », détail
+   ci-dessous) [Lucene-changes] [Lucene-src]. L'ES ajoute un niveau : `k` et
+   `num_candidates` s'entendent **par shard**, et le shard parcourt chacun
+   de ses segments [ES-knn].
 3. **Une recherche gloutonne.** HNSW part d'un point d'entrée et se déplace
    vers les voisins les plus proches de la requête, en gardant une file de
    candidats de taille `ef` [HNSW]. Plus la file est petite, plus la
@@ -227,13 +231,42 @@ vectoriel par segment Lucene. Trois propriétés en découlent :
    | Construction | `m: 16`, `ef_construction: 100` | défauts faiss (non relevés) | défauts Solr : 16 connexions, largeur 100 |
    | File à la recherche | `num_candidates` = 1,5 × `k`, porté à `k × oversample` = **3 × `k`** par le rescoring `bbq` [ES-knn] | `index.knn.algo_param.ef_search` = **100**, quel que soit `k` | **`topK`** : la file vaut le nombre de résultats demandés |
 
-Conséquence : **le nombre de segments change la quantité d'exploration.**
-Avec N segments, la requête lance N recherches indépendantes, chacune avec
-sa propre file et son propre point d'entrée, sur un graphe plus petit. Le
-total des candidats examinés approche N × `k`. Fusionner en un segment
-remplace ces N recherches par une seule, sur un graphe plus grand, avec une
-seule file de `k`. Le rappel peut alors **baisser**, contrairement à
-l'intuition, et le résultat change.
+Conséquence : **le nombre et la taille des segments changent la quantité
+d'exploration.** Lucene 10.4 (celui de Solr 10.1) calcule la file de chaque
+segment ainsi (`AbstractKnnVectorQuery.perLeafTopKCalculation`) [Lucene-src] :
+
+    file_segment = max(1, k × p + 16 × √(k × p × (1 − p)))
+    p = documents du segment / documents de l'index (maxDoc, supprimés compris)
+
+- `k × p` est la part attendue du top `k` dans ce segment si les bons
+  documents y étaient répartis au hasard ; le second terme est une marge de
+  16 écarts-types (loi binomiale), pour couvrir les segments plus riches
+  que la moyenne.
+- Si toutes les réponses d'un segment battent le `k`-ième score global, ce
+  segment est **recherché une seconde fois**, avec une file de `k`, en
+  partant des meilleurs résultats déjà trouvés (« optimistic with
+  checking », GITHUB#14226, étendu aux requêtes sur enfants par
+  GITHUB#15063).
+- Un segment qui a moins de vecteurs candidats que sa file est parcouru en
+  **recherche exacte** ; c'est aussi le repli quand la recherche dans le
+  graphe dépasse sa limite de nœuds visités.
+
+**Avec un seul segment, p = 1 : la marge disparaît et la file vaut
+exactement `k`.** Avec plusieurs segments, le plus gros reçoit une file
+plus large que `k`. Pour l'index des chunks mesuré ci-dessous (`k = 5`) :
+
+| Index | Segments (documents, parents et chunks) | File de chaque segment |
+|---|---|---|
+| 7 segments | 3 741 · 298 · 37 · 34 · 17 · 5 · 3 | **15** · 9 · 3 · 3 · 2 · 1 · 1 |
+| 1 segment (`optimize`) | 4 135 | **5** |
+| 1 segment, `topK = 15` | 4 135 | 15 |
+
+Le segment qui porte 90 % des chunks était donc parcouru avec une file de
+15 avant la fusion, puis de 5 après. C'est ce qui fait baisser le rappel de
+0,90 à 0,76 : fusionner **réduit** l'exploration, contrairement à
+l'intuition. Remonter `topK` à 15 sur l'index fusionné rend la même file au
+gros segment et redonne un rappel de 0,88. Les petits segments, eux, sont
+presque parcourus en entier quelle que soit leur file.
 
 La segmentation, elle, n'est pas maîtrisée :
 
@@ -246,12 +279,92 @@ La segmentation, elle, n'est pas maîtrisée :
 - un même index change de comportement au fil des fusions automatiques, sans
   rien changer aux données.
 
-Lucene a depuis optimisé la recherche multi-segments : les segments
-partagent le score minimal compétitif global pour arrêter plus tôt la
-recherche dans les segments peu prometteurs (GITHUB#12962, étendu aux
-requêtes kNN sur des enfants par GITHUB#13121) [Lucene-changes]. Ce
-mécanisme accélère la recherche, mais elle reste approximative et
-dépendante des segments.
+Historique : Lucene 9.11 faisait partager aux segments le score minimal
+compétitif global, pour arrêter plus tôt les segments peu prometteurs
+(GITHUB#12962, GITHUB#13121). Lucene 10.3 a remplacé ce partage par la
+stratégie optimiste ci-dessus (GITHUB#14226, GITHUB#15063), plus rapide et
+déterministe : à segmentation égale, la même requête donne le même
+résultat, ce que le partage entre threads ne garantissait pas
+[Lucene-changes]. La recherche reste approximative et dépendante des
+segments.
+
+### Cycle de vie des segments dans Solr
+
+Ce qui crée, fusionne ou modifie les segments d'un core Solr, et donc les
+graphes HNSW et la file de chaque segment :
+
+- **Création à chaque commit.** Un segment est écrit quand le tampon
+  d'indexation est vidé : commit explicite, `autoSoftCommit` (3 s dans le
+  configset `search-proxy`), `autoCommit` (15 s, `openSearcher=false`), ou
+  tampon plein (`ramBufferSizeMB`, 100 Mo par défaut). Une ingestion longue
+  produit donc un segment toutes les quelques secondes, dont la taille dépend
+  du débit de l'ingestion, pas des données.
+- **Fusions en arrière-plan.** `TieredMergePolicy` (défaut, environ 10
+  segments par palier) regroupe les petits segments au fil des commits. Le
+  nombre et la taille des segments changent **sans changement des
+  données**, et donc la file de chaque segment et les graphes.
+- **Visibilité.** Une fusion n'a d'effet sur les requêtes qu'à l'ouverture
+  d'un nouveau searcher (soft commit, commit avec `openSearcher`). La même
+  requête peut changer de résultat d'une minute à l'autre sur un core où
+  rien n'a été réindexé, dès que cette ouverture suit une fusion.
+- **Mises à jour = suppression + ajout.** Réingérer un document de même
+  `id` marque l'ancien comme supprimé et ajoute le nouveau dans un nouveau
+  segment. Avec des chunks enfants, c'est **tout le bloc** (parent et
+  chunks) qui est supprimé et réécrit. Les vecteurs supprimés restent dans
+  le graphe jusqu'à la fusion : ils servent encore de points de passage
+  mais ne sont pas retournés, et ils comptent dans `p` (calcul sur
+  `maxDoc`).
+- **Graphe d'un segment fusionné.** Lucene n'assemble pas les graphes
+  existants. Il part du graphe du plus gros segment fusionné, s'il n'a pas
+  de suppressions (GITHUB#12050), puis y insère les vecteurs des autres
+  segments ; sinon il reconstruit le graphe (Lucene 10.4 évite cette
+  reconstruction pour une fusion d'un seul segment avec suppressions,
+  GITHUB#15003). Le graphe obtenu dépend donc de l'historique des fusions :
+  il n'est pas celui qu'une indexation en une fois aurait construit.
+- **`optimize`** (`/update?optimize=true&maxSegments=1`) fusionne tout en
+  un segment : résultat stable tant qu'on n'indexe plus, mais file réduite
+  à `k` (voir plus haut).
+- **SolrCloud** (non testé ici, core autonome) : les réplicas de type NRT
+  indexent chacun de leur côté et ont leurs propres segments, donc leurs
+  propres graphes. Deux requêtes identiques servies par deux réplicas
+  peuvent différer. Les réplicas TLOG et PULL copient les segments du
+  leader et n'ont pas cet écart.
+
+### Les trois moteurs face au cycle de vie des segments
+
+Le principe d'un index vectoriel par segment vaut pour les trois moteurs ;
+ce que chacun en fait diffère (relevé du 2026-11-28, documentation et code
+cités ; ✓ vérifié, ? non vérifié).
+
+| | Solr 10.1 | Elasticsearch 9.4 | OpenSearch 3.10 (faiss) |
+|---|---|---|---|
+| Structure par segment | graphe HNSW Lucene ✓ | graphe HNSW Lucene ✓ | fichier natif faiss ✓ (moteur `lucene` possible) |
+| Création d'un segment | commit, soft commit (3 s ici) ✓ | refresh, 1 s par défaut sur un index interrogé ? | refresh ? |
+| File de chaque segment | proportionnelle à sa taille, marge, 2ᵉ passe (Lucene 10.4) ✓ | dépend de `num_candidates` ; formule Lucene appliquée ou non ? | `ef_search` = 100 par segment, quelle que soit sa taille ✓ |
+| Effet d'une fusion en un segment | file ramenée à `k` : rappel en baisse ✓ (mesuré) | résultats modifiés ✓ (mesuré, §3) ; sens de l'effet non isolé | file inchangée (100) ; effet non mesuré |
+| Petits segments sans graphe | non (recherche exacte seulement si segment ≤ file) ✓ | `flat_index_threshold` (9.4, défaut propre au format) ✓ | `index.knn.advanced.approximate_threshold` (défaut 0 : graphe toujours construit) ✓ |
+| Graphe à la fusion | initialisé depuis le plus gros segment sans suppressions ✓ | idem (Lucene) ✓ | reconstruit par faiss ? |
+| Construction déportée | — | — | « remote index build » sur GPU, désactivé par défaut, segments ≥ 50 Mo ✓ ; statut (expérimental ?) ? |
+| Copies identiques entre réplicas | réplicas TLOG ou PULL ✓ | non par défaut (réplication des documents) ✓ | avec la réplication des segments ? |
+
+Écarts avec une explication répandue (« chaque segment cherche ses `k`
+voisins, une fusion ne change que la vitesse, les résultats ne bougent que
+légèrement ») :
+
+- Depuis Lucene 10.3, un segment ne cherche pas `k` voisins mais une part
+  de `k` proportionnelle à sa taille, plus une marge (voir plus haut).
+- Une fusion ne change pas seulement la latence : sous Solr, elle a fait
+  passer le rappel@5 de la recherche par chunks de 0,90 à 0,76, avec un 0/5
+  sur une requête. Sur un graphe de quelques milliers de chunks et un petit
+  `k`, l'écart n'est pas « léger ». Le levier qui le corrige est la file de
+  candidats (`topK`, `num_candidates`, `ef_search`), plus que la
+  segmentation.
+- Une fusion ne reconstruit pas toujours le graphe de zéro (GITHUB#12050,
+  GITHUB#15003 côté Lucene) ; elle reste coûteuse, car les vecteurs des
+  autres segments sont réinsérés un à un.
+- Les documents supprimés restent dans le graphe jusqu'à la fusion : vrai
+  pour Lucene, et ils faussent aussi le calcul de la file (`p` sur
+  `maxDoc`).
 
 ### Mesure
 
@@ -346,15 +459,33 @@ l'approximation. Objectif et méthode : [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)
   type » : le type d'index vectoriel s'applique par segment, réindexer ou
   fusionner pour convertir l'existant
   ([doc](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/dense-vector)).
-- [Lucene-changes] Apache Lucene, `lucene/CHANGES.txt` : GITHUB#12962
-  (recherche HNSW multi-segments), GITHUB#13121 (même optimisation pour les
-  requêtes kNN sur des enfants), GITHUB#12434 (`KnnCollector`,
-  `ToParentBlockJoinFloatKnnVectorQuery`, base du `childrenOf` de Solr).
+- [Lucene-changes] Apache Lucene, `lucene/CHANGES.txt`
+  ([10.4.0](https://lucene.apache.org/core/10_4_0/changes/Changes.html)) :
+  GITHUB#12962 et GITHUB#13121 (9.11, partage du score minimal entre
+  segments), GITHUB#14226 et GITHUB#15063 (10.3, stratégie « optimistic
+  with checking » qui les remplace), GITHUB#12050 (9.6, graphe fusionné
+  initialisé depuis le plus gros segment), GITHUB#15003 (10.4, pas de
+  reconstruction pour une fusion d'un seul segment avec suppressions),
+  GITHUB#12434 (`KnnCollector`, `ToParentBlockJoinFloatKnnVectorQuery`,
+  base du `childrenOf` de Solr).
+- [Lucene-src] Apache Lucene 10.4.0,
+  `lucene/core/src/java/org/apache/lucene/search/AbstractKnnVectorQuery.java`
+  (tag `releases/lucene/10.4.0`) : `perLeafTopKCalculation` (`LAMBDA = 16`),
+  seconde passe sur les segments « saturés », repli en recherche exacte.
 - Solr, *Dense Vector Search* : paramètre `topK` des requêtes kNN
   ([doc](https://solr.apache.org/guide/solr/latest/query-guide/dense-vector-search.html)).
 - Mesures : script `themes/search_proxy/poc/knn-recall-solr.py` (rappel kNN Solr face au calcul exact,
   10 requêtes), exécuté le 2026-11-27 avant et après
   `/update?optimize=true&maxSegments=1` sur `crawl-semantic-m3-fr-elastic-blog-fr`.
+  Files par segment du tableau calculées le 2026-11-28 avec la formule de
+  [Lucene-src] sur les tailles de segments relevées pendant la mesure.
+- [ES-dense-vector] également pour `flat_index_threshold` (9.4) ;
+  Elasticsearch, *Distributed Architecture Guide*, « Segment Merges »
+  (`docs/internal/DistributedArchitectureGuide.md`).
+- [OS-knn] OpenSearch, *Vector search settings* (`approximate_threshold`,
+  `ef_search`, réglages « remote index build ») et *Building vector indexes
+  remotely using GPUs*, dépôt `opensearch-project/documentation-website`,
+  `_vector-search/settings.md` et `_vector-search/remote-index-build.md`.
 
 ## 8. Hybride : fenêtre de fusion RRF
 

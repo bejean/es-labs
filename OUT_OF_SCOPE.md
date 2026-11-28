@@ -104,3 +104,91 @@ natives (cf. [`docs/specs-search-multi-backend.md`](docs/specs-search-multi-back
     de l'évaluation quantitative du lot 5 (pas de jugements de pertinence :
     on mesure la fidélité de l'ANN, pas la pertinence), mais à reconfirmer
     au moment de le lancer.
+
+## Phase d'optimisation de la pertinence des modes de recherche (2026-11-28)
+
+Contexte : en comparant les 5 modes de l'UI de recherche (`bm25`,
+`bm25_rerank`, `semantic`, `hybrid`, `hybrid_rerank`), `hybrid_rerank` est
+jugé a priori le plus précis. Le rappel vient de `hybrid` (fusion RRF de
+BM25 et du vectoriel), la précision en tête du cross-encoder
+`bge-reranker-v2-m3`. Ce jugement repose sur un raisonnement, pas sur une
+mesure. Les limites ci-dessous sont mises de côté pour une future phase
+d'optimisation (demande utilisateur : « mémorise les limites … afin de
+travailler ces points dans une phase d'optimisation du projet »).
+Configuration de référence : `docs/specs-plan-prototype-blog-search.md` §3
+(modes `bm25_rerank` et `hybrid_rerank`).
+
+- **Reranker limité au titre et à la meta description** — *à optimiser*.
+  - Constat : le cross-encoder lit le champ court `rerank_text`
+    (`title + ". " + meta_description`), choisi le 2026-05-25 pour la
+    latence (≈ 0,3 s pour 20 documents au lieu de ≈ 6,5 s sur le `body`).
+    Quand la réponse est dans le corps de l'article et pas dans le titre, le
+    reranker juge mal et peut faire descendre le bon document.
+  - Pistes : reranker sur le titre et le début du corps, ou sur le meilleur
+    chunk sémantique du document ; comparer latence et ordre obtenu sur des
+    requêtes dont la réponse est dans le corps. C'est probablement le gain de
+    précision le plus direct.
+- **Fenêtre du reranker** — *à optimiser*.
+  - Constat : le reranker ne voit que `rerank_window(size) = min(100,
+    max(20, size × 3))` candidats (30 pour `size = 10`), le pool RRF de
+    `hybrid_rerank` valant `max(50, rerank_window(size))`. Un bon document
+    classé au-delà par la première étape n'est jamais promu : le rappel de
+    `hybrid_rerank` est plafonné par celui de `hybrid` sur cette fenêtre.
+  - Pistes : mesurer le rappel de `hybrid` à 30, 50 et 100 candidats ;
+    arbitrer taille de fenêtre et latence (le plafond de 100 reste sous la
+    limite serveur ES de 30 s avec `rerank_text`, pas forcément avec un
+    texte plus long).
+- **Requêtes à terme exact** (nom de paramètre, version, code d'erreur) —
+  *à optimiser*.
+  - Constat : `bm25` seul y est souvent aussi bon ; le vectoriel et le
+    rerank ajoutent de la latence pour peu de gain, et peuvent diluer le
+    terme exact.
+  - Pistes : détecter ces requêtes (guillemets, tokens techniques) et
+    privilégier le lexical, ou pondérer la fusion selon le type de requête.
+- **Latence de `hybrid_rerank`** — *à optimiser*.
+  - Constat : c'est le mode le plus lent (BM25 + vectoriel + fusion +
+    cross-encoder). Toute piste ci-dessus qui allonge le texte reranké ou la
+    fenêtre l'aggrave.
+  - Pistes : mesurer la latence par étape (mode debug de l'UI), budget
+    cible par mode.
+- **Pas de mesure de pertinence** — *prérequis de la phase*.
+  - Constat : sans jugements de pertinence, aucun de ces arbitrages ne peut
+    être chiffré. L'évaluation quantitative (nDCG@10, rappel@k sur
+    `docs/queries-test.txt`) est hors v1 (spec §10) et hors périmètre de
+    `search_proxy` (lot 5, section précédente) : à réintégrer explicitement
+    en ouverture de la phase d'optimisation. La mesure du rappel kNN face à
+    une recherche exhaustive (section précédente) ne la remplace pas : elle
+    mesure la fidélité de l'ANN, pas la pertinence.
+- **Références** (relevé du 2026-11-28) — appuient `hybrid_rerank` comme
+  configuration de référence, sans le démontrer en général ; les chiffres
+  favorables viennent surtout d'éditeurs, sur leurs propres données.
+  - En faveur :
+    - Microsoft, [Azure AI Search: Outperforming vector search with hybrid
+      retrieval and ranking capabilities](https://techcommunity.microsoft.com/t5/azure-ai-foundry-blog/azure-ai-search-outperforming-vector-search-with-hybrid/ba-p/3929167)
+      (2023) : nDCG@3 sur un jeu client, mots-clés 40,6, vectoriel 43,8,
+      hybride 48,4, hybride + rerank des 50 premiers 60,1.
+    - Anthropic, [Introducing Contextual Retrieval](https://www.anthropic.com/engineering/contextual-retrieval)
+      (2024) : échecs de récupération (top 20 chunks) −49 % avec
+      embeddings + BM25, −67 % avec un rerank en plus.
+    - Elastic, [Improving information retrieval in the Elastic Stack: Hybrid
+      retrieval](https://www.elastic.co/search-labs/blog/improving-information-retrieval-elastic-stack-hybrid) :
+      RRF +18 % de nDCG@10 face à BM25 seul ; une combinaison pondérée
+      fait mieux en moyenne mais moins régulièrement, poids propre au modèle.
+    - Elastic, [Semantic reranking with retrievers](https://search-labs.elastic.co/search-labs/blog/semantic-reranking-with-retrievers)
+      et [Elastic Rerank model introduction](https://www.elastic.co/search-labs/blog/elastic-rerank-model-introduction) :
+      schéma type RRF hybride puis `text_similarity_reranker`.
+    - Thakur et al., [BEIR](https://arxiv.org/abs/2104.08663) (NeurIPS
+      2021, académique) : rerank cross-encoder sur BM25 = meilleurs
+      résultats sans entraînement sur le domaine, au prix de la latence ; le
+      dense fait souvent moins bien que BM25 hors domaine.
+  - Nuances, à prendre en compte pour la fenêtre du reranker :
+    - Jacob et al., [Drowning in Documents: Consequences of Scaling Reranker
+      Inference](https://arxiv.org/abs/2411.11767) (SIGIR 2025, ReNeuIR) :
+      au-delà d'un certain nombre de documents relus, les cross-encoders
+      dégradent la qualité (« phantom hits », documents sans rapport notés
+      haut).
+    - Elastic, [Jina reranker candidate pool size](https://www.elastic.co/search-labs/blog/jina-reranker-candidate-pool-size) :
+      après une recherche sémantique, gain maximal vers 20 candidats, 200
+      candidats font en moyenne pire que sans reranker ; après BM25, 100
+      candidats réduisent les erreurs d'environ 21 %. Mesures faites avec le
+      reranker Jina, transposition à `bge-reranker-v2-m3` à vérifier.
