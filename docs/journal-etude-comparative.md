@@ -16,6 +16,18 @@ Un sujet traité ailleurs n'est jamais résumé ici : le lien suffit. Si une
 entrée d'infra révèle un écart entre moteurs, l'écart part dans le document
 des écarts et l'entrée y renvoie.
 
+## Points d'attention pour les articles
+
+Sujets à traiter dans les articles, repérés au fil des lots. Une ligne par
+sujet ; l'analyse est dans le document indiqué.
+
+| Point d'attention | Où |
+|---|---|
+| La recherche sémantique des moteurs Lucene (ES, Solr) dépend du cycle de vie des segments (file kNN par segment, fusions), à la différence de faiss (OpenSearch, `ef_search` fixe par segment) ; comment c'est traité | [écarts §7](search-proxy-ecarts-moteurs.md#7-sémantique--hnsw-approximatif-et-segmentation-de-lindex-lucene), [synthèse](search-proxy-ecarts-moteurs.md#pistes-pour-la-synthèse) |
+| Nœuds ML de l'ES limités au CPU en auto-hébergé : inférence sortie du cluster (TEI) | [écarts §12](search-proxy-ecarts-moteurs.md#12-rerank--latence-de-les) |
+| Solr sans découpage en chunks ni cross-encoder : code applicatif (`solr-chunks`, rerank) | [écarts §5](search-proxy-ecarts-moteurs.md#5-sémantique--découpage-en-chunks), [§10](search-proxy-ecarts-moteurs.md#10-rerank--pas-de-cross-encoder-dans-solr) |
+| Licence ES pour le sémantique, le rerank et l'inférence externe | [écarts §18](search-proxy-ecarts-moteurs.md#18-licence-elasticsearch) |
+
 ## Chronologie
 
 Plus récent en haut. Type : **écart** (renvoi) ou **infra** (entrée
@@ -33,7 +45,7 @@ complète ci-dessous).
 | 2026-11-29 | 4 | Fallbacks Solr de `search_api` toujours dirigés vers le TEI local | infra | [ci-dessous](#2026-11-29--fallbacks-solr-de-search_api-dirigés-vers-le-tei-local) |
 | 2026-11-27 | 3 | Pas de découpage en chunks dans Solr : variante `solr-chunks` | écart | [écarts §5](search-proxy-ecarts-moteurs.md#5-sémantique--découpage-en-chunks) |
 | 2026-11-27 | 3 | Pas de cross-encoder dans Solr : rerank applicatif | écart | [écarts §10](search-proxy-ecarts-moteurs.md#10-rerank--pas-de-cross-encoder-dans-solr) |
-| 2026-11-27 | 3 | HNSW approximatif, segmentation, file kNN Solr alignée | écart | [écarts §7](search-proxy-ecarts-moteurs.md#7-sémantique--hnsw-approximatif-et-segmentation-de-lindex-lucene) |
+| 2026-11-27 | 3 | HNSW approximatif et cycle de vie des segments Lucene (vs faiss), file kNN Solr alignée | écart | [écarts §7](search-proxy-ecarts-moteurs.md#7-sémantique--hnsw-approximatif-et-segmentation-de-lindex-lucene) |
 | 2026-11-27 | 3 | Model store Solr perdu au redémarrage et autres pièges Solr | écart | [écarts §16](search-proxy-ecarts-moteurs.md#16-configuration--solr-et-le-module-language-models) |
 | 2026-11-27 | 3 | Score RRF faux dans Solr | écart | [écarts §9](search-proxy-ecarts-moteurs.md#9-hybride--score-rrf-faux-dans-solr) |
 | 2026-11-27 | 2 | BM25 : combinaison des champs, documents supprimés, scores ×2,2 | écart | [écarts §1 à §3](search-proxy-ecarts-moteurs.md#1-bm25--requête-centrée-sur-les-termes-ou-sur-les-champs) |

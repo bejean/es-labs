@@ -36,7 +36,9 @@ implémentation, consigner dans le même lot de modifications que le code :
 - les contournements et la façon dont ils sont implémentés (fichiers,
   cibles make, réglages). Exemples : nœuds ML de l'ES sur CPU seulement,
   d'où l'appel à un service d'inférence externe (TEI) ; limites de Solr qui
-  imposent la variante `solr-chunks`.
+  imposent la variante `solr-chunks` ; sensibilité de la recherche
+  sémantique au cycle de vie des segments Lucene (ES, Solr), à la
+  différence de faiss (OpenSearch).
 
 Chaque information n'est écrite qu'à un seul endroit, sans doublon :
 - **écart entre moteurs** (constat, cause, contournement, implémentation,

@@ -381,7 +381,10 @@ consignés ici.
    `ingest` dans les quatre moteurs, TEI sur le GPU de laumou
    (`make -C ollama llamacpp-up`), tailles de lot des écarts §13. Repère :
    environ 2 h pour l'ancien franceinfo dans es/os/solr, `solr-chunks` en
-   plus. Puis `check` sur chaque index. Ajouter avant cette étape le champ
+   plus. Puis `check` sur chaque index, et relever l'état des segments de
+   chaque moteur (`_cat/segments` ES/OS, `/admin/segments` Solr) avec les
+   premières mesures : la recherche sémantique en dépend (écarts §7).
+   Ajouter avant cette étape le champ
    rubrique `url_path_dir1` au schéma Solr (lot 7, §4.5, étape 2), pour ne
    réingérer Solr qu'une fois.
 5. **Suppression des anciens index franceinfo**, après `check` et accord.

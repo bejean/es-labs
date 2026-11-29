@@ -43,7 +43,7 @@
 | 4 | Analyse | Analyseurs français | déjà identiques | vérifié |
 | 5 | Sémantique | Découpage en chunks différent (ou absent dans Solr) | partiellement | 0,44 sans découpage, 0,72 avec (10 requêtes) |
 | 6 | Sémantique | Quantification `bbq_hnsw` dans l'ES seulement | non testé | ouvert |
-| 7 | Sémantique | HNSW approximatif : résultats qui bougent avec la segmentation | en partie (file de candidats, segments figés) | file Solr alignée sur l'ES |
+| 7 | Sémantique | HNSW approximatif : résultats qui bougent avec le cycle de vie des segments Lucene (ES, Solr) ; faiss (OS) à `ef_search` fixe | en partie (file de candidats, segments relevés) | file Solr alignée sur l'ES ; ES/OS non mesurés |
 | 8 | Hybride | Fenêtre RRF exprimée différemment ; pas de fenêtre dans Solr | oui | aligné par `limit` |
 | 9 | Hybride | Score RRF faux dans Solr avec `fields: ["id","score"]` | oui | contourné |
 | 10 | Rerank | Pas de cross-encoder natif dans Solr | non | fallback applicatif, même ordre |
@@ -671,6 +671,20 @@ l'approximation. Objectif et méthode : [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)
 - Le **sémantique ne l'est qu'en partie** : découpage propre à chaque moteur,
   quantification, nature approximative de HNSW. C'est là que se jouent les
   vraies différences « produit ».
+- **Point d'attention : la recherche sémantique dépend du cycle de vie des
+  segments Lucene** (§7). Dans les moteurs à HNSW Lucene (ES, Solr), la
+  file de candidats de chaque segment est une part de `k` proportionnelle à
+  sa taille (Lucene ≥ 10.3) : le nombre et la taille des segments, donc le
+  rythme d'ingestion, les commits et les fusions automatiques, changent le
+  résultat sans que les données changent ; fusionner en un segment
+  *réduit* l'exploration (rappel 0,90 → 0,76 mesuré dans Solr). Avec faiss
+  (OpenSearch), chaque segment garde un `ef_search` fixe (100), quelle que
+  soit sa taille : effet attendu plus faible, non mesuré. Traitement :
+  élargir la file indépendamment du nombre de résultats (Solr
+  `topK = 3 × k`, aligné sur la file effective de l'ES), relever l'état des
+  segments avec chaque série de mesures ; une recherche exacte est le seul
+  résultat indépendant des segments. Reste à mesurer : rappel de l'ES et
+  d'OpenSearch face à leur recherche exhaustive.
 - **Ce que l'on paie en contournements** : Solr exige du code applicatif
   pour le découpage et le rerank ; OpenSearch demande des connecteurs et du
   Painless ; l'ES demande une licence.
