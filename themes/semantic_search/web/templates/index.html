@@ -57,19 +57,7 @@
         .filters summary { padding: .55rem 1rem; cursor: pointer; font-size: .9rem; color: var(--muted); }
         .filters[open] summary { border-bottom: 1px solid var(--border); }
         .filters-inner { padding: .75rem 1rem; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; }
-        .rag-options { margin-top: .75rem; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; }
-        .rag-options summary { padding: .55rem 1rem; cursor: pointer; font-size: .9rem; color: var(--muted); }
-        .rag-options[open] summary { border-bottom: 1px solid var(--border); }
-        .rag-options-inner { padding: .75rem 1rem; display: flex; flex-direction: column; gap: .5rem; }
-        .rag-presets { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
-        .rag-presets-label { font-size: .8rem; color: var(--muted); }
-        .rag-preset { font-size: .75rem; padding: .15rem .6rem; border: 1px solid var(--border); border-radius: 999px; background: #fff; color: var(--accent); cursor: pointer; }
-        .rag-preset:hover { background: #eef2f7; }
-        #rag-instruction { width: 100%; padding: .5rem .6rem; border: 1px solid var(--border); border-radius: 4px; font-size: .95rem; }
-        #rag-size { width: 6rem; padding: .5rem .6rem; border: 1px solid var(--border); border-radius: 4px; font-size: .95rem; }
-        #rag-model, #rag-server { width: 100%; max-width: 24rem; padding: .5rem .6rem; border: 1px solid var(--border); border-radius: 4px; font-size: .95rem; background: #fff; }
-        .rag-opt-label { font-size: .8rem; color: var(--muted); margin-top: .25rem; }
-        #rag-system { width: 100%; padding: .5rem .6rem; border: 1px solid var(--border); border-radius: 4px; font-size: .85rem; font-family: inherit; resize: vertical; }
+        {% include "_rag_shared.css.html" %}
         .facet-title { font-size: .8rem; color: var(--muted); margin-bottom: .35rem; }
         .facet-list { max-height: 11rem; overflow-y: auto; border: 1px solid var(--border); border-radius: 4px; background: var(--panel); padding: .25rem; }
         .facet-list label { display: flex; align-items: center; gap: .4rem; font-size: .85rem; padding: .15rem .25rem; cursor: pointer; border-radius: 3px; }
@@ -99,12 +87,6 @@
         .column-head .badge, .rag-head .badge { font-size: .75rem; color: #111; padding: .15rem .5rem; border-radius: 999px; background: #eef2f7; font-weight: 500; }
         .column-head .took { color: var(--muted); font-weight: 400; font-size: .8rem; }
         .column-head .head-right { display: flex; align-items: center; gap: .5rem; }
-        .rag-btn { font-size: .72rem; font-weight: 600; padding: .12rem .55rem; border: 1px solid var(--border); border-radius: 999px; background: #fff; color: var(--accent); cursor: pointer; }
-        .rag-btn:hover { background: #eef2f7; }
-        .rag-btn:disabled { opacity: .5; cursor: default; }
-        .rag-opt-row { display: flex; align-items: center; gap: .4rem; }
-        .rag-icon-btn { font-size: .95rem; line-height: 1; padding: 0 .15rem; border: 0; background: none; color: var(--accent); cursor: pointer; }
-        .rag-icon-btn:disabled { opacity: .4; cursor: default; }
         .column-body { padding: .5rem 0; overflow-y: auto; }
         .hit { padding: .55rem .9rem; border-bottom: 1px solid #f1f5f9; }
         .hit:last-child { border-bottom: 0; }
@@ -140,35 +122,12 @@
         .mode-tag-hybrid { background: var(--mode-hybrid); }
         .mode-tag-hybrid_rerank { background: var(--mode-hybrid_rerank); }
         .rag-panel { margin-top: 1rem; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: .75rem 1rem; }
-        .rag-head { font-weight: 600; font-size: .95rem; display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
-        .rag-head .took { color: var(--muted); font-weight: 400; font-size: .8rem; }
-        .rag-answer { margin: .6rem 0; font-size: .92rem; line-height: 1.5; white-space: pre-wrap; }
-        .rag-answer a.cite { font-weight: 600; color: var(--accent); text-decoration: none; padding: 0 .1rem; }
-        .rag-answer a.cite:hover { text-decoration: underline; }
-        .rag-sources-title { font-size: .8rem; color: var(--muted); margin-top: .5rem; }
-        .rag-sources { margin: .25rem 0 0; padding-left: 1.3rem; font-size: .85rem; }
-        .rag-sources li { margin: .1rem 0; }
-        .rag-sources a { color: #0a4a8f; text-decoration: none; }
-        .rag-sources a:hover { text-decoration: underline; }
-        .debug { margin: .5rem .9rem; border: 1px solid var(--border); border-radius: 6px; background: #f8fafc; }
-        .debug summary { padding: .4rem .6rem; cursor: pointer; font-size: .8rem; color: var(--muted); }
-        .debug[open] summary { border-bottom: 1px solid var(--border); }
-        .debug-inner { padding: .5rem .6rem; }
-        .debug-step { margin-bottom: .7rem; }
-        .debug-step:last-child { margin-bottom: 0; }
-        .debug-label { font-size: .8rem; font-weight: 600; }
-        .debug-final { font-size: .62rem; background: var(--accent); color: #fff; padding: .05rem .4rem; border-radius: 999px; margin-left: .3rem; vertical-align: middle; }
-        .debug-meta { font-size: .72rem; color: var(--muted); margin: .12rem 0; }
-        .debug pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .75rem; background: #f1f5f9; border: 1px solid var(--border); border-radius: 4px; padding: .4rem .5rem; overflow: auto; margin: .25rem 0; }
-        .debug-hits { margin: .2rem 0 0; padding-left: 1.2rem; font-size: .75rem; color: #1f2937; }
-        .debug-hits li { margin: .05rem 0; }
-        .debug-hits .debug-score { color: var(--muted); }
     </style>
 </head>
 <body>
 <header>
     <h1>Elastic blog — bilingual search comparison</h1>
-    <div class="sub">bm25 · bm25_rerank · semantic · hybrid · hybrid_rerank — same corpus, same query.</div>
+    <div class="sub">bm25 · bm25_rerank · semantic · hybrid · hybrid_rerank — same corpus, same query. <a href="/compare" style="color:#93c5fd">Comparaison multi-moteurs (ES · OpenSearch · Solr) →</a></div>
 </header>
 <main>
     <form class="search-form" id="search-form">
@@ -223,57 +182,7 @@
         </div>
     </details>
 
-    <details class="rag-options" id="rag-options">
-        <summary>RAG options (consigne / system prompt)</summary>
-        <div class="rag-options-inner">
-            <div class="rag-presets">
-                <span class="rag-presets-label">Consigne :</span>
-                <button type="button" class="rag-preset" data-consigne="Fais une synthèse structurée des informations.">Synthèse</button>
-                <button type="button" class="rag-preset" data-consigne="Réponds sous forme de liste de points clés.">Points clés</button>
-                <button type="button" class="rag-preset" data-consigne="Réponds de façon directe et concise.">Réponse directe</button>
-            </div>
-            <input type="text" id="rag-instruction" placeholder="Consigne (requise) — comment répondre"
-                value="Réponds de façon directe et concise.">
-            <div class="rag-opt-row">
-                <label for="rag-system" class="rag-opt-label">System prompt (avancé)</label>
-                <button type="button" id="rag-system-reset" class="rag-icon-btn"
-                        title="Réinitialiser le system prompt" disabled>↺</button>
-            </div>
-            <textarea id="rag-system" rows="6"
-                placeholder="Prompt système (requis). {lang_name} = langue auto.">{{ default_system_prompt }}</textarea>
-            <label for="rag-size" class="rag-opt-label">Passages utilisés (RAG)</label>
-            <input type="number" id="rag-size" min="1" value="5">
-            <label for="rag-server" class="rag-opt-label">Serveur LLM</label>
-            <select id="rag-server">
-                {% set kind_labels = {"ollama": "Ollama", "vllm": "vLLM (local)", "llamacpp": "llama.cpp (local)", "remote": "Distant"} %}
-                {% for kind in ["ollama", "vllm", "llamacpp", "remote"] %}
-                {% set sgroup = rag_servers | selectattr("kind", "equalto", kind) | list %}
-                {% if sgroup %}
-                <optgroup label="{{ kind_labels[kind] }}">
-                    {% for s in sgroup %}
-                    <option value="{{ s.id }}" data-kind="{{ s.kind }}"{% if not s.available %} disabled{% endif %}{% if s.id == rag_default_server %} selected{% endif %}>{{ s.label }}{% if not s.available %} (clé manquante){% endif %}</option>
-                    {% endfor %}
-                </optgroup>
-                {% endif %}
-                {% endfor %}
-            </select>
-            <label for="rag-model" class="rag-opt-label">Modèle LLM</label>
-            <select id="rag-model">
-                <option value="">Défaut (env)</option>
-                {% set provider_labels = {"ollama": "Ollama (local)", "vllm": "vLLM (local)", "llamacpp": "llama.cpp (local)", "openai": "OpenAI", "gemini": "Gemini", "anthropic": "Anthropic"} %}
-                {% for provider in ["ollama", "vllm", "llamacpp", "openai", "gemini", "anthropic"] %}
-                {% set group = rag_models | selectattr("provider", "equalto", provider) | list %}
-                {% if group %}
-                <optgroup label="{{ provider_labels[provider] }}">
-                    {% for m in group %}
-                    <option value="{{ m.id }}"{% if not m.available %} disabled{% endif %}>{{ m.label }}{% if not m.available %}{% if provider == "ollama" %} (non pull){% else %} (clé manquante){% endif %}{% endif %}</option>
-                    {% endfor %}
-                </optgroup>
-                {% endif %}
-                {% endfor %}
-            </select>
-        </div>
-    </details>
+    {% include "_rag_options.html" %}
 
     <div class="rag-panel" id="rag-panel" hidden></div>
 
@@ -323,26 +232,7 @@ function renderColumn(mode) {
     </div>`;
 }
 
-function escapeHtml(text) {
-    if (text == null) return "";
-    return String(text)
-        .replaceAll("&", "&amp;")
-        .replaceAll("<", "&lt;")
-        .replaceAll(">", "&gt;");
-}
-
-function clampInt(value, min, max, fallback) {
-    const n = parseInt(value, 10);
-    if (Number.isNaN(n)) return fallback;
-    return Math.min(max, Math.max(min, n));
-}
-
-function renderSnippetWithMarks(text) {
-    // server already added <mark>…</mark>; escape everything else
-    if (!text) return "";
-    const parts = String(text).split(/(<mark>|<\/mark>)/);
-    return parts.map(p => (p === "<mark>" || p === "</mark>") ? p : escapeHtml(p)).join("");
-}
+{% include "_rag_shared.js.html" %}
 
 // Small FR+EN stopword list to drop empty words from the query terms.
 const CONDENSE_STOPWORDS = new Set([
@@ -617,45 +507,6 @@ async function runMode(mode, query, lang, index, filters, debug, size) {
     return await r.json();
 }
 
-function renderRagAnswer(answer, citations) {
-    // server returns plain text with [n] markers; escape, then linkify [n] → citation URL
-    const byN = new Map((citations || []).map(c => [c.n, c]));
-    return escapeHtml(answer).replace(/\[(\d+)\]/g, (m, d) => {
-        const c = byN.get(Number(d));
-        if (c && c.url) {
-            return `<a class="cite" href="${escapeHtml(c.url)}" target="_blank" rel="noopener">[${d}]</a>`;
-        }
-        return m;
-    });
-}
-
-function renderRagDebug(dbg) {
-    const rag = dbg.rag;
-    if (!rag) return "";
-    const meta = [
-        `retrieval_mode: ${escapeHtml(rag.retrieval_mode)}`,
-        `size: ${rag.size}`,
-        `lang: ${escapeHtml(dbg.lang)}`,
-        `model: ${escapeHtml(rag.model || "?")}`,
-        `instruction: ${rag.instruction ? escapeHtml(rag.instruction) : "—"}`,
-    ].join(" · ");
-    const turns = (rag.messages || []).map(m =>
-        `<div class="debug-sub">role: ${escapeHtml(m.role)}</div>` +
-        `<pre>${escapeHtml(m.content)}</pre>`
-    ).join("");
-    const messagesBlock = turns
-        ? `<div class="debug-step"><div class="debug-label">Prompt final (messages envoyés au LLM)</div>${turns}</div>`
-        : "";
-    return `<details class="debug">
-        <summary>🔧 Debug — prompts & paramètres</summary>
-        <div class="debug-inner">
-            <div class="debug-step"><div class="debug-label">Parameters</div><div class="debug-meta">${meta}</div></div>
-            <div class="debug-step"><div class="debug-label">System prompt</div><pre>${escapeHtml(rag.system_prompt)}</pre></div>
-            <div class="debug-step"><div class="debug-label">User prompt (question + consigne + contexte)</div><pre>${escapeHtml(rag.user_prompt)}</pre></div>
-            ${messagesBlock}
-        </div>
-    </details>`;
-}
 
 function renderRag(data, mode, instruction) {
     const panel = document.getElementById("rag-panel");
@@ -704,47 +555,6 @@ async function runRag(query, lang, index, mode, filters, instruction, systemProm
     return await r.json();
 }
 
-const PROVIDER_LABELS = { ollama: "Ollama (local)", vllm: "vLLM (local)", llamacpp: "llama.cpp (local)", openai: "OpenAI", gemini: "Gemini", anthropic: "Anthropic" };
-
-// Re-populate #rag-model with the models available on the chosen server (AJAX).
-async function populateModels(serverId, kind) {
-    const select = document.getElementById("rag-model");
-    const params = new URLSearchParams();
-    if (serverId) params.set("server", serverId);
-    if (kind) params.set("kind", kind);
-    const qs = params.toString();
-    const url = "/api/rag-models-proxy" + (qs ? "?" + qs : "");
-    let models = [];
-    try {
-        const r = await fetch(url);
-        if (r.ok) models = (await r.json()).models || [];
-    } catch (e) { /* unreachable API → empty list */ }
-    let html = `<option value="">Défaut (env)</option>`;
-    for (const provider of ["ollama", "vllm", "llamacpp", "openai", "gemini", "anthropic"]) {
-        const group = models.filter(m => m.provider === provider);
-        if (!group.length) continue;
-        html += `<optgroup label="${escapeHtml(PROVIDER_LABELS[provider] || provider)}">`;
-        for (const m of group) {
-            const suffix = m.available ? "" : (provider === "ollama" ? " (non pull)" : " (clé manquante)");
-            html += `<option value="${escapeHtml(m.id)}"${m.available ? "" : " disabled"}>${escapeHtml(m.label)}${suffix}</option>`;
-        }
-        html += `</optgroup>`;
-    }
-    select.innerHTML = html;
-}
-
-document.getElementById("rag-server").addEventListener("change", (e) => {
-    const opt = e.target.selectedOptions[0];
-    populateModels(e.target.value, opt ? opt.dataset.kind : undefined);
-});
-
-// Initial (config-baked) system prompt, captured once for the reset icon.
-const DEFAULT_SYSTEM_PROMPT = document.getElementById("rag-system").value;
-
-function ragInputsValid() {
-    return document.getElementById("rag-instruction").value.trim() !== ""
-        && document.getElementById("rag-system").value.trim() !== "";
-}
 function updateRagButtons() {
     const ok = ragInputsValid();
     const title = ok ? "" : "Renseignez la consigne et le system prompt pour lancer le RAG";
@@ -844,26 +654,6 @@ resultsEl.addEventListener("click", (e) => {
     if (btn) runColumnRag(btn.dataset.mode);
 });
 
-document.querySelector(".rag-presets").addEventListener("click", (e) => {
-    const b = e.target.closest(".rag-preset");
-    if (b) {
-        document.getElementById("rag-instruction").value = b.dataset.consigne;
-        updateRagButtons();
-    }
-});
-
-const ragSystemEl = document.getElementById("rag-system");
-const ragSystemResetEl = document.getElementById("rag-system-reset");
-document.getElementById("rag-instruction").addEventListener("input", updateRagButtons);
-ragSystemEl.addEventListener("input", () => {
-    ragSystemResetEl.disabled = (ragSystemEl.value === DEFAULT_SYSTEM_PROMPT);
-    updateRagButtons();
-});
-ragSystemResetEl.addEventListener("click", () => {
-    ragSystemEl.value = DEFAULT_SYSTEM_PROMPT;
-    ragSystemResetEl.disabled = true;
-    updateRagButtons();
-});
 
 form.addEventListener("submit", async (e) => {
     e.preventDefault();

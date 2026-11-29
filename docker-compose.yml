@@ -168,6 +168,10 @@ services:
     environment:
       - ES_HOST=${ES_HOST:-http://elasticsearch:9200}
       - ES_PASSWORD=${ES_PASSWORD:-changeme}
+      # search_proxy adapters (/api/proxy/*, page /compare), labs-net service names.
+      - ES_URL=${ES_HOST:-http://elasticsearch:9200}
+      - OPENSEARCH_URL=http://opensearch:9200
+      - SOLR_URL=http://solr:8983/solr
       - LLM_BASE_URL=${LLM_BASE_URL:-}
       - LLM_API_KEY=${LLM_API_KEY:-}
       - LLM_MODEL=${LLM_MODEL:-}

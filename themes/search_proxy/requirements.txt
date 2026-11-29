@@ -1,2 +1,5 @@
 # Adaptateur Elasticsearch : réutilise les retrievers du prototype themes/semantic_search
 elasticsearch>=8.0.0
+
+# Tests sans moteur : python -m pytest themes/search_proxy/tests
+pytest>=7

@@ -519,6 +519,12 @@ l'approximation. Objectif et méthode : [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)
   configurations (5/5 après l'alignement BM25) : le fallback reproduit le
   rerank natif. En `hybrid_rerank`, l'écart restant vient du pool de
   candidats de la fusion, pas du reranker.
+- **`semantic_rerank`** (lot 4, 2026-11-29) : le rerank ne réaligne pas les
+  moteurs (top 5 : 2/5 OS, 1/5 Solr par rapport à l'ES). Le pool soumis au
+  reranker est le top 20 sémantique de chaque moteur, qui ne se recouvre
+  qu'à 12/20 (OS) et 8/20 (Solr) avec l'ES : l'écart sémantique (§5 à §7)
+  passe tel quel au reranker. En `bm25_rerank` et `hybrid_rerank`, la part
+  lexicale du pool, identique, compense. Une seule requête : indicatif.
 - **Impossible** : rerank cross-encoder exécuté par Solr lui-même.
 
 ## 11. Rerank : texte soumis au reranker

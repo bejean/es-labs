@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <title>Comparaison multi-moteurs — ES · OpenSearch · Solr</title>
+    <style>
+        :root {
+            --bg: #f5f7fa;
+            --panel: #ffffff;
+            --border: #d9dde4;
+            --accent: #1a8cff;
+            --muted: #6b7280;
+            --mode-bm25: #fde68a;
+            --mode-bm25_rerank: #fbcfe8;
+            --mode-semantic: #bbf7d0;
+            --mode-semantic_rerank: #a7f3d0;
+            --mode-hybrid: #c7d2fe;
+            --mode-hybrid_rerank: #c4b5fd;
+        }
+        * { box-sizing: border-box; }
+        body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: var(--bg); color: #111; }
+        header { background: #0f172a; color: #fff; padding: 1rem 1.5rem; display: flex; justify-content: space-between; align-items: center; }
+        header h1 { margin: 0; font-size: 1.2rem; font-weight: 600; }
+        header .sub { opacity: .7; font-size: .85rem; margin-top: .15rem; }
+        header a { color: #93c5fd; font-size: .85rem; text-decoration: none; }
+        header a:hover { text-decoration: underline; }
+        main { padding: 1rem 1.5rem; }
+        form.search-form {
+            background: var(--panel); padding: 1rem; border: 1px solid var(--border); border-radius: 6px;
+            display: grid; grid-template-columns: 1fr 6rem 22rem 6rem auto; gap: .75rem; align-items: end;
+        }
+        form.search-form label { display: block; font-size: .8rem; color: var(--muted); margin-bottom: .25rem; }
+        form.search-form input[type=text], form.search-form select {
+            width: 100%; padding: .5rem .6rem; border: 1px solid var(--border); border-radius: 4px; font-size: 1rem;
+        }
+        form.search-form button { padding: .55rem 1.2rem; background: var(--accent); color: #fff; border: 0; border-radius: 4px; font-size: 1rem; cursor: pointer; }
+        form.search-form button:disabled { background: #94a3b8; cursor: wait; }
+        .view-bar { background: var(--panel); padding: .75rem 1rem; margin-top: .75rem; border: 1px solid var(--border); border-radius: 6px; display: flex; flex-direction: column; gap: .55rem; }
+        .view-row { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
+        .view-row strong { font-size: .85rem; color: var(--muted); min-width: 7.5rem; }
+        .view-row label { font-size: .9rem; display: inline-flex; align-items: center; gap: .35rem; cursor: pointer; }
+        .view-row label.off { color: var(--muted); }
+        .view-switch { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
+        .view-switch label { padding: .25rem .8rem; margin: 0; }
+        .view-switch input { display: none; }
+        .view-switch label:has(input:checked) { background: var(--accent); color: #fff; }
+        .results { margin-top: 1rem; display: grid; gap: .75rem; grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); }
+        .column { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; display: flex; flex-direction: column; min-height: 200px; }
+        .column-head { padding: .6rem .9rem; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: .3rem; }
+        .column-head .head-top { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+        .column-head .badges { display: flex; gap: .3rem; flex-wrap: wrap; }
+        .column-head .badge, .col-rag .badge { font-size: .75rem; color: #111; padding: .15rem .5rem; border-radius: 999px; background: #eef2f7; font-weight: 500; }
+        .column-head .badge.engine { background: #0f172a; color: #fff; }
+        .column-head .badge.fallback { background: #fed7aa; color: #9a3412; cursor: help; }
+        .column-head .head-meta { font-size: .78rem; color: var(--muted); }
+        .column-head .overlap { font-weight: 600; color: #334155; }
+        .column-body { padding: .5rem 0; overflow-y: auto; }
+        .col-rag { margin: .5rem .9rem 0; padding: .5rem .6rem; border: 1px solid #ddd6fe; background: #faf5ff; border-radius: 6px; }
+        .col-rag[hidden] { display: none; }
+        .col-rag .rag-head { font-size: .85rem; }
+        .col-rag .rag-answer { font-size: .85rem; }
+        .hit { padding: .55rem .9rem; border-bottom: 1px solid #f1f5f9; transition: background .1s; }
+        .hit:last-child { border-bottom: 0; }
+        .hit.same { background: #fef9c3; }
+        .hit .title { font-weight: 600; font-size: .92rem; }
+        .hit .title .rank { color: var(--muted); font-weight: 500; margin-right: .3rem; }
+        .hit .title a { color: #0a4a8f; text-decoration: none; }
+        .hit .title a:hover { text-decoration: underline; }
+        .hit .meta { font-size: .75rem; color: var(--muted); margin: .15rem 0; }
+        .hit .snippet { font-size: .82rem; color: #1f2937; line-height: 1.35; }
+        .hit .snippet mark { background: #fff3a8; padding: 0 .15rem; }
+        .empty, .error { padding: 1rem; color: var(--muted); font-size: .9rem; }
+        .error { color: #b91c1c; }
+        .mode-tag-bm25 { background: var(--mode-bm25) !important; }
+        .mode-tag-bm25_rerank { background: var(--mode-bm25_rerank) !important; }
+        .mode-tag-semantic { background: var(--mode-semantic) !important; }
+        .mode-tag-semantic_rerank { background: var(--mode-semantic_rerank) !important; }
+        .mode-tag-hybrid { background: var(--mode-hybrid) !important; }
+        .mode-tag-hybrid_rerank { background: var(--mode-hybrid_rerank) !important; }
+        {% include "_rag_shared.css.html" %}
+    </style>
+</head>
+<body>
+<header>
+    <div>
+        <h1>Comparaison multi-moteurs — Elasticsearch · OpenSearch · Solr</h1>
+        <div class="sub">Même corpus (bge-m3), même requête : approches d'un moteur ou moteurs pour une approche, rerank en option.</div>
+    </div>
+    <a href="/">← Recherche Elasticsearch (5 modes, facettes)</a>
+</header>
+<main>
+    <form class="search-form" id="search-form">
+        <div>
+            <label for="q">Requête</label>
+            <input type="text" id="q" placeholder="ex. quantification vectorielle, recherche hybride, RAG…" autofocus>
+        </div>
+        <div>
+            <label for="lang">Langue</label>
+            <select id="lang">
+                <option value="en">en</option>
+                <option value="fr" selected>fr</option>
+            </select>
+        </div>
+        <div>
+            <label for="index">Index</label>
+            <select id="index"></select>
+        </div>
+        <div>
+            <label for="size">Résultats</label>
+            <select id="size">
+                <option value="5">5</option>
+                <option value="10" selected>10</option>
+                <option value="20">20</option>
+                <option value="30">30</option>
+                <option value="50">50</option>
+            </select>
+        </div>
+        <button type="submit" id="go">Rechercher</button>
+    </form>
+
+    <div class="view-bar">
+        <div class="view-row">
+            <strong>Comparer :</strong>
+            <span class="view-switch">
+                <label><input type="radio" name="view" value="by-engine" checked> Approches d'un moteur</label>
+                <label><input type="radio" name="view" value="by-approach"> Moteurs pour une approche</label>
+            </span>
+            <label title="Second étage cross-encoder bge-reranker-v2-m3 sur rerank_text"><input type="checkbox" id="rerank"> Rerank</label>
+        </div>
+        <div class="view-row" data-view="by-engine">
+            <strong>Moteur :</strong>
+            <span class="engine-choices" data-input="radio" data-name="engine-one"></span>
+        </div>
+        <div class="view-row" data-view="by-engine">
+            <strong>Approches :</strong>
+            <label><input type="checkbox" name="approach-many" value="bm25" checked> bm25</label>
+            <label><input type="checkbox" name="approach-many" value="semantic" checked> semantic</label>
+            <label><input type="checkbox" name="approach-many" value="hybrid" checked> hybrid</label>
+        </div>
+        <div class="view-row" data-view="by-approach" hidden>
+            <strong>Approche :</strong>
+            <label><input type="radio" name="approach-one" value="bm25"> bm25</label>
+            <label><input type="radio" name="approach-one" value="semantic"> semantic</label>
+            <label><input type="radio" name="approach-one" value="hybrid" checked> hybrid</label>
+        </div>
+        <div class="view-row" data-view="by-approach" hidden>
+            <strong>Moteurs :</strong>
+            <span class="engine-choices" data-input="checkbox" data-name="engine-many"></span>
+        </div>
+    </div>
+
+    {% include "_rag_options.html" %}
+
+    <div class="results" id="results"></div>
+</main>
+
+<script>
+const form = document.getElementById("search-form");
+const queryInput = document.getElementById("q");
+const langSelect = document.getElementById("lang");
+const indexSelect = document.getElementById("index");
+const goButton = document.getElementById("go");
+const resultsEl = document.getElementById("results");
+
+const ENGINE_LABELS = { "es": "Elasticsearch", "os": "OpenSearch", "solr": "Solr", "solr-chunks": "Solr (chunks applicatifs)" };
+const ENGINE_DEFAULTS = new Set(["es", "os", "solr"]);  // cochés par défaut (vue « par approche »)
+const BRICKS = { embedding: "embedding à l'indexation", chunking: "découpage", query_embedding: "embedding de la requête",
+                 hybrid_rrf: "fusion RRF", rerank: "rerank" };
+
+let capabilities = {};      // engine → {brique: native|fallback|none}
+let engineIndices = {};     // engine → {indices: [...], error?}
+let lastSearch = null;      // {query, lang, index, size} des colonnes affichées
+const columnHits = new Map();  // clé colonne → hits affichés (RAG, recouvrement)
+
+{% include "_rag_shared.js.html" %}
+
+async function apiJson(url, options) {
+    try {
+        const r = await fetch(url, options);
+        const j = await r.json().catch(() => null);
+        if (!r.ok) {
+            const detail = j ? (j.message || (typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail))) : r.statusText;
+            return { error: `[${r.status}] ${detail}` };
+        }
+        return j;
+    } catch (e) {
+        return { error: `search-ui injoignable : ${e}` };
+    }
+}
+
+function postJson(url, body) {
+    return apiJson(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+}
+
+function currentView() {
+    return document.querySelector("input[name=view]:checked").value;
+}
+
+// Colonnes à afficher : {engine, approach} selon la vue.
+function columnsToShow() {
+    if (currentView() === "by-engine") {
+        const engine = (document.querySelector("input[name=engine-one]:checked") || {}).value;
+        const approaches = [...document.querySelectorAll("input[name=approach-many]:checked")].map(el => el.value);
+        return engine ? approaches.map(approach => ({ engine, approach })) : [];
+    }
+    const approach = document.querySelector("input[name=approach-one]:checked").value;
+    return [...document.querySelectorAll("input[name=engine-many]:checked")].map(el => ({ engine: el.value, approach }));
+}
+
+function colKey(c) { return `${c.engine}|${c.approach}`; }
+
+function renderEngineChoices() {
+    document.querySelectorAll(".engine-choices").forEach(span => {
+        const type = span.dataset.input, name = span.dataset.name;
+        const previous = new Set([...span.querySelectorAll("input:checked")].map(el => el.value));
+        span.innerHTML = Object.keys(ENGINE_LABELS).map((e, i) => {
+            const info = engineIndices[e] || {};
+            const down = info.error ? " (injoignable)" : "";
+            const checked = previous.size ? previous.has(e) : (type === "radio" ? i === 0 : ENGINE_DEFAULTS.has(e));
+            return `<label class="${down ? "off" : ""}" title="${escapeHtml(info.error || "")}">
+                <input type="${type}" name="${name}" value="${e}"${checked ? " checked" : ""}> ${escapeHtml(ENGINE_LABELS[e])}${down}</label>`;
+        }).join(" ");
+    });
+}
+
+// Index proposés : union des moteurs ; une colonne dont le moteur n'a pas l'index le signale.
+async function populateIndices() {
+    const data = await apiJson("/api/proxy/indices-proxy?lang=" + encodeURIComponent(langSelect.value));
+    engineIndices = data.error ? {} : data.engines;
+    const all = [...new Set(Object.values(engineIndices).flatMap(v => v.indices || []))].sort();
+    const previous = indexSelect.value;
+    indexSelect.innerHTML = all.map(i => {
+        const missing = Object.keys(engineIndices).filter(e => !(engineIndices[e].indices || []).includes(i) && !engineIndices[e].error);
+        const label = missing.length ? `${i} (absent : ${missing.join(", ")})` : i;
+        return `<option value="${escapeHtml(i)}">${escapeHtml(label)}</option>`;
+    }).join("");
+    const preferred = all.includes(previous) ? previous : all.find(i => i.includes("elastic-blog"));
+    if (preferred) indexSelect.value = preferred;
+    goButton.disabled = !all.length;
+    goButton.title = data.error ? `Listing des index impossible : ${data.error}` : (all.length ? "" : "Aucun index crawl-semantic-m3-* pour cette langue");
+    renderEngineChoices();
+}
+
+function fallbackTitle(engine) {
+    const caps = capabilities[engine] || {};
+    const fb = Object.keys(caps).filter(b => caps[b] === "fallback").map(b => BRICKS[b] || b);
+    const none = Object.keys(caps).filter(b => caps[b] === "none").map(b => BRICKS[b] || b);
+    const parts = [];
+    if (fb.length) parts.push(`Fait par l'application : ${fb.join(", ")}`);
+    if (none.length) parts.push(`Absent du moteur : ${none.join(", ")}`);
+    return parts.join(" — ");
+}
+
+function renderColumn(c) {
+    const mode = lastSearch.rerank ? `${c.approach}_rerank` : c.approach;
+    return `<div class="column" data-key="${escapeHtml(colKey(c))}">
+        <div class="column-head">
+            <div class="head-top">
+                <span class="badges"><span class="badge engine">${escapeHtml(c.engine)}</span><span class="badge mode-tag-${mode}">${mode}</span><span class="fb-slot"></span></span>
+                <button type="button" class="rag-btn" disabled>🤖 RAG</button>
+            </div>
+            <div class="head-meta"><span class="took">Recherche…</span> <span class="overlap"></span></div>
+        </div>
+        <div class="col-rag" hidden></div>
+        <div class="column-body"><div class="empty">Recherche…</div></div>
+    </div>`;
+}
+
+function columnEl(key) {
+    return resultsEl.querySelector(`.column[data-key="${CSS.escape(key)}"]`);
+}
+
+function renderHits(column, data) {
+    const body = column.querySelector(".column-body");
+    const took = column.querySelector(".took");
+    if (data.error) {
+        took.textContent = "";
+        body.innerHTML = `<div class="error">${escapeHtml(data.error)}</div>`;
+        return;
+    }
+    took.textContent = `${data.took_ms} ms · ${data.total} hits`;
+    if (data.fallback) {
+        column.querySelector(".fb-slot").innerHTML =
+            `<span class="badge fallback" title="${escapeHtml(fallbackTitle(data.engine))}">fallback</span>`;
+    }
+    if (!data.hits.length) {
+        body.innerHTML = `<div class="empty">Aucun résultat.</div>`;
+        return;
+    }
+    body.innerHTML = data.hits.map((h, i) => `
+        <div class="hit" data-id="${escapeHtml(h.id)}">
+            <div class="title"><span class="rank">${i + 1}.</span>${h.url ? `<a href="${escapeHtml(h.url)}" target="_blank" rel="noopener">${escapeHtml(h.title || h.url)}</a>` : escapeHtml(h.title || h.id)}</div>
+            <div class="meta">score=${Number(h.score).toFixed(3)}${h.author && h.author.length ? ` · ${escapeHtml(h.author.join(", "))}` : ""}${h.publication_date ? ` · ${escapeHtml(h.publication_date)}` : ""}</div>
+            <div class="snippet">${renderSnippetWithMarks(h.snippet)}</div>
+        </div>`).join("");
+}
+
+// Recouvrement du top-k de chaque colonne avec la 1re colonne (même logique que la CLI compare).
+function renderOverlaps(cols) {
+    const ref = columnHits.get(colKey(cols[0]));
+    if (!ref) return;
+    const refIds = new Set(ref.map(h => h.id));
+    cols.slice(1).forEach(c => {
+        const hits = columnHits.get(colKey(c));
+        const col = columnEl(colKey(c));
+        if (!hits || !col) return;
+        const common = hits.filter(h => refIds.has(h.id)).length;
+        col.querySelector(".overlap").textContent = `· recouvrement avec ${cols[0].engine}/${cols[0].approach} : ${common}/${Math.max(hits.length, ref.length)}`;
+    });
+}
+
+function updateRagButtons() {
+    const ok = ragInputsValid();
+    resultsEl.querySelectorAll(".column").forEach(col => {
+        const btn = col.querySelector(".rag-btn");
+        const hits = columnHits.get(col.dataset.key) || [];
+        btn.disabled = !ok || !hits.length;
+        btn.title = !ok ? "Renseignez la consigne et le system prompt pour lancer le RAG"
+            : (hits.length ? "Générer une réponse à partir des premiers résultats de cette colonne" : "");
+    });
+}
+
+function renderColumnRag(box, data, instruction) {
+    if (data.error) {
+        box.innerHTML = `<div class="rag-head"><span>🤖 RAG</span></div><div class="error">${escapeHtml(data.error)}</div>`;
+        return;
+    }
+    const sources = (data.citations || []).map(c => {
+        const label = escapeHtml(c.title || c.url || c.id);
+        const link = c.url ? `<a href="${escapeHtml(c.url)}" target="_blank" rel="noopener">${label}</a>` : label;
+        return `<li>[${c.n}] ${link}</li>`;
+    }).join("");
+    box.innerHTML = `
+        <div class="rag-head"><span>🤖 RAG · ${data.citations.length} passages</span><span class="took">${data.took_ms} ms · ${escapeHtml(data.model || "?")}</span></div>
+        <div class="rag-sources-title">Consigne : ${escapeHtml(instruction)}</div>
+        <div class="rag-answer">${renderRagAnswer(data.answer, data.citations)}</div>
+        <div class="rag-sources-title">Sources</div>
+        <ol class="rag-sources">${sources}</ol>
+        ${data.debug ? renderRagDebug(data.debug) : ""}`;
+}
+
+async function runColumnRag(key) {
+    if (!lastSearch || !ragInputsValid()) return;
+    const col = columnEl(key);
+    const hits = columnHits.get(key) || [];
+    if (!col || !hits.length) return;
+    const ragSize = clampInt(document.getElementById("rag-size").value, 1, 50, 5);
+    const instruction = document.getElementById("rag-instruction").value.trim();
+    const body = {
+        engine: key.split("|")[0],
+        query: lastSearch.query, lang: lastSearch.lang, index: lastSearch.index,
+        hits: hits.slice(0, ragSize).map(h => ({ id: h.id, title: h.title, url: h.url, score: h.score, snippet: h.snippet })),
+        instruction,
+        system_prompt: document.getElementById("rag-system").value.trim(),
+    };
+    const model = document.getElementById("rag-model").value;
+    const server = document.getElementById("rag-server").value;
+    if (model) body.model = model;
+    if (server) body.server = server;
+    const box = col.querySelector(".col-rag");
+    const btn = col.querySelector(".rag-btn");
+    box.hidden = false;
+    box.innerHTML = `<div class="empty">Génération de la réponse…</div>`;
+    btn.disabled = true;
+    const data = await postJson("/api/proxy/rag-proxy", body);
+    renderColumnRag(box, data, instruction);
+    updateRagButtons();
+}
+
+resultsEl.addEventListener("click", (e) => {
+    const btn = e.target.closest(".rag-btn");
+    if (btn) runColumnRag(btn.closest(".column").dataset.key);
+});
+
+// Survol d'un résultat : le même document est surligné dans toutes les colonnes.
+resultsEl.addEventListener("mouseover", (e) => {
+    const hit = e.target.closest(".hit");
+    if (!hit) return;
+    resultsEl.querySelectorAll(".hit.same").forEach(el => el.classList.remove("same"));
+    resultsEl.querySelectorAll(`.hit[data-id="${CSS.escape(hit.dataset.id)}"]`).forEach(el => el.classList.add("same"));
+});
+resultsEl.addEventListener("mouseleave", () => {
+    resultsEl.querySelectorAll(".hit.same").forEach(el => el.classList.remove("same"));
+});
+
+document.querySelectorAll("input[name=view]").forEach(r => r.addEventListener("change", () => {
+    const view = currentView();
+    document.querySelectorAll(".view-row[data-view]").forEach(row => { row.hidden = row.dataset.view !== view; });
+}));
+
+form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const query = queryInput.value.trim();
+    if (!query) return;
+    const cols = columnsToShow();
+    if (!cols.length) {
+        resultsEl.innerHTML = `<div class="empty">Sélectionnez au moins un moteur et une approche.</div>`;
+        return;
+    }
+    lastSearch = { query, lang: langSelect.value, index: indexSelect.value,
+                   size: parseInt(document.getElementById("size").value, 10) || 10,
+                   rerank: document.getElementById("rerank").checked };
+    columnHits.clear();
+    resultsEl.style.setProperty("--cols", cols.length);
+    resultsEl.innerHTML = cols.map(renderColumn).join("");
+    goButton.disabled = true;
+
+    await Promise.all(cols.map(async (c) => {
+        const info = engineIndices[c.engine] || {};
+        let data;
+        if (info.error) data = { error: `${c.engine} injoignable : ${info.error}` };
+        else if (!(info.indices || []).includes(lastSearch.index)) data = { error: `index absent de ${c.engine}` };
+        else data = await postJson("/api/proxy/search-proxy", {
+            engine: c.engine, approach: c.approach, rerank: lastSearch.rerank,
+            query, lang: lastSearch.lang, index: lastSearch.index, size: lastSearch.size,
+        });
+        if (!data.error) columnHits.set(colKey(c), data.hits);
+        const col = columnEl(colKey(c));
+        if (col) renderHits(col, data);
+    }));
+    renderOverlaps(cols);
+    updateRagButtons();
+    goButton.disabled = false;
+});
+
+langSelect.addEventListener("change", populateIndices);
+
+document.addEventListener("DOMContentLoaded", async () => {
+    const data = await apiJson("/api/proxy/engines-proxy");
+    if (!data.error) capabilities = Object.fromEntries(data.engines.map(e => [e.id, e.capabilities]));
+    await populateIndices();
+});
+</script>
+</body>
+</html>

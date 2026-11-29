@@ -19,6 +19,7 @@ from fastapi.responses import JSONResponse
 
 from search_router import router as search_router
 from search_router import set_es_client
+from proxy_router import router as proxy_router
 
 
 logger = logging.getLogger(__name__)
@@ -103,3 +104,4 @@ async def health_check():
 
 
 app.include_router(search_router)
+app.include_router(proxy_router)

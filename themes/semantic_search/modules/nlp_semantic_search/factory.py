@@ -1,4 +1,4 @@
-"""Build a retriever for one of the 5 blog search modes."""
+"""Build a retriever for one of the blog search modes."""
 from .base_semantic_search import BaseSemanticSearch
 
 
@@ -10,6 +10,8 @@ class NlpSemanticSearchFactory:
       - ``bm25_rerank``   — BM25 first stage + Elastic Rerank (rerank-en) or
                              bge-reranker-v2-m3 (rerank-fr) second stage.
       - ``semantic``      — `semantic_text` field only (ELSER for en, E5 for fr).
+      - ``semantic_rerank`` — semantic first stage + text_similarity_reranker
+                             second stage (search_proxy comparison page).
       - ``hybrid``        — RRF fusion of BM25 and semantic retrievers.
       - ``hybrid_rerank`` — RRF fusion first stage + text_similarity_reranker
                              second stage (used by the RAG endpoint).
@@ -22,11 +24,13 @@ class NlpSemanticSearchFactory:
         from .hybrid import HybridRetriever
         from .hybrid_rerank import HybridRerankRetriever
         from .semantic import SemanticRetriever
+        from .semantic_rerank import SemanticRerankRetriever
 
         registry = {
             "bm25": Bm25Retriever,
             "bm25_rerank": Bm25RerankRetriever,
             "semantic": SemanticRetriever,
+            "semantic_rerank": SemanticRerankRetriever,
             "hybrid": HybridRetriever,
             "hybrid_rerank": HybridRerankRetriever,
         }

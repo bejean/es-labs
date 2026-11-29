@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Optional
 
 # Modes communs, mêmes noms que le prototype themes/semantic_search.
-MODES = ("bm25", "semantic", "hybrid", "bm25_rerank", "hybrid_rerank")
+MODES = ("bm25", "semantic", "hybrid", "bm25_rerank", "semantic_rerank", "hybrid_rerank")
 
 # Valeurs de capacité : la brique est native, remplacée par l'application
 # (marquée `fallback` dans les résultats), ou absente.
@@ -70,6 +70,11 @@ class SearchBackend(ABC):
     @abstractmethod
     def fetch(self, ids: List[str], index: str) -> Dict[str, Dict[str, Any]]:
         """Documents complets (title, url, body) par id, pour le RAG."""
+
+    def indices(self, pattern: str) -> List[str]:
+        """Index ouverts dont le nom correspond à `pattern` (API `_cat` commune à ES et OpenSearch)."""
+        rows = self.http.request("GET", f"/_cat/indices/{pattern}?format=json&h=index&expand_wildcards=open")
+        return sorted(r["index"] for r in rows or [])
 
 
 def bulk_index(http, docs: Iterable[Dict[str, Any]], index: str, batch_size: int,

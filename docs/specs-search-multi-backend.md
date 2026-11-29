@@ -1,6 +1,9 @@
 # Outil de test recherche vectorielle / sémantique / RAG multi-moteurs (`search_proxy`)
 
-> Statut : **lot 3 fait**, 2026-11-27 — adaptateur Solr 10.1 en deux variantes,
+> Statut : **lot 4 fait**, 2026-11-29 — page `/compare` de l'UI de recherche
+> (approches d'un moteur ou moteurs pour une approche, rerank en option, RAG
+> par colonne), API `/api/proxy/*`, mode `semantic_rerank` (§4.3, §5.4).
+> Lot 3 : adaptateur Solr 10.1 en deux variantes,
 > `solr` (natif) et `solr-chunks` (fallback chunks applicatif) (§4.2, §5.3).
 > Lot 2 : interface, adaptateurs Elasticsearch et OpenSearch, CLI
 > `setup / ingest / query / compare` (§4.1, §5.2). Lot 1 (POC) :
@@ -86,8 +89,9 @@ commun (fallback déclaré ou N/A).
 
 ## 4. Architecture retenue
 
-Nouvel outil à côté du prototype : **`themes/search_proxy/`**. Le
-`search_api` Elasticsearch existant reste intact.
+Nouvel outil à côté du prototype : **`themes/search_proxy/`**. Les routes
+Elasticsearch du `search_api` existant restent intactes ; le lot 4 n'y fait
+que des ajouts (router `/api/proxy/*`, retriever `semantic_rerank`, §4.3).
 
 - **Interface `SearchBackend`** (une classe par moteur, en natif) :
   - `setup(profile)` : schéma / mapping, enregistrement des modèles,
@@ -95,6 +99,7 @@ Nouvel outil à côté du prototype : **`themes/search_proxy/`**. Le
   - `ingest(docs)` ;
   - `search(mode, query, lang, size, filters)` ;
   - `fetch(ids)` : textes complets pour le RAG ;
+  - `indices(pattern)` : index existants (lot 4, liste de la page `/compare`) ;
   - `capabilities()` : matrice du §3 pour ce moteur.
 - **Format de hit normalisé** : celui de `BaseSemanticSearch._format_hits`
   (`themes/semantic_search/modules/nlp_semantic_search/base_semantic_search.py`),
@@ -113,8 +118,11 @@ Nouvel outil à côté du prototype : **`themes/search_proxy/`**. Le
   moteurs.
 - **RAG** : réutilise `themes/semantic_search/rest_api/rag.py`
   (`generate_answer`, `resolve_model`, `resources/rag_config.yaml`) ; seul
-  `fetch_passages` (aujourd'hui `mget` ES) passe par `backend.fetch`.
-- **CLI** : `search-proxy setup|ingest|query|compare|rag --engine es,os,solr --mode …`,
+  le chargement des passages passe par `backend.fetch`
+  (`themes/search_proxy/rag.py`, `build_passages`). Disponible dans la page
+  `/compare` (§4.3) ; la sous-commande CLI `rag` est repoussée
+  ([`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)).
+- **CLI** : `search-proxy setup|ingest|query|compare --engine es,os,solr --mode …`,
   sortie côte à côte (top-k, scores, latences, marqueurs de fallback).
 - **Infra** : `make up-dev-proxy` / `up-prod-proxy` ; `make down`, `ps`,
   `logs` et `stack-reset-all` incluent OpenSearch et Solr. Fichier
@@ -224,6 +232,65 @@ python -m themes.search_proxy ingest  --engine solr --input data/output-clean/el
 python -m themes.search_proxy compare --engine es,os,solr,solr-chunks --mode hybrid --lang fr --index crawl-semantic-m3-fr-elastic-blog-fr "requête"
 ```
 
+### 4.3 Implémentation (lot 4 : UI de comparaison et RAG par liste)
+
+Recadrage utilisateur (2026-11-29) : la priorité est de comparer les moteurs
+dans l'UI, pas un RAG multi-moteurs en CLI. Décisions : router monté dans le
+`search_api` (pas de nouveau service), nouvelle page `/compare` (la page ES
+`/` reste en l'état), moteurs cochables.
+
+- **Mode `semantic_rerank`** : le rerank est une option des trois approches
+  (bm25, semantic, hybrid). Mode = approche + `_rerank`.
+  - ES : retriever `semantic_rerank.py` du prototype
+    (`text_similarity_reranker` autour de la requête `semantic`, même champ
+    `rerank_text` et même fenêtre `rerank_window(size)` que les autres modes
+    rerank), enregistré dans `NlpSemanticSearchFactory`. Le `Mode` de
+    l'API ES (`/api/search`) ne l'expose pas.
+  - OpenSearch : requête `neural` (`k = rerank_window(size)`) + search
+    pipeline `search-proxy-rerank`.
+  - Solr : `knn_text_to_vector` (`topK = 3 × rerank_window(size)`) puis
+    rerank TEI applicatif (fallback, comme les autres modes rerank).
+- **API** (`themes/semantic_search/rest_api/proxy_router.py`, préfixe
+  `/api/proxy`) ; handlers synchrones, exécutés dans le threadpool FastAPI
+  (adaptateurs en urllib), une instance d'adaptateur par moteur :
+
+  | Endpoint | Rôle |
+  |---|---|
+  | `GET /engines` | moteurs et matrice de capacités (badges « fallback ») |
+  | `GET /indices?lang=` | index `crawl-semantic-m3-{lang}-*` de chaque moteur ; moteur injoignable → `error` |
+  | `POST /search` | `{engine, approach, rerank, query, lang, index, size}` → `{engine, mode, hits, total, took_ms, fallback}` ; erreur moteur → 502 |
+  | `POST /rag` | `{engine, query, lang, index, hits, instruction, system_prompt, model, server}` → réponse et citations |
+
+  - **Le RAG part des hits affichés** dans la colonne (les N premiers, N =
+    « passages utilisés »), sans relancer la recherche : la réponse
+    correspond à la liste visible et évite un second rerank. La page ES `/`
+    relance la recherche, comme avant.
+  - **Index contrôlé** : il doit figurer dans `indices()` du moteur, sinon
+    400 (Solr créerait un core pour un nom inconnu).
+  - Variables du `search_api` (compose) : `ES_URL` (= `ES_HOST`),
+    `OPENSEARCH_URL=http://opensearch:9200`, `SOLR_URL=http://solr:8983/solr`
+    (noms de service `labs-net`) ; TEI reste joint par `host.docker.internal`.
+- **Page `/compare`** (`themes/semantic_search/web/templates/compare.html`,
+  proxys Flask `/api/proxy/<nom>-proxy`) :
+  - deux vues : *Approches d'un moteur* (un moteur, colonnes bm25 / semantic
+    / hybrid) et *Moteurs pour une approche* (une approche, colonnes es / os
+    / solr, solr-chunks en option) ; case **Rerank** commune ;
+  - index proposés : union des moteurs, ceux qui manquent sont indiqués ;
+    une colonne dont le moteur n'a pas l'index ou est injoignable affiche
+    l'erreur seule ;
+  - en-tête de colonne : latence, total, badge `fallback` (infobulle tirée
+    des capacités), recouvrement du top-k avec la 1re colonne ;
+  - survol d'un résultat : le même document est surligné dans les autres
+    colonnes ;
+  - bouton RAG par colonne, réponse affichée en tête de colonne : plusieurs
+    réponses se comparent côte à côte.
+  - Options RAG, rendu des réponses et du debug : partials partagés avec la
+    page `/` (`_rag_options.html`, `_rag_shared.css.html`,
+    `_rag_shared.js.html`).
+- **Hors lot 4** (cf. [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)) : filtres et
+  facettes multi-moteurs, correspondance sémantique et debug de requête
+  native dans `/compare`, sous-commande CLI `rag`.
+
 ## 5. Lots
 
 | Lot | Contenu | Statut |
@@ -232,10 +299,12 @@ python -m themes.search_proxy compare --engine es,os,solr,solr-chunks --mode hyb
 | 1 | POC de faisabilité native, go/no-go par brique (§5.1) | **fait** (2026-11-27) |
 | 2 | Interface `SearchBackend` + adaptateurs ES et OpenSearch + CLI `query` / `compare` | **fait** (2026-11-27), §4.1 et §5.2 |
 | 3 | Adaptateur Solr 10.1 (+ fallbacks déclarés) | **fait** (2026-11-27), §4.2 et §5.3 |
-| 4 | RAG multi-moteurs | à faire |
+| 4 | UI de comparaison multi-moteurs (`/compare`), mode `semantic_rerank`, RAG par liste de résultats | **fait** (2026-11-29), §4.3 et §5.4 ; la sous-commande CLI `rag` est repoussée ([`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)) |
 | 5 | Évaluation quantitative (qrels, nDCG@10, recall) | **hors périmètre**, voir [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md) ; à réintégrer seulement sur accord explicite |
 
-**Prochaine étape :** lot 4 (RAG multi-moteurs).
+**Prochaine étape :** aucun lot planifié. Le lot 5 reste hors périmètre ;
+les pistes (phase d'optimisation, rappel kNN) sont dans
+[`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md).
 
 ### 5.1 Résultats du lot 1 (POC)
 
@@ -371,6 +440,21 @@ impossible sont consignés dans
 [`search-proxy-ecarts-moteurs.md`](search-proxy-ecarts-moteurs.md), qui fait
 autorité sur ce sujet.
 
+### 5.4 Résultats du lot 4
+
+Même corpus et même requête qu'au §5.2, via `/api/proxy/search` : les 4
+moteurs × 6 modes répondent (24 combinaisons). Le RAG par colonne fonctionne
+pour `es`, `os` et `solr` (llama.cpp `gemma-3-4b-it`, 3 passages, 6 à 10 s).
+
+Nouveau mode `semantic_rerank`, top 5 (CLI `compare`) : recouvrement avec
+l'ES de 2/5 (OS) et 1/5 (Solr), contre 5/5 en `hybrid_rerank`. Le reranker
+est le même ; l'écart vient du pool de candidats sémantique, qui ne se
+recouvre qu'à 12/20 (OS) et 8/20 (Solr) avec l'ES. Analyse :
+[écarts §10](search-proxy-ecarts-moteurs.md#10-rerank--pas-de-cross-encoder-dans-solr).
+
+Latence observée dans la page : trois colonnes Solr rerankées en parallèle
+prennent 7 à 20 s, car les appels TEI `/rerank` (CPU) se sérialisent.
+
 ## 6. Vérification prévue
 
 - Lot 1 : `themes/search_proxy/poc/poc-{solr,opensearch}.sh`, idempotents,
@@ -379,11 +463,13 @@ autorité sur ce sujet.
   `compare --queries-file` et `fetch` vérifiés.
 - Lot 3 (fait) : les 5 modes × 4 moteurs (`es`, `os`, `solr`,
   `solr-chunks`) sur `elastic-blog-fr` (§5.3), `fetch` Solr vérifié.
-- Lot 4 : `search-proxy compare --engine es,os,solr --mode hybrid` sur
-  [`queries-test.txt`](queries-test.txt) (mêmes documents attendus en tête
-  sur les requêtes triviales, latences et fallbacks affichés) ;
-  `search-proxy rag` sur [`rag-test.txt`](rag-test.txt).
-- Tests pytest sur le format de hit normalisé et la matrice de capacités.
+- Lot 4 (fait) : `/api/proxy/*` sur les 4 moteurs × 6 modes, contrôle d'index
+  (400), RAG sur `solr` ; page `/compare` pilotée par un scénario jsdom
+  contre la stack (deux vues, rerank, recouvrement, survol, RAG sur deux
+  colonnes) et non-régression de la page `/` (recherche 5 modes et RAG) ;
+  `compare --mode semantic_rerank`.
+- Tests pytest sans moteur (hit normalisé, matrice de capacités, modes,
+  passages RAG) : `python -m pytest themes/search_proxy/tests`.
 
 ## 7. Sources
 

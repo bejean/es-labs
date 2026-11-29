@@ -13,6 +13,13 @@ Swagger UI: <http://localhost:8001/docs>.
 | POST   | `/api/mark-semantic`| Highlight the query's lexical matches in one doc's passages |
 | POST   | `/api/facets`       | Whole-index facets for an index      |
 | POST   | `/api/rag`          | Retrieval-augmented generation       |
+| GET    | `/api/proxy/engines`| Multi-engine: engines + capability matrix |
+| GET    | `/api/proxy/indices`| Multi-engine: `crawl-semantic-m3-{lang}-*` indices per engine |
+| POST   | `/api/proxy/search` | Multi-engine: one engine × approach (± rerank) |
+| POST   | `/api/proxy/rag`    | Multi-engine: RAG over the hits of one result list |
+
+The `/api/proxy/*` routes (page `/compare`) are documented in
+[`docs/specs-search-multi-backend.md`](../../../docs/specs-search-multi-backend.md) §4.3.
 
 ## `GET /api/indices`
 

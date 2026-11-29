@@ -38,10 +38,13 @@ Prototypes retrieval over the same crawled corpus (bilingual EN/FR):
     `hybrid_rerank`.
   - Facets, and **RAG** answer generation through an OpenAI-compatible LLM.
   - Indices: `crawl-semantic-*`.
-- **`search_proxy`**: CLI that runs the same scenarios on **Elasticsearch,
+- **`search_proxy`**: runs the same scenarios on **Elasticsearch,
   OpenSearch and Solr**, using each engine's native features, and compares the
   results side by side (Solr: native one-vector-per-document `solr` and
-  application-chunked fallback `solr-chunks`). See
+  application-chunked fallback `solr-chunks`). Two front-ends: a CLI, and the
+  **`/compare` page** of the search UI (approaches of one engine, or engines for
+  one approach, optional rerank, RAG on each result list) backed by the
+  `/api/proxy/*` routes of `search_api`. See
   [`docs/specs-search-multi-backend.md`](docs/specs-search-multi-backend.md).
 
 **What the two perimeters share:**
@@ -117,6 +120,8 @@ flowchart LR
   kibana --> es
   search_api --> es
   search_api -->|"RAG generation"| llm
+  search_api -->|"/api/proxy/* (page /compare)"| os
+  search_api -->|"/api/proxy/*"| solr
   proxy --> es
   proxy --> os
   proxy --> solr
@@ -192,22 +197,27 @@ ElasticStack_ia/labs/
 │   │   ├── start_rest_api.py            # Entry-point for the enrichment REST API
 │   │   └── start_web_app.py             # Entry-point for the enrichment Web UI
 │   │
-│   ├── semantic_search/                 # Family: bilingual blog search prototype (4 modes)
-│   │   ├── modules/nlp_semantic_search/ # bm25 / bm25_rerank / semantic / hybrid retrievers
+│   ├── semantic_search/                 # Family: bilingual blog search prototype (5 modes)
+│   │   ├── modules/nlp_semantic_search/ # bm25 / bm25_rerank / semantic / semantic_rerank / hybrid / hybrid_rerank retrievers
 │   │   ├── rest_api/                    # FastAPI app (port 8001) + search_router + models
 │   │   │   ├── rest_api.py
 │   │   │   ├── search_router.py
+│   │   │   ├── proxy_router.py          # /api/proxy/* : multi-engine search + RAG (search_proxy adapters, page /compare)
 │   │   │   ├── models.py
 │   │   │   ├── requirements.txt
 │   │   │   └── API_DOCUMENTATION.md
 │   │   ├── sample_web_app/app.py        # Flask shell that registers search_bp
 │   │   ├── web/search_bp.py             # Blueprint + comparison page + /api/search-proxy
 │   │   ├── web/templates/index.html     # Side-by-side comparison UI (port 5001)
+│   │   ├── web/templates/compare.html   # Multi-engine comparison page /compare (ES / OpenSearch / Solr)
+│   │   ├── web/templates/_rag_*.html    # RAG options / rendering partials shared by both pages
 │   │   └── scripts/normalize_blog_input.py  # Quick sanity check of crawler output
 │   │
 │   └── search_proxy/                    # Family: multi-engine (ES / OpenSearch / Solr) test tool
 │       ├── backends/                    # SearchBackend interface + es / os / solr adapters (native features + declared fallbacks)
 │       ├── cli.py                       # python -m themes.search_proxy setup|ingest|query|compare
+│       ├── rag.py                       # build_passages: RAG passages read through backend.fetch
+│       ├── tests/                       # pytest without engines: python -m pytest themes/search_proxy/tests
 │       └── poc/                         # poc-solr.sh, poc-opensearch.sh (lot 1, PASS/FAIL), knn-recall-solr.py (rappel kNN vs exact)
 │
 ├── shared/                              # Generic infrastructure shared across families
@@ -294,7 +304,8 @@ make index INPUT=<dir-EN> INDEX=crawl-semantic-en-elastic-search-labs   # ingest
 make index INPUT=<dir-FR> INDEX=crawl-semantic-fr-elastic-search-labs   # ingest the FR corpus
 ```
 
-Open <http://localhost:5001>. Functional details: see
+Open <http://localhost:5001>; multi-engine comparison on
+<http://localhost:5001/compare> (needs `make up-dev-proxy`). Functional details: see
 [`themes/semantic_search/rest_api/API_DOCUMENTATION.md`](themes/semantic_search/rest_api/API_DOCUMENTATION.md)
 and `REFERENCE_GUIDE.md` §2.5.
 
@@ -522,7 +533,7 @@ The base NER class (`themes/enrichment/ner/modules/nlp_ner/base_nlp_ner.py`) app
 ## Documentation
 
 - [`docs/specs-plan-prototype-blog-search.md`](docs/specs-plan-prototype-blog-search.md) — Semantic search prototype: specs + implementation plan + live status
-- [`docs/specs-search-multi-backend.md`](docs/specs-search-multi-backend.md) — Multi-engine (Elasticsearch / OpenSearch / Solr) vector search & RAG test tool `search_proxy`: study, native capability matrix, usage, POC and comparison results (lots 2 and 3 done)
+- [`docs/specs-search-multi-backend.md`](docs/specs-search-multi-backend.md) — Multi-engine (Elasticsearch / OpenSearch / Solr) vector search & RAG test tool `search_proxy`: study, native capability matrix, usage, POC and comparison results (lots 2 to 4 done)
 - [`docs/search-proxy-ecarts-moteurs.md`](docs/search-proxy-ecarts-moteurs.md) — Behaviour gaps between Elasticsearch, OpenSearch and Solr found by `search_proxy`: causes, workarounds tried, impossibilities (base for the final synthesis / blog post)
 - [`REFERENCE_GUIDE.md`](REFERENCE_GUIDE.md) — Docker commands + functional description of pipelines
 - [`themes/enrichment/rest_api/API_DOCUMENTATION.md`](themes/enrichment/rest_api/API_DOCUMENTATION.md) — REST endpoint reference

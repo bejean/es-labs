@@ -157,6 +157,8 @@ class OpenSearchBackend(SearchBackend):
             q, fetch = bm25, size
         elif mode == "semantic":
             q, fetch = {"neural": {"body_semantic": {"query_text": query, "k": size}}}, size
+        elif mode == "semantic_rerank":
+            q, fetch, pipeline = {"neural": {"body_semantic": {"query_text": query, "k": rr_window}}}, rr_window, PIPE_RERANK
         elif mode in ("hybrid", "hybrid_rerank"):
             window = max(rrf_window, rr_window) if rerank else rrf_window
             q = {"hybrid": {"pagination_depth": window, "queries": [

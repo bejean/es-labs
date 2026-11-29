@@ -1,0 +1,52 @@
+{# RAG options block shared by index.html and compare.html (needs default_system_prompt, rag_servers, rag_default_server, rag_models). #}
+    <details class="rag-options" id="rag-options">
+        <summary>RAG options (consigne / system prompt)</summary>
+        <div class="rag-options-inner">
+            <div class="rag-presets">
+                <span class="rag-presets-label">Consigne :</span>
+                <button type="button" class="rag-preset" data-consigne="Fais une synthèse structurée des informations.">Synthèse</button>
+                <button type="button" class="rag-preset" data-consigne="Réponds sous forme de liste de points clés.">Points clés</button>
+                <button type="button" class="rag-preset" data-consigne="Réponds de façon directe et concise.">Réponse directe</button>
+            </div>
+            <input type="text" id="rag-instruction" placeholder="Consigne (requise) — comment répondre"
+                value="Réponds de façon directe et concise.">
+            <div class="rag-opt-row">
+                <label for="rag-system" class="rag-opt-label">System prompt (avancé)</label>
+                <button type="button" id="rag-system-reset" class="rag-icon-btn"
+                        title="Réinitialiser le system prompt" disabled>↺</button>
+            </div>
+            <textarea id="rag-system" rows="6"
+                placeholder="Prompt système (requis). {lang_name} = langue auto.">{{ default_system_prompt }}</textarea>
+            <label for="rag-size" class="rag-opt-label">Passages utilisés (RAG)</label>
+            <input type="number" id="rag-size" min="1" value="5">
+            <label for="rag-server" class="rag-opt-label">Serveur LLM</label>
+            <select id="rag-server">
+                {% set kind_labels = {"ollama": "Ollama", "vllm": "vLLM (local)", "llamacpp": "llama.cpp (local)", "remote": "Distant"} %}
+                {% for kind in ["ollama", "vllm", "llamacpp", "remote"] %}
+                {% set sgroup = rag_servers | selectattr("kind", "equalto", kind) | list %}
+                {% if sgroup %}
+                <optgroup label="{{ kind_labels[kind] }}">
+                    {% for s in sgroup %}
+                    <option value="{{ s.id }}" data-kind="{{ s.kind }}"{% if not s.available %} disabled{% endif %}{% if s.id == rag_default_server %} selected{% endif %}>{{ s.label }}{% if not s.available %} (clé manquante){% endif %}</option>
+                    {% endfor %}
+                </optgroup>
+                {% endif %}
+                {% endfor %}
+            </select>
+            <label for="rag-model" class="rag-opt-label">Modèle LLM</label>
+            <select id="rag-model">
+                <option value="">Défaut (env)</option>
+                {% set provider_labels = {"ollama": "Ollama (local)", "vllm": "vLLM (local)", "llamacpp": "llama.cpp (local)", "openai": "OpenAI", "gemini": "Gemini", "anthropic": "Anthropic"} %}
+                {% for provider in ["ollama", "vllm", "llamacpp", "openai", "gemini", "anthropic"] %}
+                {% set group = rag_models | selectattr("provider", "equalto", provider) | list %}
+                {% if group %}
+                <optgroup label="{{ provider_labels[provider] }}">
+                    {% for m in group %}
+                    <option value="{{ m.id }}"{% if not m.available %} disabled{% endif %}>{{ m.label }}{% if not m.available %}{% if provider == "ollama" %} (non pull){% else %} (clé manquante){% endif %}{% endif %}</option>
+                    {% endfor %}
+                </optgroup>
+                {% endif %}
+                {% endfor %}
+            </select>
+        </div>
+    </details>

@@ -1,0 +1,43 @@
+{# Styles shared by index.html and compare.html: RAG options, RAG answer, debug blocks. #}
+        .rag-options { margin-top: .75rem; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; }
+        .rag-options summary { padding: .55rem 1rem; cursor: pointer; font-size: .9rem; color: var(--muted); }
+        .rag-options[open] summary { border-bottom: 1px solid var(--border); }
+        .rag-options-inner { padding: .75rem 1rem; display: flex; flex-direction: column; gap: .5rem; }
+        .rag-presets { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
+        .rag-presets-label { font-size: .8rem; color: var(--muted); }
+        .rag-preset { font-size: .75rem; padding: .15rem .6rem; border: 1px solid var(--border); border-radius: 999px; background: #fff; color: var(--accent); cursor: pointer; }
+        .rag-preset:hover { background: #eef2f7; }
+        #rag-instruction { width: 100%; padding: .5rem .6rem; border: 1px solid var(--border); border-radius: 4px; font-size: .95rem; }
+        #rag-size { width: 6rem; padding: .5rem .6rem; border: 1px solid var(--border); border-radius: 4px; font-size: .95rem; }
+        #rag-model, #rag-server { width: 100%; max-width: 24rem; padding: .5rem .6rem; border: 1px solid var(--border); border-radius: 4px; font-size: .95rem; background: #fff; }
+        .rag-opt-label { font-size: .8rem; color: var(--muted); margin-top: .25rem; }
+        #rag-system { width: 100%; padding: .5rem .6rem; border: 1px solid var(--border); border-radius: 4px; font-size: .85rem; font-family: inherit; resize: vertical; }
+        .rag-btn { font-size: .72rem; font-weight: 600; padding: .12rem .55rem; border: 1px solid var(--border); border-radius: 999px; background: #fff; color: var(--accent); cursor: pointer; }
+        .rag-btn:hover { background: #eef2f7; }
+        .rag-btn:disabled { opacity: .5; cursor: default; }
+        .rag-opt-row { display: flex; align-items: center; gap: .4rem; }
+        .rag-icon-btn { font-size: .95rem; line-height: 1; padding: 0 .15rem; border: 0; background: none; color: var(--accent); cursor: pointer; }
+        .rag-icon-btn:disabled { opacity: .4; cursor: default; }
+        .rag-head { font-weight: 600; font-size: .95rem; display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+        .rag-head .took { color: var(--muted); font-weight: 400; font-size: .8rem; }
+        .rag-answer { margin: .6rem 0; font-size: .92rem; line-height: 1.5; white-space: pre-wrap; }
+        .rag-answer a.cite { font-weight: 600; color: var(--accent); text-decoration: none; padding: 0 .1rem; }
+        .rag-answer a.cite:hover { text-decoration: underline; }
+        .rag-sources-title { font-size: .8rem; color: var(--muted); margin-top: .5rem; }
+        .rag-sources { margin: .25rem 0 0; padding-left: 1.3rem; font-size: .85rem; }
+        .rag-sources li { margin: .1rem 0; }
+        .rag-sources a { color: #0a4a8f; text-decoration: none; }
+        .rag-sources a:hover { text-decoration: underline; }
+        .debug { margin: .5rem .9rem; border: 1px solid var(--border); border-radius: 6px; background: #f8fafc; }
+        .debug summary { padding: .4rem .6rem; cursor: pointer; font-size: .8rem; color: var(--muted); }
+        .debug[open] summary { border-bottom: 1px solid var(--border); }
+        .debug-inner { padding: .5rem .6rem; }
+        .debug-step { margin-bottom: .7rem; }
+        .debug-step:last-child { margin-bottom: 0; }
+        .debug-label { font-size: .8rem; font-weight: 600; }
+        .debug-final { font-size: .62rem; background: var(--accent); color: #fff; padding: .05rem .4rem; border-radius: 999px; margin-left: .3rem; vertical-align: middle; }
+        .debug-meta { font-size: .72rem; color: var(--muted); margin: .12rem 0; }
+        .debug pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .75rem; background: #f1f5f9; border: 1px solid var(--border); border-radius: 4px; padding: .4rem .5rem; overflow: auto; margin: .25rem 0; }
+        .debug-hits { margin: .2rem 0 0; padding-left: 1.2rem; font-size: .75rem; color: #1f2937; }
+        .debug-hits li { margin: .05rem 0; }
+        .debug-hits .debug-score { color: var(--muted); }

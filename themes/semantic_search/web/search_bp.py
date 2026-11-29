@@ -67,18 +67,56 @@ def _fetch_models(server: str = None, kind: str = None) -> dict:
         return {"default": "", "models": []}
 
 
-@search_bp.route("/")
-def index():
+def _rag_context():
+    """Template context of the shared RAG options block (index.html, compare.html)."""
     servers = _fetch_servers()
     default_kind = next((s["kind"] for s in servers["servers"]
                          if s["id"] == servers["default"]), None)
     models = _fetch_models(servers["default"], default_kind)
-    return render_template("index.html", api_base=SEARCH_API_URL,
-                           default_system_prompt=_fetch_default_system_prompt(),
-                           rag_servers=servers["servers"],
-                           rag_default_server=servers["default"],
-                           rag_models=models["models"],
-                           rag_default_model=models["default"])
+    return dict(default_system_prompt=_fetch_default_system_prompt(),
+                rag_servers=servers["servers"],
+                rag_default_server=servers["default"],
+                rag_models=models["models"],
+                rag_default_model=models["default"])
+
+
+@search_bp.route("/")
+def index():
+    return render_template("index.html", api_base=SEARCH_API_URL, **_rag_context())
+
+
+@search_bp.route("/compare")
+def compare():
+    """Multi-engine comparison page (ES / OpenSearch / Solr, search_proxy adapters)."""
+    return render_template("compare.html", **_rag_context())
+
+
+# /api/proxy/* endpoints of the search API (multi-engine comparison) → method, timeout.
+_PROXY_ENDPOINTS = {
+    "engines": ("GET", PROXY_TIMEOUT_SECONDS),
+    "indices": ("GET", PROXY_TIMEOUT_SECONDS),
+    "search": ("POST", PROXY_TIMEOUT_SECONDS),
+    "rag": ("POST", RAG_PROXY_TIMEOUT_SECONDS),
+}
+
+
+@search_bp.route("/api/proxy/<name>-proxy", methods=["GET", "POST"])
+def engine_proxy(name):
+    """Forward to the FastAPI /api/proxy/<name> endpoint (query string or JSON body)."""
+    if name not in _PROXY_ENDPOINTS:
+        return jsonify({"success": False, "message": f"unknown endpoint: {name}"}), 404
+    method, timeout = _PROXY_ENDPOINTS[name]
+    try:
+        resp = httpx.request(
+            method,
+            f"{SEARCH_API_URL}/api/proxy/{name}",
+            params=request.args or None,
+            json=(request.get_json(silent=True) or {}) if method == "POST" else None,
+            timeout=timeout,
+        )
+    except httpx.RequestError as exc:
+        return jsonify({"success": False, "message": f"search-api unreachable: {exc}"}), 502
+    return (resp.text, resp.status_code, {"Content-Type": resp.headers.get("Content-Type", "application/json")})
 
 
 @search_bp.route("/api/search-proxy", methods=["POST"])

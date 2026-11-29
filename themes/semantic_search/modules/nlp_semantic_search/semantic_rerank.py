@@ -1,0 +1,60 @@
+"""Semantic first stage (`body_semantic`) + text_similarity_reranker second stage.
+
+Same reranker as `bm25_rerank.py` / `hybrid_rerank.py` (`rerank_text` field,
+`rerank-fr` / `rerank-en`, `rerank_window(size)` candidate pool), wrapped around
+the pure semantic query of `semantic.py`.
+"""
+from typing import Any, Dict, Optional, Tuple, List
+
+from .base_semantic_search import BaseSemanticSearch, HIGHLIGHT_CFG_SEMANTIC
+from .bm25_rerank import rerank_window
+from .semantic import build_semantic_query
+
+
+class SemanticRerankRetriever(BaseSemanticSearch):
+    def search(
+        self,
+        *,
+        query: str,
+        lang: str,
+        size: int = 10,
+        filters: Optional[Dict[str, Any]] = None,
+        index: Optional[str] = None,
+        debug: bool = False,
+    ) -> Tuple[List[Dict[str, Any]], int]:
+        index = self._index_for(lang, index)
+        inference_id = "rerank-fr" if lang == "fr" else "rerank-en"
+        semantic_query = build_semantic_query(query, self._build_filters(filters))
+        body = {
+            "size": size,
+            "retriever": {
+                "text_similarity_reranker": {
+                    "retriever": {"standard": {"query": semantic_query}},
+                    "field": "rerank_text",
+                    "inference_id": inference_id,
+                    "inference_text": query,
+                    "rank_window_size": rerank_window(size),
+                }
+            },
+            "highlight": HIGHLIGHT_CFG_SEMANTIC,
+            "_source": {"excludes": ["body_semantic"]},
+        }
+        resp = self._rerank_search(index=index, body=body)
+        if debug:
+            semantic_body = {
+                "size": rerank_window(size),
+                "query": semantic_query,
+                "_source": {"excludes": ["body_semantic"]},
+            }
+            semantic_resp = self.es.search(index=index, body=semantic_body)
+            self.debug_steps = [
+                self._make_step(
+                    f"Stage 1 — semantic first stage (isolated, top {rerank_window(size)})",
+                    index, semantic_body, semantic_resp, final=False,
+                ),
+                self._make_step(
+                    f"Stage 2 — text_similarity_reranker '{inference_id}' (final)",
+                    index, body, resp, final=True,
+                ),
+            ]
+        return self._format_hits(resp)

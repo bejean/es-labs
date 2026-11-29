@@ -1,0 +1,121 @@
+// Shared by index.html and compare.html (included inside their <script>). The page defines updateRagButtons().
+function escapeHtml(text) {
+    if (text == null) return "";
+    return String(text)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;");
+}
+
+function clampInt(value, min, max, fallback) {
+    const n = parseInt(value, 10);
+    if (Number.isNaN(n)) return fallback;
+    return Math.min(max, Math.max(min, n));
+}
+
+function renderSnippetWithMarks(text) {
+    // server already added <mark>…</mark>; escape everything else
+    if (!text) return "";
+    const parts = String(text).split(/(<mark>|<\/mark>)/);
+    return parts.map(p => (p === "<mark>" || p === "</mark>") ? p : escapeHtml(p)).join("");
+}
+function renderRagAnswer(answer, citations) {
+    // server returns plain text with [n] markers; escape, then linkify [n] → citation URL
+    const byN = new Map((citations || []).map(c => [c.n, c]));
+    return escapeHtml(answer).replace(/\[(\d+)\]/g, (m, d) => {
+        const c = byN.get(Number(d));
+        if (c && c.url) {
+            return `<a class="cite" href="${escapeHtml(c.url)}" target="_blank" rel="noopener">[${d}]</a>`;
+        }
+        return m;
+    });
+}
+
+function renderRagDebug(dbg) {
+    const rag = dbg.rag;
+    if (!rag) return "";
+    const meta = [
+        rag.engine ? `engine: ${escapeHtml(rag.engine)}` : `retrieval_mode: ${escapeHtml(rag.retrieval_mode)}`,
+        `size: ${rag.size}`,
+        `lang: ${escapeHtml(dbg.lang)}`,
+        `model: ${escapeHtml(rag.model || "?")}`,
+        `instruction: ${rag.instruction ? escapeHtml(rag.instruction) : "—"}`,
+    ].join(" · ");
+    const turns = (rag.messages || []).map(m =>
+        `<div class="debug-sub">role: ${escapeHtml(m.role)}</div>` +
+        `<pre>${escapeHtml(m.content)}</pre>`
+    ).join("");
+    const messagesBlock = turns
+        ? `<div class="debug-step"><div class="debug-label">Prompt final (messages envoyés au LLM)</div>${turns}</div>`
+        : "";
+    return `<details class="debug">
+        <summary>🔧 Debug — prompts & paramètres</summary>
+        <div class="debug-inner">
+            <div class="debug-step"><div class="debug-label">Parameters</div><div class="debug-meta">${meta}</div></div>
+            <div class="debug-step"><div class="debug-label">System prompt</div><pre>${escapeHtml(rag.system_prompt)}</pre></div>
+            <div class="debug-step"><div class="debug-label">User prompt (question + consigne + contexte)</div><pre>${escapeHtml(rag.user_prompt)}</pre></div>
+            ${messagesBlock}
+        </div>
+    </details>`;
+}
+const PROVIDER_LABELS = { ollama: "Ollama (local)", vllm: "vLLM (local)", llamacpp: "llama.cpp (local)", openai: "OpenAI", gemini: "Gemini", anthropic: "Anthropic" };
+
+// Re-populate #rag-model with the models available on the chosen server (AJAX).
+async function populateModels(serverId, kind) {
+    const select = document.getElementById("rag-model");
+    const params = new URLSearchParams();
+    if (serverId) params.set("server", serverId);
+    if (kind) params.set("kind", kind);
+    const qs = params.toString();
+    const url = "/api/rag-models-proxy" + (qs ? "?" + qs : "");
+    let models = [];
+    try {
+        const r = await fetch(url);
+        if (r.ok) models = (await r.json()).models || [];
+    } catch (e) { /* unreachable API → empty list */ }
+    let html = `<option value="">Défaut (env)</option>`;
+    for (const provider of ["ollama", "vllm", "llamacpp", "openai", "gemini", "anthropic"]) {
+        const group = models.filter(m => m.provider === provider);
+        if (!group.length) continue;
+        html += `<optgroup label="${escapeHtml(PROVIDER_LABELS[provider] || provider)}">`;
+        for (const m of group) {
+            const suffix = m.available ? "" : (provider === "ollama" ? " (non pull)" : " (clé manquante)");
+            html += `<option value="${escapeHtml(m.id)}"${m.available ? "" : " disabled"}>${escapeHtml(m.label)}${suffix}</option>`;
+        }
+        html += `</optgroup>`;
+    }
+    select.innerHTML = html;
+}
+
+document.getElementById("rag-server").addEventListener("change", (e) => {
+    const opt = e.target.selectedOptions[0];
+    populateModels(e.target.value, opt ? opt.dataset.kind : undefined);
+});
+
+// Initial (config-baked) system prompt, captured once for the reset icon.
+const DEFAULT_SYSTEM_PROMPT = document.getElementById("rag-system").value;
+
+function ragInputsValid() {
+    return document.getElementById("rag-instruction").value.trim() !== ""
+        && document.getElementById("rag-system").value.trim() !== "";
+}
+document.querySelector(".rag-presets").addEventListener("click", (e) => {
+    const b = e.target.closest(".rag-preset");
+    if (b) {
+        document.getElementById("rag-instruction").value = b.dataset.consigne;
+        updateRagButtons();
+    }
+});
+
+const ragSystemEl = document.getElementById("rag-system");
+const ragSystemResetEl = document.getElementById("rag-system-reset");
+document.getElementById("rag-instruction").addEventListener("input", updateRagButtons);
+ragSystemEl.addEventListener("input", () => {
+    ragSystemResetEl.disabled = (ragSystemEl.value === DEFAULT_SYSTEM_PROMPT);
+    updateRagButtons();
+});
+ragSystemResetEl.addEventListener("click", () => {
+    ragSystemEl.value = DEFAULT_SYSTEM_PROMPT;
+    ragSystemResetEl.disabled = true;
+    updateRagButtons();
+});

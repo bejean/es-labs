@@ -34,7 +34,8 @@ natives (cf. [`docs/specs-search-multi-backend.md`](docs/specs-search-multi-back
   - Raison : trop intrusif. Highlight sémantique, facettes, mode debug,
     `mark_lexical` (`_analyze`) et détection de langue y sont propres à ES.
     Un nouvel outil `themes/search_proxy/` est créé à côté ; le prototype ES
-    reste intact.
+    reste intact (le lot 4 n'y fait que des ajouts : router `/api/proxy/*`,
+    retriever `semantic_rerank`, page `/compare`).
 - **Inférence « externe » (embeddings, fusion, rerank calculés en Python)** — *écartée*.
   - Raison : choix utilisateur de rester au plus près de l'offre native de
     chaque moteur. Le fallback applicatif reste possible, uniquement déclaré
@@ -49,14 +50,21 @@ natives (cf. [`docs/specs-search-multi-backend.md`](docs/specs-search-multi-back
   - Raison : déjà déclarée hors v1 pour le prototype ; non confirmée pour
     `search_proxy`. Sans elle, la comparaison entre moteurs reste
     qualitative. À réintégrer uniquement sur accord explicite.
-- **Choix du moteur dans une UI (UI dédiée à `search_proxy`)** — *repoussé* (2026-11-27).
-  - Contexte : l'UI de recherche (`search_ui`, :5001) ne parle qu'au
-    `search_api`, propre à ES ; OpenSearch n'est joignable que par la CLI
-    `python -m themes.search_proxy`. Option envisagée : une petite UI
-    `search_proxy` (sélection des moteurs, résultats côte à côte par mode,
-    latence, recouvrement), sans toucher au `search_api`.
-  - Raison : « pas maintenant » (utilisateur). Aucun lot de la spec ne la
-    prévoit ; à placer avant ou après le lot 3 (Solr) le moment venu.
+- **Sous-commande CLI `search-proxy rag`** (ancien lot 4 « RAG multi-moteurs ») — *repoussée* (2026-11-29).
+  - Contexte : plan du lot 4 abandonné au profit de la page `/compare`, qui
+    lance le RAG sur chaque liste de résultats (spec §4.3).
+  - Raison : « le RAG multimoteur n'est pas une priorité » (utilisateur).
+    `themes/search_proxy/rag.py` (`build_passages`) est réutilisable tel quel
+    pour une CLI (`--system-prompt-file docs/rag-test.txt`).
+- **Filtres et facettes dans `/compare`** — *écartés* (2026-11-29).
+  - Raison : `SearchBackend.search` ne prend pas de filtres (la spec §4 les
+    prévoyait) ; les ajouter demande une traduction par moteur (terms ES/OS,
+    `fq` Solr). Hors du besoin exprimé (comparer approches et moteurs).
+- **Correspondance sémantique et debug de requête native dans `/compare`** — *écartés* (2026-11-29).
+  - Raison : la correspondance sémantique (`semantic_snippets`,
+    `/api/mark-semantic`) et le debug par étapes sont propres au prototype
+    ES ; les autres moteurs n'ont pas d'équivalent direct. La page ES `/`
+    les garde.
 - **Rappel kNN des trois moteurs face à une recherche exhaustive** — *en attente* (2026-11-27).
   - Contexte : après l'alignement de la file de candidats kNN de Solr
     (`topK = 3 × k`, cf. §7 de

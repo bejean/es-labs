@@ -20,6 +20,7 @@ hybride RRF natif (`/hybrid`, CombinedQuerySearchHandler). Le rerank
 cross-encoder n'existe pas dans Solr : fallback applicatif, appel direct de
 TEI `/rerank` sur `rerank_text` (même champ, même calcul que l'ES).
 """
+import fnmatch
 import json
 import os
 import re
@@ -194,6 +195,11 @@ class SolrBackend(SearchBackend):
         resp = self.http.request("GET", f"/{index}/get?{q}")
         return {d["id"]: d for d in resp["response"]["docs"]}
 
+    def indices(self, pattern: str) -> List[str]:
+        """Cores existants dont le nom correspond à `pattern` (un core = un index)."""
+        status = self.http.request("GET", "/admin/cores?action=STATUS&indexInfo=false&wt=json")
+        return sorted(c for c in status["status"] if fnmatch.fnmatch(c, pattern))
+
     # ---------- search ----------
 
     def _vector_query(self, query: str, k: int) -> Dict[str, Any]:
@@ -223,11 +229,12 @@ class SolrBackend(SearchBackend):
         rerank = mode.endswith("_rerank")
         rr_window = rerank_window(size)
         fl = FL + (",rerank_text" if rerank else "")
-        if mode in ("bm25", "bm25_rerank", "semantic"):
+        if mode in ("bm25", "bm25_rerank", "semantic", "semantic_rerank"):
             fetch = rr_window if rerank else size
-            q = self._vector_query(query, size) if mode == "semantic" else BEST_FIELDS
+            vector = mode.startswith("semantic")
+            q = self._vector_query(query, fetch) if vector else BEST_FIELDS
             body = {"query": q, "limit": fetch, "fields": fl.split(","),
-                    "params": self._chunk_params(query, size) if mode == "semantic" else {"sp_q": query}}
+                    "params": self._chunk_params(query, fetch) if vector else {"sp_q": query}}
             resp = self.http.request("POST", f"/{index}/select?wt=json", body)
         else:  # hybrid, hybrid_rerank — RRF natif. Chaque sous-requête rend `limit`
             # documents : `limit` sert donc de fenêtre RRF (rank_window_size côté ES).
