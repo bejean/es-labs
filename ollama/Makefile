@@ -55,8 +55,8 @@ down: ## Stop all profiles
 reset: ## Stop all profiles + delete volumes
 	$(COMPOSE) --profile ollama --profile vllm --profile llamacpp down -v
 
-push-to-remote: ## Rsync this dir to OLLAMA_USER@OLLAMA_HOST
-	rsync -avz --progress ./ $(OLLAMA_USER)@$(OLLAMA_HOST):$(OLLAMA_DEST)/
+push-to-remote: ## Rsync this dir to OLLAMA_USER@OLLAMA_HOST (never .env: each host keeps its own)
+	rsync -avz --progress --exclude=.env ./ $(OLLAMA_USER)@$(OLLAMA_HOST):$(OLLAMA_DEST)/
 
 ##@ Ollama
 ollama-up: ## Start Ollama (GPU) + Open WebUI + auto-pull + tei-embed (CPU) — search mode
