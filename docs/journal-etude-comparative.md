@@ -1,0 +1,97 @@
+# Journal de l'étude comparative Elasticsearch / OpenSearch / Solr
+
+> Journal de bord des lots `search_proxy` et de l'infrastructure qui les
+> sert. Il sert de matière première à l'étude comparative et aux articles de
+> blog. Règle de tenue consignée dans `CLAUDE.md`.
+
+## Ce qui va où (aucun doublon)
+
+| Sujet | Où il est décrit | Dans ce journal |
+|---|---|---|
+| Écart de comportement entre moteurs, y compris son contournement et son implémentation | [`search-proxy-ecarts-moteurs.md`](search-proxy-ecarts-moteurs.md), qui fait autorité | une ligne datée : titre + lien §n |
+| Problème qui ne tient pas aux moteurs (infra, outillage, environnement) et sa résolution | **ici uniquement** | entrée complète |
+| Architecture, lots, résultats chiffrés | [`specs-search-multi-backend.md`](specs-search-multi-backend.md) | rien |
+
+Un sujet traité ailleurs n'est jamais résumé ici : le lien suffit. Si une
+entrée d'infra révèle un écart entre moteurs, l'écart part dans le document
+des écarts et l'entrée y renvoie.
+
+## Chronologie
+
+Plus récent en haut. Type : **écart** (renvoi) ou **infra** (entrée
+complète ci-dessous).
+
+| Date | Lot | Sujet | Type | Où |
+|---|---|---|---|---|
+| 2026-11-29 | 4 | `tei-rerank` limité à 32 textes par appel (fenêtres de rerank > 32 en 422) | écart | [écarts §12](search-proxy-ecarts-moteurs.md#12-rerank--latence-de-les) |
+| 2026-11-29 | 4 | Rerank ES ≈ 100× plus lent : nœuds ML sur CPU seulement, passage par TEI externe | écart | [écarts §12](search-proxy-ecarts-moteurs.md#12-rerank--latence-de-les) |
+| 2026-11-29 | 4 | Licence ES d'essai, échéance 2026-12-27 ; GPU réservé au service managé | écart | [écarts §18](search-proxy-ecarts-moteurs.md#18-licence-elasticsearch) |
+| 2026-11-29 | — | Image TEI GPU incompatible avec la carte de laumou | infra | [ci-dessous](#2026-11-29--image-tei-gpu-incompatible-avec-laumou) |
+| 2026-11-29 | — | Mode tout-GPU llama.cpp + TEI sur une carte de 16 Go | infra | [ci-dessous](#2026-11-29--mode-tout-gpu-llamacpp--tei-sur-16-go) |
+| 2026-11-29 | — | Modèle llama.cpp introuvable, téléchargement en faux succès | infra | [ci-dessous](#2026-11-29--modèle-llamacpp-introuvable-téléchargement-en-faux-succès) |
+| 2026-11-29 | 4 | `semantic_rerank` : le rerank ne réaligne pas le sémantique | écart | [écarts §10](search-proxy-ecarts-moteurs.md#10-rerank--pas-de-cross-encoder-dans-solr) |
+| 2026-11-29 | 4 | Fallbacks Solr de `search_api` toujours dirigés vers le TEI local | infra | [ci-dessous](#2026-11-29--fallbacks-solr-de-search_api-dirigés-vers-le-tei-local) |
+| 2026-11-27 | 3 | Pas de découpage en chunks dans Solr : variante `solr-chunks` | écart | [écarts §5](search-proxy-ecarts-moteurs.md#5-sémantique--découpage-en-chunks) |
+| 2026-11-27 | 3 | Pas de cross-encoder dans Solr : rerank applicatif | écart | [écarts §10](search-proxy-ecarts-moteurs.md#10-rerank--pas-de-cross-encoder-dans-solr) |
+| 2026-11-27 | 3 | HNSW approximatif, segmentation, file kNN Solr alignée | écart | [écarts §7](search-proxy-ecarts-moteurs.md#7-sémantique--hnsw-approximatif-et-segmentation-de-lindex-lucene) |
+| 2026-11-27 | 3 | Model store Solr perdu au redémarrage et autres pièges Solr | écart | [écarts §16](search-proxy-ecarts-moteurs.md#16-configuration--solr-et-le-module-language-models) |
+| 2026-11-27 | 3 | Score RRF faux dans Solr | écart | [écarts §9](search-proxy-ecarts-moteurs.md#9-hybride--score-rrf-faux-dans-solr) |
+| 2026-11-27 | 2 | BM25 : combinaison des champs, documents supprimés, scores ×2,2 | écart | [écarts §1 à §3](search-proxy-ecarts-moteurs.md#1-bm25--requête-centrée-sur-les-termes-ou-sur-les-champs) |
+| 2026-11-27 | 2 | Connecteurs OpenSearch, création d'index `semantic` | écart | [écarts §14, §15](search-proxy-ecarts-moteurs.md#14-ingestion--création-dindex-opensearch) |
+| 2026-11-27 | 1-2 | Coût des appels d'inférence à l'ingestion | écart | [écarts §13](search-proxy-ecarts-moteurs.md#13-ingestion--coût-des-appels-dinférence) |
+
+## Entrées infra
+
+Modèle :
+
+```markdown
+### AAAA-MM-JJ — Titre court
+- **Constat** : symptôme, mesure ou message d'erreur.
+- **Cause** : vérifiée ou supposée (le dire).
+- **Résolution** : ce qui a été fait.
+- **Implémentation** : fichiers, cibles make, réglages.
+```
+
+### 2026-11-29 — Image TEI GPU incompatible avec laumou
+- **Constat** : `tei-embed` et `tei-rerank` ne démarrent pas sur laumou :
+  « Runtime compute cap 120 is not compatible with compile time compute
+  cap 75 ».
+- **Cause** : vérifiée. L'image `turing-1.9` (compute capability 7.5, carte
+  8 Go du poste) avait été recopiée sur laumou (RTX 5060 Ti, Blackwell,
+  12.0) avec le `.env` par `push-to-remote`.
+- **Résolution** : `TEI_IMAGE_GPU=…:120-1.9` dans le `.env` de laumou ; le
+  `.env` n'est plus envoyé (chaque machine garde le sien) ; aperçu de ce que
+  le push écraserait.
+- **Implémentation** : `ollama/Makefile` (`push-to-remote --exclude=.env`,
+  cible `diff-remote` ; rsync marque un envoi par `<`).
+
+### 2026-11-29 — Mode tout-GPU llama.cpp + TEI sur 16 Go
+- **Constat** : sur laumou, alterner mode indexation (TEI sur GPU) et mode
+  recherche (LLM sur GPU) est inutile : gemma-3-4b et les deux TEI tiennent
+  ensemble.
+- **Résolution** : `LLAMACPP_TEI_GPU=1` fait lancer par `make llamacpp-up`
+  llama.cpp, `tei-embed` et `tei-rerank` sur le GPU ;
+  `TEI_MAX_BATCH_TOKENS ≤ 65536` pour partager la carte.
+- **Implémentation** : `ollama/Makefile`,
+  `ollama/docker-compose.embed-gpu.yml` (bloc GPU `tei-rerank`),
+  `ollama/.env.example`, `ollama/README.md`.
+
+### 2026-11-29 — Modèle llama.cpp introuvable, téléchargement en faux succès
+- **Constat** : « model file not found » au démarrage de llama.cpp ;
+  `llamacpp-pull` affichait « download complete » après un 404.
+- **Cause** : vérifiée. Dépôt Hugging Face inexistant dans le `.env`
+  (`Gemma3/gemma-3-4b-it-Q4_K_M`) ; le script, lancé par `bash script.sh`,
+  ignorait le `-e` du shebang.
+- **Résolution** : dépôt `ggml-org/gemma-3-4b-it-GGUF` ; échec explicite du
+  script.
+- **Implémentation** : `ollama/scripts/download-llamacpp.sh`
+  (`set -euo pipefail`), `.env`.
+
+### 2026-11-29 — Fallbacks Solr de `search_api` dirigés vers le TEI local
+- **Constat** : avec l'inférence basculée sur laumou, le rerank et
+  l'embedding faits par l'application pour Solr appelaient encore le TEI de
+  l'hôte local.
+- **Résolution** : passer par l'alias `infer-host`, comme les endpoints ES
+  et les connecteurs OpenSearch.
+- **Implémentation** : `docker-compose.yml`, service `search_api` :
+  `TEI_EMBED_URL` / `TEI_RERANK_URL` = `http://infer-host:809x`.

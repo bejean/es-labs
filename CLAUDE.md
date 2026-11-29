@@ -26,6 +26,27 @@ See [`README.md`](README.md) (Components + Project structure) for the
 authoritative breakdown of modules, blueprints, scripts and shared
 infrastructure across both families.
 
+## Journal de l'étude comparative
+
+Le but des lots `search_proxy` est de produire une étude comparative
+Elasticsearch / OpenSearch / Solr et des articles de blog. Pendant toute
+implémentation, consigner dans le même lot de modifications que le code :
+- les problèmes rencontrés et comment ils ont été résolus ;
+- les différences de comportement entre les trois moteurs ;
+- les contournements et la façon dont ils sont implémentés (fichiers,
+  cibles make, réglages). Exemples : nœuds ML de l'ES sur CPU seulement,
+  d'où l'appel à un service d'inférence externe (TEI) ; limites de Solr qui
+  imposent la variante `solr-chunks`.
+
+Chaque information n'est écrite qu'à un seul endroit, sans doublon :
+- **écart entre moteurs** (constat, cause, contournement, implémentation,
+  impossibilités) : uniquement dans
+  [`docs/search-proxy-ecarts-moteurs.md`](docs/search-proxy-ecarts-moteurs.md),
+  plus une ligne datée (titre + lien §n) dans la chronologie de
+  [`docs/journal-etude-comparative.md`](docs/journal-etude-comparative.md) ;
+- **problème hors moteurs** (infra, outillage, environnement) : entrée
+  complète uniquement dans le journal.
+
 ## Accès aux services des stacks docker
 
 - Pour acceder à un service, tu dois passer par le host docker host.docker.internal

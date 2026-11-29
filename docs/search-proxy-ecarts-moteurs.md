@@ -7,6 +7,8 @@
 > impossible. Ce document fait autorité sur les écarts ; il sert de matière à
 > la synthèse finale et à un article de blog. Il est complété à chaque lot.
 >
+> Récit daté des problèmes et contournements, lot par lot :
+> [`journal-etude-comparative.md`](journal-etude-comparative.md).
 > Contexte, architecture et résultats chiffrés par lot :
 > [`specs-search-multi-backend.md`](specs-search-multi-backend.md).
 > Dernière mise à jour : 2026-11-28 (lots 1 à 3, mesure HNSW et segments, file kNN Solr alignée, file kNN par segment de Lucene 10 et cycle de vie des segments Solr).
@@ -173,6 +175,10 @@
   recherche approchée (§7). Une seule requête ne suffit pas à conclure.
 - **Impossible** : découpage par phrase dans OpenSearch ; découpage et
   vectorisation de chunks dans Solr sans code applicatif.
+- **Implémentation** : moteur `solr-chunks` de
+  `themes/search_proxy/backends/solr.py` (`chunk_text`, vectorisation TEI par
+  lots, chunks en documents enfants, requête `knn_text_to_vector` +
+  `childrenOf`).
 
 ## 6. Sémantique : quantification des vecteurs
 
@@ -526,6 +532,10 @@ l'approximation. Objectif et méthode : [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)
   passe tel quel au reranker. En `bm25_rerank` et `hybrid_rerank`, la part
   lexicale du pool, identique, compense. Une seule requête : indicatif.
 - **Impossible** : rerank cross-encoder exécuté par Solr lui-même.
+- **Implémentation** : rerank applicatif `_rerank` de
+  `themes/search_proxy/backends/solr.py` (signalé `fallback=True`) ;
+  `semantic_rerank` : `themes/semantic_search/modules/nlp_semantic_search/semantic_rerank.py`
+  (ES), branches `semantic_rerank` des adaptateurs OpenSearch et Solr.
 
 ## 11. Rerank : texte soumis au reranker
 
@@ -562,6 +572,12 @@ l'approximation. Objectif et méthode : [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)
   appel (422) ; la fenêtre de rerank monte à 100 documents à partir de
   34 résultats demandés, pour les trois moteurs. `--max-client-batch-size 100`
   dans `ollama/docker-compose.yml`.
+- **Implémentation** : `elasticsearch/inference-endpoints/rerank-{fr,en}.json`
+  (service `hugging_face`, `http://infer-host:8091/rerank`) ; cible
+  `make crawl-setup-rerank` (DELETE puis PUT : le type de service ne se
+  modifie pas en place), qui remplace `crawl-setup-rerank-fr` ; `rerank-en`
+  retiré de `setup-semantic-stack.sh`. Même schéma que l'embedding `bge-m3`
+  (service `openai` → TEI).
 
 ## 13. Ingestion : coût des appels d'inférence
 

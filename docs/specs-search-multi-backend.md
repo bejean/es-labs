@@ -120,8 +120,22 @@ que des ajouts (router `/api/proxy/*`, retriever `semantic_rerank`, §4.3).
   (`generate_answer`, `resolve_model`, `resources/rag_config.yaml`) ; seul
   le chargement des passages passe par `backend.fetch`
   (`themes/search_proxy/rag.py`, `build_passages`). Disponible dans la page
-  `/compare` (§4.3) ; la sous-commande CLI `rag` est repoussée
-  ([`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)).
+  `/compare` (§4.3), où chaque colonne de résultats a son bouton RAG.
+- **Sous-commande CLI `rag`** (repoussée, voir
+  [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)) : comparer les **réponses
+  générées**, pas seulement les classements, en lot et de façon
+  reproductible, sans passer par l'UI. Pour chaque question (argument ou
+  `--queries-file`) et chaque moteur de `--engine es,os,solr`, elle
+  enchaînerait : recherche dans le mode demandé (`--mode hybrid_rerank`…),
+  texte complet des N premiers résultats (`backend.fetch`), passages
+  numérotés (`build_passages`), génération par `generate_answer` avec le
+  prompt choisi (`--system-prompt-file docs/rag-test.txt`) ; puis afficherait
+  côte à côte, par moteur, la réponse, les sources citées et les latences.
+  C'est la version scriptable du bouton RAG de `/compare` : mêmes étapes,
+  même code, mais sur un jeu de questions entier, pour constituer un corpus
+  de réponses à comparer ou à évaluer. Reste à écrire : la sous-commande
+  dans `themes/search_proxy/cli.py` et son affichage ; `build_passages` est
+  déjà prêt et testé.
 - **CLI** : `search-proxy setup|ingest|query|compare --engine es,os,solr --mode …`,
   sortie côte à côte (top-k, scores, latences, marqueurs de fallback).
 - **Infra** : `make up-dev-proxy` / `up-prod-proxy` ; `make down`, `ps`,
@@ -295,7 +309,7 @@ dans l'UI, pas un RAG multi-moteurs en CLI. Décisions : router monté dans le
     `_rag_shared.js.html`).
 - **Hors lot 4** (cf. [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)) : filtres et
   facettes multi-moteurs, correspondance sémantique et debug de requête
-  native dans `/compare`, sous-commande CLI `rag`.
+  native dans `/compare`, sous-commande CLI `rag` (objet décrit au §4).
 
 ## 5. Lots
 
@@ -305,7 +319,7 @@ dans l'UI, pas un RAG multi-moteurs en CLI. Décisions : router monté dans le
 | 1 | POC de faisabilité native, go/no-go par brique (§5.1) | **fait** (2026-11-27) |
 | 2 | Interface `SearchBackend` + adaptateurs ES et OpenSearch + CLI `query` / `compare` | **fait** (2026-11-27), §4.1 et §5.2 |
 | 3 | Adaptateur Solr 10.1 (+ fallbacks déclarés) | **fait** (2026-11-27), §4.2 et §5.3 |
-| 4 | UI de comparaison multi-moteurs (`/compare`), mode `semantic_rerank`, RAG par liste de résultats | **fait** (2026-11-29), §4.3 et §5.4 ; la sous-commande CLI `rag` est repoussée ([`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)) |
+| 4 | UI de comparaison multi-moteurs (`/compare`), mode `semantic_rerank`, RAG par liste de résultats | **fait** (2026-11-29), §4.3 et §5.4 ; la sous-commande CLI `rag` (§4) est repoussée ([`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)) |
 | 5 | Évaluation quantitative (qrels, nDCG@10, recall) | **hors périmètre**, voir [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md) ; à réintégrer seulement sur accord explicite |
 
 **Prochaine étape :** aucun lot planifié. Le lot 5 reste hors périmètre ;
@@ -445,7 +459,9 @@ premier passage) et restent à vérifier.
 Les causes de chaque écart, les solutions essayées et ce qui reste
 impossible sont consignés dans
 [`search-proxy-ecarts-moteurs.md`](search-proxy-ecarts-moteurs.md), qui fait
-autorité sur ce sujet.
+autorité sur ce sujet. Le récit daté des problèmes, écarts et contournements,
+lot par lot, est tenu dans
+[`journal-etude-comparative.md`](journal-etude-comparative.md).
 
 ### 5.4 Résultats du lot 4
 

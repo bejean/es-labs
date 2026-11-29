@@ -51,6 +51,7 @@ natives (cf. [`docs/specs-search-multi-backend.md`](docs/specs-search-multi-back
     `search_proxy`. Sans elle, la comparaison entre moteurs reste
     qualitative. À réintégrer uniquement sur accord explicite.
 - **Sous-commande CLI `search-proxy rag`** (ancien lot 4 « RAG multi-moteurs ») — *repoussée* (2026-11-29).
+  - Objet : décrit dans [`docs/specs-search-multi-backend.md`](docs/specs-search-multi-backend.md) §4 (comparer en lot les réponses RAG des moteurs, version scriptable du bouton RAG de `/compare`).
   - Contexte : plan du lot 4 abandonné au profit de la page `/compare`, qui
     lance le RAG sur chaque liste de résultats (spec §4.3).
   - Raison : « le RAG multimoteur n'est pas une priorité » (utilisateur).
