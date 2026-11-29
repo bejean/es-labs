@@ -62,8 +62,8 @@ diff-remote: ## Dry-run of push-to-remote: files it would create / overwrite on 
 	@out=$$(rsync -nrlc --itemize-changes --delete --exclude=.env ./ $(OLLAMA_USER)@$(OLLAMA_HOST):$(OLLAMA_DEST)/) || exit $$?; \
 	printf '%s\n' "$$out" | awk '{ f = $$0; sub(/^[^ ]+ +/, "", f) } \
 	    /^\*deleting/ { print "  remote seul (conservé) : " f; next } \
-	    /^>f\+/       { print "  nouveau                : " f; next } \
-	    /^>f/         { print "  ÉCRASÉ                 : " f; n++ } \
+	    /^<f\+/       { print "  nouveau                : " f; next } \
+	    /^<f/         { print "  ÉCRASÉ                 : " f; n++ } \
 	    END { if (!n) print "  (aucun fichier distant ne serait écrasé)" }'
 
 ##@ Ollama
