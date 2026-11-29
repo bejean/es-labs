@@ -1,8 +1,22 @@
-# GPU override for the shared TEI embedder. Layered on docker-compose.yml by the
-# *-up-index targets to run tei-embed on the GPU (Turing image + device
-# reservation) for batch indexing. Search mode runs the base (CPU) config.
+# GPU override for the TEI services. Layered on docker-compose.yml:
+#   - by the *-up-index targets, which only (re)create tei-embed (--no-deps) on the
+#     GPU for batch indexing (tei-rerank is left as is);
+#   - by `make llamacpp-up` when LLAMACPP_TEI_GPU=1 (one ≥ 16 GB card, e.g. laumou):
+#     tei-embed AND tei-rerank on the GPU, next to llama.cpp, no index/search switch.
+# Without it (search mode) both run the base CPU config. Same image TEI_IMAGE_GPU
+# for both (turing-1.9 = RTX 20xx, 120-1.9 = Blackwell RTX 50xx).
 services:
   tei-embed:
+    image: ${TEI_IMAGE_GPU:-ghcr.io/huggingface/text-embeddings-inference:turing-1.9}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  tei-rerank:
     image: ${TEI_IMAGE_GPU:-ghcr.io/huggingface/text-embeddings-inference:turing-1.9}
     deploy:
       resources:

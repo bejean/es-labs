@@ -71,6 +71,10 @@ Elasticsearch. The stack runs on this machine or on a remote GPU host:
   - Solr text-to-vector.
 - **`tei-rerank`** (8091): BAAI/bge-reranker-v2-m3 cross-encoder, used by the
   OpenSearch rerank processor and as Solr's fallback.
+- llama.cpp is the preferred engine. On a 16 GB GPU host (`laumou`),
+  `LLAMACPP_TEI_GPU=1` makes `make -C ollama llamacpp-up` run llama.cpp and
+  both TEI services on the GPU at once (no index/search switch); see
+  [`ollama/README.md`](ollama/README.md).
 
 The main stack reaches it through the name **`infer-host`**. The `dns-infer`
 container resolves it either to the local Docker gateway or to the remote GPU

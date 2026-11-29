@@ -40,6 +40,8 @@
         .view-row strong { font-size: .85rem; color: var(--muted); min-width: 7.5rem; }
         .view-row label { font-size: .9rem; display: inline-flex; align-items: center; gap: .35rem; cursor: pointer; }
         .view-row label.off { color: var(--muted); }
+        .view-row[hidden] { display: none; }
+        .view-hint { font-size: .8rem; color: var(--muted); font-style: italic; }
         .view-switch { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
         .view-switch label { padding: .25rem .8rem; margin: 0; }
         .view-switch input { display: none; }
@@ -122,30 +124,39 @@
         <div class="view-row">
             <strong>Comparer :</strong>
             <span class="view-switch">
-                <label><input type="radio" name="view" value="by-engine" checked> Approches d'un moteur</label>
-                <label><input type="radio" name="view" value="by-approach"> Moteurs pour une approche</label>
+                <label><input type="radio" name="view" value="by-engine" checked> les approches d'un moteur</label>
+                <label><input type="radio" name="view" value="by-approach"> les moteurs sur une approche</label>
             </span>
-            <label title="Second étage cross-encoder bge-reranker-v2-m3 sur rerank_text"><input type="checkbox" id="rerank"> Rerank</label>
         </div>
         <div class="view-row" data-view="by-engine">
-            <strong>Moteur :</strong>
+            <span class="view-hint">Un seul moteur ; une colonne par approche cochée (bm25, semantic, hybrid côte à côte).</span>
+        </div>
+        <div class="view-row" data-view="by-engine">
+            <strong>Moteur testé :</strong>
             <span class="engine-choices" data-input="radio" data-name="engine-one"></span>
         </div>
         <div class="view-row" data-view="by-engine">
-            <strong>Approches :</strong>
+            <strong>Colonnes :</strong>
             <label><input type="checkbox" name="approach-many" value="bm25" checked> bm25</label>
             <label><input type="checkbox" name="approach-many" value="semantic" checked> semantic</label>
             <label><input type="checkbox" name="approach-many" value="hybrid" checked> hybrid</label>
         </div>
         <div class="view-row" data-view="by-approach" hidden>
-            <strong>Approche :</strong>
+            <span class="view-hint">Une seule approche ; une colonne par moteur coché (Elasticsearch, OpenSearch, Solr côte à côte).</span>
+        </div>
+        <div class="view-row" data-view="by-approach" hidden>
+            <strong>Approche testée :</strong>
             <label><input type="radio" name="approach-one" value="bm25"> bm25</label>
             <label><input type="radio" name="approach-one" value="semantic"> semantic</label>
             <label><input type="radio" name="approach-one" value="hybrid" checked> hybrid</label>
         </div>
         <div class="view-row" data-view="by-approach" hidden>
-            <strong>Moteurs :</strong>
+            <strong>Colonnes :</strong>
             <span class="engine-choices" data-input="checkbox" data-name="engine-many"></span>
+        </div>
+        <div class="view-row">
+            <strong>Option :</strong>
+            <label title="Second étage cross-encoder bge-reranker-v2-m3 sur rerank_text, appliqué à toutes les colonnes"><input type="checkbox" id="rerank"> Rerank des résultats (toutes les colonnes)</label>
         </div>
     </div>
 

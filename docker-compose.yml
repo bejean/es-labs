@@ -172,6 +172,10 @@ services:
       - ES_URL=${ES_HOST:-http://elasticsearch:9200}
       - OPENSEARCH_URL=http://opensearch:9200
       - SOLR_URL=http://solr:8983/solr
+      # Solr fallbacks done by the application (chunk embeddings, rerank): TEI via
+      # infer-host, so `make infer-local` / `make infer-remote` switch them too.
+      - TEI_EMBED_URL=http://infer-host:8090
+      - TEI_RERANK_URL=http://infer-host:8091
       - LLM_BASE_URL=${LLM_BASE_URL:-}
       - LLM_API_KEY=${LLM_API_KEY:-}
       - LLM_MODEL=${LLM_MODEL:-}

@@ -8,8 +8,13 @@
 #   llamacpp → llamacpp + open-webui-llamacpp              + tei-embed
 # Embedding CPU/GPU switch: `*-up` = search mode (tei-embed on CPU, GPU left to
 # generation); `*-up-index` = index mode (generation stopped, tei-embed on GPU).
+# llama.cpp only: LLAMACPP_TEI_GPU=1 (.env) → `llamacpp-up` runs everything at once,
+# tei-embed + tei-rerank on the GPU next to llama.cpp (≥ 16 GB card, e.g. laumou).
 COMPOSE = docker compose -f docker-compose.yml
 COMPOSE_EMBED_GPU = docker compose -f docker-compose.yml -f docker-compose.embed-gpu.yml
+# Per-machine llama.cpp all-GPU mode, read from .env (or `make llamacpp-up LLAMACPP_TEI_GPU=1`):
+# 1 → llamacpp-up also puts tei-embed + tei-rerank on the GPU (≥ 16 GB card, e.g. laumou).
+LLAMACPP_TEI_GPU ?= $(shell sed -n 's/^LLAMACPP_TEI_GPU=//p' .env 2>/dev/null | tail -1)
 MODEL  ?= llama3.2:3b
 VLLM_CONTAINER = $${PROJECT_NAME:-eslabs}-vllm
 VLLM_DIAG_IMAGE = $${VLLM_IMAGE:-vllm/vllm-openai:v0.13.0}
@@ -138,8 +143,9 @@ vllm-assert-config: ## Assert vLLM uses the repo wrapper/fix
 llamacpp_image_build: ## Build the custom llama.cpp image (+ hf CLI)
 	$(COMPOSE) --profile llamacpp build llamacpp
 
-llamacpp-up: ## Start llama.cpp (GPU) + Open WebUI + tei-embed (CPU) — search mode
-	$(COMPOSE) --profile llamacpp up -d --remove-orphans
+llamacpp-up: ## Start llama.cpp (GPU) + Open WebUI + tei-embed/tei-rerank (CPU, or GPU if LLAMACPP_TEI_GPU=1)
+	$(if $(filter 1,$(LLAMACPP_TEI_GPU)),$(COMPOSE_EMBED_GPU),$(COMPOSE)) --profile llamacpp up -d --remove-orphans
+	@echo "tei-embed / tei-rerank : $(if $(filter 1,$(LLAMACPP_TEI_GPU)),GPU (LLAMACPP_TEI_GPU=1),CPU (search mode ; index : make llamacpp-up-index))"
 
 llamacpp-up-index: ## Index mode : stop llama.cpp + Open WebUI, recreate tei-embed on GPU (waits for :8090)
 	$(COMPOSE) --profile llamacpp stop llamacpp open-webui-llamacpp

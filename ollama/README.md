@@ -249,6 +249,25 @@ make llamacpp-up                              # retour search : tei-embed repass
 The same `*-up` / `*-up-index` pair exists for the other profiles
 (`ollama-up` / `ollama-up-index`, `vllm-up` / `vllm-up-index`).
 
+**llama.cpp all-GPU mode (`LLAMACPP_TEI_GPU=1`).** llama.cpp is the preferred
+engine (Ollama is historical, vLLM for one-off tests; the three never run
+together). On a card that holds llama.cpp **and** both TEI services — 16 GB,
+e.g. `laumou` (RTX 5060 Ti, `TEI_IMAGE_GPU=…:120-1.9` Blackwell image) — set
+`LLAMACPP_TEI_GPU=1` in that machine's `ollama/.env`: `make llamacpp-up` then
+layers `docker-compose.embed-gpu.yml` and starts llama.cpp, Open WebUI,
+`tei-embed` **and** `tei-rerank`, both TEI on the GPU. No index/search switch:
+indexing, search, rerank and RAG all run at once. Keep `TEI_MAX_BATCH_TOKENS`
+≤ 65536 there, since TEI shares the card with llama.cpp. The local 8 GB card
+keeps `LLAMACPP_TEI_GPU=0` (default) and the `llamacpp-up` / `llamacpp-up-index`
+pair.
+
+| `make …` (llama.cpp) | llama.cpp | Open WebUI | `tei-embed` | `tei-rerank` |
+|---|---|---|---|---|
+| `llamacpp-up`, `LLAMACPP_TEI_GPU=0` | started (GPU) | started | CPU | CPU |
+| `llamacpp-up`, `LLAMACPP_TEI_GPU=1` | started (GPU) | started | **GPU** | **GPU** |
+| `llamacpp-up-index` | **stopped** | **stopped** | GPU (recreated) | unchanged |
+| `down` | stopped | stopped | stopped | stopped |
+
 The ES inference endpoint (`elasticsearch/inference-endpoints/bge-m3.json`,
 `host.docker.internal:8090/v1/embeddings`, 1024 dims) is **unchanged** — the URL
 is host:port based, not service-name based.

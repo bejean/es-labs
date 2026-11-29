@@ -269,11 +269,17 @@ dans l'UI, pas un RAG multi-moteurs en CLI. Décisions : router monté dans le
     400 (Solr créerait un core pour un nom inconnu).
   - Variables du `search_api` (compose) : `ES_URL` (= `ES_HOST`),
     `OPENSEARCH_URL=http://opensearch:9200`, `SOLR_URL=http://solr:8983/solr`
-    (noms de service `labs-net`) ; TEI reste joint par `host.docker.internal`.
+    (noms de service `labs-net`) ; `TEI_EMBED_URL=http://infer-host:8090` et
+    `TEI_RERANK_URL=http://infer-host:8091` pour les fallbacks Solr faits par
+    l'application (chunks, rerank) : ils suivent ainsi `make infer-local` /
+    `make infer-remote`, comme les moteurs. La CLI, lancée hors `labs-net`,
+    garde ses défauts `host.docker.internal` (à surcharger vers l'hôte GPU
+    distant, ex. `TEI_EMBED_URL=http://laumou:8090`).
 - **Page `/compare`** (`themes/semantic_search/web/templates/compare.html`,
   proxys Flask `/api/proxy/<nom>-proxy`) :
-  - deux vues : *Approches d'un moteur* (un moteur, colonnes bm25 / semantic
-    / hybrid) et *Moteurs pour une approche* (une approche, colonnes es / os
+  - deux vues : *Comparer les approches d'un moteur* (un moteur, colonnes
+    bm25 / semantic / hybrid) et *Comparer les moteurs sur une approche* (une
+    approche, colonnes es / os
     / solr, solr-chunks en option) ; case **Rerank** commune ;
   - index proposés : union des moteurs, ceux qui manquent sont indiqués ;
     une colonne dont le moteur n'a pas l'index ou est injoignable affiche
@@ -454,6 +460,17 @@ recouvre qu'à 12/20 (OS) et 8/20 (Solr) avec l'ES. Analyse :
 
 Latence observée dans la page : trois colonnes Solr rerankées en parallèle
 prennent 7 à 20 s, car les appels TEI `/rerank` (CPU) se sérialisent.
+
+**Corpus `franceinfo-fr`** (2026-11-29) : `data/output-clean/franceinfo-fr`
+(74 356 articles) ingéré dans OpenSearch et Solr sous
+`crawl-semantic-m3-fr-franceinfo-fr`, TEI `bge-m3` sur le GPU distant
+(`make infer-remote`, mode indexation), les deux ingestions en parallèle :
+OpenSearch en 24 min (`--batch-size 5`), Solr en 58 min (`--batch-size 10`,
+74 356 parents et 99 992 chunks enfants). L'index ES du même nom, plus
+ancien (73 756 documents), a été réingéré depuis le même dossier
+(`ingest --engine es --batch-size 5`, environ 33 min) : 74 356 documents
+dans les trois moteurs, mêmes totaux BM25 (9 347 sur « réforme des
+retraites manifestation ») et même top 5 au rang près.
 
 ## 6. Vérification prévue
 
