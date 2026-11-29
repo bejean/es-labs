@@ -1,7 +1,7 @@
 # Outil de test recherche vectorielle / sémantique / RAG multi-moteurs (`search_proxy`)
 
-> Statut : **lot 4 fait**, 2026-11-29 ; **lot 6 planifié** (corpus de
-> référence, §4.4), non commencé — page `/compare` de l'UI de recherche
+> Statut : **lot 4 fait**, 2026-11-29 ; **lots 6 et 7 planifiés** (corpus de
+> référence §4.4, `/compare` enrichi §4.5), non commencés — page `/compare` de l'UI de recherche
 > (approches d'un moteur ou moteurs pour une approche, rerank en option, RAG
 > par colonne), API `/api/proxy/*`, mode `semantic_rerank` (§4.3, §5.4).
 > Lot 3 : adaptateur Solr 10.1 en deux variantes,
@@ -308,9 +308,9 @@ dans l'UI, pas un RAG multi-moteurs en CLI. Décisions : router monté dans le
   - Options RAG, rendu des réponses et du debug : partials partagés avec la
     page `/` (`_rag_options.html`, `_rag_shared.css.html`,
     `_rag_shared.js.html`).
-- **Hors lot 4** (cf. [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)) : filtres et
-  facettes multi-moteurs, correspondance sémantique et debug de requête
-  native dans `/compare`, sous-commande CLI `rag` (objet décrit au §4).
+- **Hors lot 4** : filtres et debug de requête dans `/compare`, repris au
+  lot 7 (§4.5) ; correspondance sémantique dans `/compare` et sous-commande
+  CLI `rag` (objet décrit au §4), voir [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md).
 
 ### 4.4 Lot 6 (planifié, non commencé) : corpus de référence
 
@@ -381,12 +381,73 @@ consignés ici.
    `ingest` dans les quatre moteurs, TEI sur le GPU de laumou
    (`make -C ollama llamacpp-up`), tailles de lot des écarts §13. Repère :
    environ 2 h pour l'ancien franceinfo dans es/os/solr, `solr-chunks` en
-   plus. Puis `check` sur chaque index.
+   plus. Puis `check` sur chaque index. Ajouter avant cette étape le champ
+   rubrique `url_path_dir1` au schéma Solr (lot 7, §4.5, étape 2), pour ne
+   réingérer Solr qu'une fois.
 5. **Suppression des anciens index franceinfo**, après `check` et accord.
 6. **Documentation**, dans le même lot de modifications : résultats (§5.x),
    journal (`journal-etude-comparative.md`), README (corpus disponibles,
    commande `check`).
 
+### 4.5 Lot 7 (planifié, non commencé) : `/compare` enrichi depuis la page ES
+
+Objectif (demande du 2026-11-30) : reprendre dans `/compare` trois
+éléments de la page ES `/`, pour les trois moteurs. Ces éléments
+étaient écartés du lot 4 (filtres et facettes, debug de requête) ; ils
+sont réintégrés ici à la demande de l'utilisateur.
+
+**Besoins**
+
+1. **Présélection par auteur, rubrique et année de publication**, appliquée
+   à toutes les colonnes. La page ES filtre par `author`, `url_host` et
+   `years` ; la **rubrique** est nouvelle : champ `url_path_dir1` (ex.
+   `monde`, `economie` ; `international`, `africa` pour RFI).
+2. **Contrôle fin du rerank** : nombre de documents récupérés par le moteur
+   avant le rerank (fenêtre, aujourd'hui fixée à
+   `rerank_window(size) = min(100, max(20, 3 × size))`) et nombre de
+   résultats rendus (top n), réglables séparément.
+3. **Debug de chaque recherche**, par colonne : requête native envoyée au
+   moteur (DSL ES/OS, paramètres Solr), étapes (première étape, fusion,
+   rerank, appels TEI de l'application pour Solr), latences et tailles de
+   pool.
+
+**Étapes à réaliser**
+
+1. **Filtres dans les adaptateurs** : paramètre `filters` (`author`,
+   `section`, `years`) de `SearchBackend.search`, traduit par moteur :
+   clauses `filter` (`terms` sur `author.keyword` et `url_path_dir1.keyword`,
+   `range` sur `publication_date`) pour ES et OS, `fq` pour Solr.
+   Appliquer le filtre **avant** la recherche vectorielle dans les trois
+   moteurs (filtre `knn` ES, `filter` du `neural` OS, `fq` en pré-filtre du
+   kNN Solr), sinon le sémantique filtré rend moins de n résultats. Écart
+   de comportement à mesurer et consigner (écarts, journal).
+2. **Champ rubrique dans Solr** : `url_path_dir1` absent du schéma
+   (`solr/configsets/…/managed-schema`) et de `FIELDS`
+   (`themes/search_proxy/backends/solr.py`) ; l'ajouter impose de
+   réingérer Solr. À faire **avant l'ingestion du lot 6**, pour ne
+   réingérer qu'une fois.
+3. **Valeurs de présélection** : nouvel endpoint `/api/proxy/facets`
+   (auteurs, rubriques, années de l'index). Agrégations ES/OS, JSON facets
+   Solr. Sur un corpus identique, les trois moteurs doivent rendre les
+   mêmes comptes : à vérifier, ce qui complète `check` (lot 6).
+4. **Rerank paramétrable** : `rerank_window` optionnel dans
+   `/api/proxy/search` et dans les adaptateurs (défaut : la formule
+   actuelle ; plafond 100, limite `--max-client-batch-size` de
+   `tei-rerank`). Côté ES, le faire passer jusqu'aux retrievers du
+   prototype (`bm25_rerank`, `semantic_rerank`, `hybrid_rerank`), sans
+   changer le comportement de la page `/`.
+5. **Debug** : chaque adaptateur renvoie, sur demande (`debug=true`), la
+   requête native et ses étapes ; l'ES réutilise les `debug_steps` du
+   prototype. UI : bloc repliable par colonne, sur le modèle du debug RAG.
+6. **UI `/compare`** : listes de présélection (multi-choix), réglages
+   « documents avant rerank » et « résultats rendus », case debug.
+7. **Tests et documentation** : tests pytest de la traduction des filtres
+   par moteur ; spec, journal, écarts, `API_DOCUMENTATION.md`.
+
+**Point à trancher au lancement** : origine des valeurs de présélection
+(un moteur de référence, ou les trois avec signalement des différences).
+
+## 5. Lots
 ## 5. Lots
 
 | Lot | Contenu | Statut |
@@ -398,9 +459,10 @@ consignés ici.
 | 4 | UI de comparaison multi-moteurs (`/compare`), mode `semantic_rerank`, RAG par liste de résultats | **fait** (2026-11-29), §4.3 et §5.4 ; la sous-commande CLI `rag` (§4) est repoussée ([`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)) |
 | 5 | Évaluation quantitative (qrels, nDCG@10, recall) | **hors périmètre**, voir [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md) ; à réintégrer seulement sur accord explicite |
 | 6 | Corpus de référence identique dans les trois moteurs : franceinfo recrawlé et élargi, RFI English, contrôle `search-proxy check` | **planifié, non commencé** (choix du 2026-11-29), §4.4 |
+| 7 | `/compare` enrichi : présélection auteur / rubrique / année, rerank paramétrable (fenêtre et top n), debug par recherche | **planifié, non commencé** (2026-11-30), §4.5 ; champ rubrique Solr à ajouter avant l'ingestion du lot 6 |
 
-**Prochaine étape :** lot 6 (§4.4), lancement différé à la demande de
-l'utilisateur. Le lot 5 reste hors périmètre ; les pistes (phase
+**Prochaine étape :** lots 6 (§4.4) et 7 (§4.5), lancement différé à la
+demande de l'utilisateur. Le lot 5 reste hors périmètre ; les pistes (phase
 d'optimisation, rappel kNN) sont dans [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md).
 
 ### 5.1 Résultats du lot 1 (POC)

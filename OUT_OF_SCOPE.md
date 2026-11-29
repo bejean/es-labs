@@ -57,15 +57,13 @@ natives (cf. [`docs/specs-search-multi-backend.md`](docs/specs-search-multi-back
   - Raison : « le RAG multimoteur n'est pas une priorité » (utilisateur).
     `themes/search_proxy/rag.py` (`build_passages`) est réutilisable tel quel
     pour une CLI (`--system-prompt-file docs/rag-test.txt`).
-- **Filtres et facettes dans `/compare`** — *écartés* (2026-11-29).
-  - Raison : `SearchBackend.search` ne prend pas de filtres (la spec §4 les
-    prévoyait) ; les ajouter demande une traduction par moteur (terms ES/OS,
-    `fq` Solr). Hors du besoin exprimé (comparer approches et moteurs).
-- **Correspondance sémantique et debug de requête native dans `/compare`** — *écartés* (2026-11-29).
+- **Correspondance sémantique dans `/compare`** — *écartée* (2026-11-29).
   - Raison : la correspondance sémantique (`semantic_snippets`,
-    `/api/mark-semantic`) et le debug par étapes sont propres au prototype
-    ES ; les autres moteurs n'ont pas d'équivalent direct. La page ES `/`
-    les garde.
+    `/api/mark-semantic`) est propre au prototype ES ; les autres moteurs
+    n'ont pas d'équivalent direct. La page ES `/` la garde.
+  - Note (2026-11-30) : les filtres et le debug de requête, écartés en même
+    temps, sont réintégrés au lot 7
+    ([`docs/specs-search-multi-backend.md`](docs/specs-search-multi-backend.md) §4.5).
 - **Rappel kNN des trois moteurs face à une recherche exhaustive** — *en attente* (2026-11-27).
   - Contexte : après l'alignement de la file de candidats kNN de Solr
     (`topK = 3 × k`, cf. §7 de
