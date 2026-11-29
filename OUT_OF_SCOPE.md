@@ -201,3 +201,28 @@ Configuration de référence : `docs/specs-plan-prototype-blog-search.md` §3
       candidats font en moyenne pire que sans reranker ; après BM25, 100
       candidats réduisent les erreurs d'environ 21 %. Mesures faites avec le
       reranker Jina, transposition à `bge-reranker-v2-m3` à vérifier.
+
+## Corpus de référence, lot 6 (2026-11-29)
+
+Contexte : planification du lot 6 de `search_proxy` (corpus à jour,
+identique dans les trois moteurs ; choix retenus dans
+[`docs/specs-search-multi-backend.md`](docs/specs-search-multi-backend.md) §4.4).
+
+- **France 24 English comme source anglaise** — *écartée*.
+  - Raison : le pare-feu de France Médias Monde répond 403 « Access denied »
+    aux clients automatisés, alors que le `robots.txt` autorise tout. Pas de
+    contournement du blocage.
+- **BBC News, The Guardian, NPR, DW, Euronews** — *non retenues* au profit de
+  RFI English.
+  - Raison : BBC, `robots.txt` très restrictif et HTML plus variable ;
+    Guardian, l'API Content (clé développeur) imposerait un chemin
+    d'ingestion différent du crawler, donc un format moins homogène ; NPR,
+    DW, Euronews, lignes éditoriales plus éloignées de franceinfo. AP News
+    bloque (403).
+- **Corpus RFI bilingue parallèle (RFI FR + RFI EN)** — *écarté* (idée).
+  - Raison : non demandé ; le corpus FR reste franceinfo. À reprendre si
+    l'étude veut comparer FR et EN à source égale.
+- **Mise à jour incrémentale de franceinfo, ou fenêtre de dates** —
+  *écartées* au profit d'un recrawl complet figé.
+  - Raison : un corpus daté et figé est reproductible ; l'incrémental
+    mélange deux dates de crawl, la fenêtre perd la profondeur historique.

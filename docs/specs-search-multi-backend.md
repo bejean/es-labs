@@ -1,6 +1,7 @@
 # Outil de test recherche vectorielle / sémantique / RAG multi-moteurs (`search_proxy`)
 
-> Statut : **lot 4 fait**, 2026-11-29 — page `/compare` de l'UI de recherche
+> Statut : **lot 4 fait**, 2026-11-29 ; **lot 6 planifié** (corpus de
+> référence, §4.4), non commencé — page `/compare` de l'UI de recherche
 > (approches d'un moteur ou moteurs pour une approche, rerank en option, RAG
 > par colonne), API `/api/proxy/*`, mode `semantic_rerank` (§4.3, §5.4).
 > Lot 3 : adaptateur Solr 10.1 en deux variantes,
@@ -311,6 +312,81 @@ dans l'UI, pas un RAG multi-moteurs en CLI. Décisions : router monté dans le
   facettes multi-moteurs, correspondance sémantique et debug de requête
   native dans `/compare`, sous-commande CLI `rag` (objet décrit au §4).
 
+### 4.4 Lot 6 (planifié, non commencé) : corpus de référence
+
+Objectif (demande du 2026-11-29) : disposer d'un corpus à jour, plus
+complet et **strictement identique** dans les trois moteurs, en français et
+en anglais. Le lancement est différé : seuls les choix et les étapes sont
+consignés ici.
+
+**Choix faits (2026-11-29)**
+
+- **Blog Elastic** : inchangé (`elastic-blog-fr`, index
+  `crawl-semantic-m3-fr-elastic-blog-fr`).
+- **franceinfo** : **recrawl complet figé** dans un dossier daté
+  (`franceinfo-fr-AAAA-MM`), qui remplace l'ancien corpus (74 356 articles
+  crawlés en juin 2026, publiés de 2019 à 2026). Pas d'ajout incrémental ni
+  de fenêtre de dates.
+- **Rubriques franceinfo** : les 7 actuelles (monde, politique, economie,
+  environnement, sports, culture, sciences) plus `societe`, `faits-divers`,
+  `sante`, `internet` et `france` ; URL de départ ajoutée pour `economie`,
+  qui n'en avait pas. Les cinq rubriques répondent 200 au User-Agent du
+  crawler (vérifié le 2026-11-29).
+- **Source anglaise : RFI English** (`https://www.rfi.fr/en/`), radio
+  publique internationale du groupe France Médias Monde, ligne éditoriale
+  proche de franceinfo. `robots.txt` ouvert, 200 au User-Agent du crawler.
+  Rubriques : `international`, `france`, `africa`, `culture`, `sport`,
+  `environment`, `science-technology`, `business` ; podcasts, vidéos et
+  contenus sponsorisés exclus. Sélecteurs relevés : corps
+  `.t-content__body`, auteurs `.t-content__authors`, date
+  `.m-pub-dates__date time` (attribut `datetime` ISO). Volume inconnu,
+  probablement inférieur à franceinfo. Sources non retenues :
+  [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md).
+- **Moteurs** : `es`, `os`, `solr` **et `solr-chunks`** (sans lui, la
+  comparaison sémantique avec Solr n'est pas équitable, écarts §5).
+- **Identité garantie par un contrôle automatique** : nouvelle
+  sous-commande `search-proxy check` (étape 3).
+- **Index versionnés** : `crawl-semantic-m3-fr-franceinfo-fr-AAAA-MM` et
+  `crawl-semantic-m3-en-rfi-en-AAAA-MM` ; ils correspondent aux motifs
+  existants, donc `/compare` les liste sans changement. Les anciens index
+  franceinfo ne sont supprimés qu'après le contrôle et sur accord explicite.
+- **Numérotation** : lot 6, le numéro 5 désignant déjà l'évaluation (hors
+  périmètre).
+
+**Étapes à réaliser**
+
+1. **Configurations de crawl** : mettre à jour
+   `crawler/config/crawl-france-info-fr.yml` (URL de départ, règles de
+   crawl et d'extraction des nouvelles rubriques, `output_dir` daté) ; créer
+   `crawler/config/crawl-rfi-en.yml`. Valider l'extraction par
+   `make crawl-test-url` sur quelques articles de chaque site, en vérifiant
+   que `shared/post_process/crawler_post_process.py` lit la date RFI
+   (analyse de dates pensée pour le français).
+2. **Crawl et post-traitement** (plusieurs heures, en arrière-plan) :
+   `data/output/{franceinfo-fr,rfi-en}-AAAA-MM`, puis
+   `make crawl-post-process` vers `data/output-clean/…-AAAA-MM`. Ce
+   dossier nettoyé est le corpus figé : on ne le modifie plus, les quatre
+   moteurs ingèrent les mêmes fichiers. Consigner volumes et répartition
+   (années, rubriques).
+3. **Sous-commande `search-proxy check`** :
+   `check --engine es,os,solr,solr-chunks --index … [--input dossier]`
+   compare, par moteur, le nombre de documents et l'ensemble des id, entre
+   moteurs et avec le dossier source ; liste les id manquants ou en trop ;
+   code de sortie 1 en cas d'écart. Nouvelle méthode `ids(index)` de
+   `SearchBackend` : scroll trié `_doc` (ES, OS), `cursorMark` trié par
+   `id` (Solr), documents parents seuls pour `solr-chunks`. Tests pytest de
+   la comparaison avec un faux backend.
+4. **Ingestion** : `setup --lang en` pour OpenSearch (les templates m3 EN de
+   l'ES existent ; le core Solr tire la langue du nom d'index), puis
+   `ingest` dans les quatre moteurs, TEI sur le GPU de laumou
+   (`make -C ollama llamacpp-up`), tailles de lot des écarts §13. Repère :
+   environ 2 h pour l'ancien franceinfo dans es/os/solr, `solr-chunks` en
+   plus. Puis `check` sur chaque index.
+5. **Suppression des anciens index franceinfo**, après `check` et accord.
+6. **Documentation**, dans le même lot de modifications : résultats (§5.x),
+   journal (`journal-etude-comparative.md`), README (corpus disponibles,
+   commande `check`).
+
 ## 5. Lots
 
 | Lot | Contenu | Statut |
@@ -321,10 +397,11 @@ dans l'UI, pas un RAG multi-moteurs en CLI. Décisions : router monté dans le
 | 3 | Adaptateur Solr 10.1 (+ fallbacks déclarés) | **fait** (2026-11-27), §4.2 et §5.3 |
 | 4 | UI de comparaison multi-moteurs (`/compare`), mode `semantic_rerank`, RAG par liste de résultats | **fait** (2026-11-29), §4.3 et §5.4 ; la sous-commande CLI `rag` (§4) est repoussée ([`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)) |
 | 5 | Évaluation quantitative (qrels, nDCG@10, recall) | **hors périmètre**, voir [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md) ; à réintégrer seulement sur accord explicite |
+| 6 | Corpus de référence identique dans les trois moteurs : franceinfo recrawlé et élargi, RFI English, contrôle `search-proxy check` | **planifié, non commencé** (choix du 2026-11-29), §4.4 |
 
-**Prochaine étape :** aucun lot planifié. Le lot 5 reste hors périmètre ;
-les pistes (phase d'optimisation, rappel kNN) sont dans
-[`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md).
+**Prochaine étape :** lot 6 (§4.4), lancement différé à la demande de
+l'utilisateur. Le lot 5 reste hors périmètre ; les pistes (phase
+d'optimisation, rappel kNN) sont dans [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md).
 
 ### 5.1 Résultats du lot 1 (POC)
 
