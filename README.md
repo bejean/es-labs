@@ -137,7 +137,9 @@ flowchart LR
 
 Arrows labelled with model servers go through `infer-host`. OpenSearch and
 Solr are behind compose profiles: only `make up-dev-proxy` /
-`make up-prod-proxy` start them, and `make down` stops everything.
+`make up-prod-proxy` start them, and `make down` stops the whole main stack.
+The AI stack (`ollama/`) is separate: `up-*` and `down` only print a reminder
+(`make -C ollama llamacpp-up` / `make -C ollama down`).
 
 ---
 
@@ -278,7 +280,7 @@ make shell-api                   # bash inside the rest_api container
 make ner-spacy INPUT=./data MODEL=fr_core_news_lg
 make index INPUT=./data INDEX=my_index ES_PASSWORD=changeme
 make up-dev-proxy                # up-dev-search + OpenSearch (9201) + Solr (8983) for search_proxy
-make down                        # stop the stack (OpenSearch + Solr included)
+make down                        # stop the stack (OpenSearch + Solr included; NOT the AI stack → make -C ollama down)
 make stack-reset-elastic         # wipe ES + Kibana volumes only (keeps model caches)
 make stack-reset-all             # ⚠️ also drops model cache + ES data
 ```
