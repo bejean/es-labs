@@ -27,7 +27,7 @@ GREEN  := \033[0;32m
 YELLOW := \033[0;33m
 NC     := \033[0m
 
-.PHONY: help status logs gpu down reset push-to-remote \
+.PHONY: help status logs gpu down reset push-to-remote diff-remote \
 	ollama-up ollama-up-index ollama-exec ollama-restart ollama-logs ollama-logs-webui ollama-pull-model ollama-pull-all \
 	vllm-up vllm-up-index vllm-exec vllm-restart vllm-logs vllm-logs-webui vllm-cuda-check vllm-assert-config \
 	llamacpp_image_build llamacpp-up llamacpp-up-index llamacpp-pull llamacpp-models llamacpp-exec llamacpp-restart llamacpp-logs llamacpp-logs-webui \
@@ -57,6 +57,14 @@ reset: ## Stop all profiles + delete volumes
 
 push-to-remote: ## Rsync this dir to OLLAMA_USER@OLLAMA_HOST (never .env: each host keeps its own)
 	rsync -avz --progress --exclude=.env ./ $(OLLAMA_USER)@$(OLLAMA_HOST):$(OLLAMA_DEST)/
+
+diff-remote: ## Dry-run of push-to-remote: files it would create / overwrite on the remote (content compare, .env excluded)
+	@out=$$(rsync -nrlc --itemize-changes --delete --exclude=.env ./ $(OLLAMA_USER)@$(OLLAMA_HOST):$(OLLAMA_DEST)/) || exit $$?; \
+	printf '%s\n' "$$out" | awk '{ f = $$0; sub(/^[^ ]+ +/, "", f) } \
+	    /^\*deleting/ { print "  remote seul (conservé) : " f; next } \
+	    /^>f\+/       { print "  nouveau                : " f; next } \
+	    /^>f/         { print "  ÉCRASÉ                 : " f; n++ } \
+	    END { if (!n) print "  (aucun fichier distant ne serait écrasé)" }'
 
 ##@ Ollama
 ollama-up: ## Start Ollama (GPU) + Open WebUI + auto-pull + tei-embed (CPU) — search mode
