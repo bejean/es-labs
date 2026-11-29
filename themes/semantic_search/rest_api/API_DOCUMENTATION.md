@@ -117,8 +117,8 @@ names/glob patterns. The UI picks a **language**, calls `GET /api/indices` to
 list the concrete indices matching that language's patterns, and sends the
 chosen one as `index`. When `index` is omitted (direct API), every pattern is
 joined into a multi-target search string.
-`rerank-fr` is only created if `make crawl-setup-rerank-fr` has been run (Eland
-import — see `elasticsearch/README.md`).
+`rerank-fr` / `rerank-en` are created by `make crawl-setup-rerank` (external
+`hugging_face` endpoints → tei-rerank — see `elasticsearch/README.md`).
 
 ### Errors
 

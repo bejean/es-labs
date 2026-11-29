@@ -6,15 +6,15 @@
 #   2. Semantic mappings  : crawler-mappings-semantic-{en,fr} (e5/ELSER)
 #   3. Index templates    : crawl-{en,fr}-semantic-template (patterns crawl-semantic-{en,fr}-*)
 #   4. Ingest pipeline    : rerank-text  (default_pipeline of the templates above)
-#   5. Inference endpoints: elser-en (sparse), e5-multi (dense), rerank-en (rerank)
+#   5. Inference endpoints: elser-en (sparse), e5-multi (dense)
 #
 # The BGE-M3 m3 templates (crawler-mappings-semantic-m3-{en,fr} +
 # crawl-{en,fr}-semantic-m3-template) are installed by `make crawl-setup-bge-m3`,
 # after the endpoint — their explicit bbq_hnsw `index_options` only validate once
-# the `bge-m3` endpoint's model_settings exist. The FR reranker `rerank-fr` (Eland
-# import of bge-reranker-v2-m3) and the dense `bge-m3` endpoint (external `openai`
-# service → tei-embed, no Eland) are separate targets:
-# `make crawl-setup-rerank-fr` and `make crawl-setup-bge-m3`.
+# the `bge-m3` endpoint's model_settings exist. The rerankers `rerank-fr` /
+# `rerank-en` (external `hugging_face` service → tei-rerank, bge-reranker-v2-m3) and
+# the dense `bge-m3` endpoint (external `openai` service → tei-embed) are separate
+# targets: `make crawl-setup-rerank` and `make crawl-setup-bge-m3`.
 
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"   # defines ROOT = the elasticsearch/ dir
@@ -35,8 +35,7 @@ put "/_ingest/pipeline/rerank-text" "${ROOT}/pipelines/rerank-text.json"
 echo "==> Inference endpoints"
 ensure_inference "sparse_embedding" "elser-en"  "${ROOT}/inference-endpoints/elser-en.json"
 ensure_inference "text_embedding"   "e5-multi"  "${ROOT}/inference-endpoints/e5-multi.json"
-ensure_inference "rerank"           "rerank-en" "${ROOT}/inference-endpoints/rerank-en.json"
 
 echo
 echo "Done. Target indices: crawl-semantic-en-* / crawl-semantic-fr-*"
-echo "FR reranker (optional): make crawl-setup-rerank-fr"
+echo "Rerankers rerank-fr / rerank-en (tei-rerank): make crawl-setup-rerank"

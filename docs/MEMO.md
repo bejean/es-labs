@@ -60,7 +60,7 @@ re-installs the base components it depends on.
 make crawl-setup-minimal     # base components + crawl-{en,fr} templates
 make crawl-setup-ner         # + NER mapping/templates + crawler-ner pipeline
 make crawl-setup-semantic    # + semantic mappings/templates (e5/ELSER) + rerank-text pipeline + inference endpoints
-make crawl-setup-rerank-fr   # optional FR reranker — ~5–10 min: Eland pulls BAAI/bge-reranker-v2-m3 from HF
+make crawl-setup-rerank      # rerank-fr / rerank-en — (re)creates the hugging_face endpoints → tei-rerank:8091 (bge-reranker-v2-m3). Requires tei-rerank up.
 make crawl-setup-bge-m3      # external dense BGE-M3 — (re)creates the openai endpoint → tei-embed:8090, then installs the m3 templates (powers crawl-semantic-m3-{en,fr}-*). Requires the embedding service up.
 ```
 
@@ -93,9 +93,7 @@ curl -sS -u elastic:$ES_PASSWORD -X PUT "$ES_HOST/_inference/sparse_embedding/el
 curl -sS -u elastic:$ES_PASSWORD -X PUT "$ES_HOST/_inference/text_embedding/e5-multi" \
      -H 'Content-Type: application/json' \
      -d @elasticsearch/inference-endpoints/e5-multi.json
-curl -sS -u elastic:$ES_PASSWORD -X PUT "$ES_HOST/_inference/rerank/rerank-en" \
-     -H 'Content-Type: application/json' \
-     -d @elasticsearch/inference-endpoints/rerank-en.json
+# rerank-en / rerank-fr: external hugging_face → tei-rerank, see `make crawl-setup-rerank`
 
 # 5. External dense BGE-M3 endpoint — service "openai" pointing at the dedicated
 #    TEI embedding server tei-embed (ollama stack, :8090). No Eland import, no ML node.

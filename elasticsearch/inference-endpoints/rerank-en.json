@@ -1,8 +1,10 @@
 {
-  "service": "elasticsearch",
+  "service": "hugging_face",
   "service_settings": {
-    "model_id": ".rerank-v1",
-    "num_allocations": 1,
-    "num_threads": 2
+    "api_key": "ignored-by-tei",
+    "url": "http://infer-host:8091/rerank"
+  },
+  "task_settings": {
+    "return_documents": false
   }
 }

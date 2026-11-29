@@ -157,7 +157,7 @@ modes are exposed by the same `POST /api/search` endpoint:
 | Mode          | Stage 1                                           | Stage 2 (re-ranking)                                    |
 | ------------- | ------------------------------------------------- | -------------------------------------------------------- |
 | `bm25`        | BM25 over `title^3, meta_description^2, body`     | —                                                        |
-| `bm25_rerank` | BM25                                              | `rerank-en` (.rerank-v1) or `rerank-fr` (bge-reranker-v2-m3) |
+| `bm25_rerank` | BM25                                              | `rerank-en` / `rerank-fr` (bge-reranker-v2-m3 via tei-rerank) |
 | `semantic`    | `semantic_text` on `body_semantic` (ELSER / E5)   | —                                                        |
 | `hybrid`      | BM25 + semantic combined by RRF                   | —                                                        |
 
@@ -175,8 +175,8 @@ into a `crawl-semantic-en-*` or `crawl-semantic-fr-*` index.
 
 ```bash
 make up-dev-search          # ES + Kibana + enrichment API/UI + search-api/search-ui
-make crawl-setup-semantic   # semantic templates + inference endpoints (elser-en/e5-multi/rerank-en)
-make crawl-setup-rerank-fr  # optional: FR reranker via Eland
+make crawl-setup-semantic   # semantic templates + inference endpoints (elser-en/e5-multi)
+make crawl-setup-rerank     # rerank-fr / rerank-en → tei-rerank (infer-host:8091)
 make index INPUT=<dir-EN> INDEX=crawl-semantic-en-elastic-search-labs   # ingest EN (embeddings auto via semantic_text)
 make index INPUT=<dir-FR> INDEX=crawl-semantic-fr-elastic-search-labs   # ingest FR
 make crawl-status           # simulate patterns + list templates

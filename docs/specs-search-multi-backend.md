@@ -21,7 +21,7 @@ est entièrement couplé à Elasticsearch :
 - DSL par mode dans `modules/nlp_semantic_search/` (`bm25.py`, `semantic.py`,
   `hybrid.py`, `bm25_rerank.py`, `hybrid_rerank.py`) ;
 - champs `semantic_text` + endpoints `_inference` (ELSER, e5, `bge-m3` externe
-  via TEI, rerankers importés par Eland) ;
+  via TEI, rerankers `rerank-fr` / `rerank-en` externes `hugging_face` → TEI) ;
 - retrievers `rrf` et `text_similarity_reranker`, highlighter `semantic`,
   `_analyze`, `_ml/trained_models/.../_infer`, `mget`, agrégations ;
 - aucune couche d'abstraction par moteur (l'interface `BaseSemanticSearch`
@@ -385,8 +385,9 @@ top 5 :
 | hybrid_rerank | 4 915 | 5 508 | 5/5 |
 
 Les latences sont mesurées côté client, sur une seule requête : elles sont
-indicatives. Les deux rerankers tournent sur CPU (Eland dans l'ES, TEI pour
-OpenSearch).
+indicatives. Au moment de cette mesure, les deux rerankers tournaient sur CPU
+(Eland dans l'ES, TEI pour OpenSearch). Depuis le 2026-11-29, l'ES appelle aussi
+TEI (voir [`search-proxy-ecarts-moteurs.md`](search-proxy-ecarts-moteurs.md) §10).
 
 Constats (analyse détaillée des écarts : [`search-proxy-ecarts-moteurs.md`](search-proxy-ecarts-moteurs.md)) :
 

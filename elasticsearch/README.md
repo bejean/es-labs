@@ -86,23 +86,24 @@ Standard install via the Makefile:
 make crawl-setup-minimal
 make crawl-setup-ner
 make crawl-setup-semantic
-make crawl-setup-rerank-fr   # optional: FR reranker (bge-reranker-v2-m3 via Eland)
+make crawl-setup-rerank      # rerank-fr / rerank-en: bge-reranker-v2-m3 via tei-rerank (external hugging_face endpoints)
 make crawl-setup-bge-m3      # optional: dense BGE-M3 endpoint (BAAI/bge-m3 via Eland) for crawl-semantic-m3-{en,fr}-*
 ```
 
 - The NER stack requires the trained model
   `philschmid__distilroberta-base-ner-conll2003` to be deployed.
 - The semantic stack creates the native inference endpoints `elser-en`
-  (sparse), `e5-multi` (dense) and `rerank-en` (rerank). The FR reranker
-  `rerank-fr` is a Hugging Face model imported via Eland (`make
-  crawl-setup-rerank-fr`) because the native stack only ships an English
-  reranker.
+  (sparse) and `e5-multi` (dense). The rerankers `rerank-fr` and `rerank-en`
+  are external `hugging_face` endpoints calling tei-rerank (`infer-host:8091`,
+  `BAAI/bge-reranker-v2-m3`, GPU on laumou) — `make crawl-setup-rerank`. They
+  used to run on the ES ML node (Eland import for FR, `.rerank-v1` for EN): CPU
+  only, ≈10 s for a 30-doc window vs ≈100 ms on TEI, and the same model as
+  OpenSearch / Solr now (see `docs/search-proxy-ecarts-moteurs.md` §10).
 - The `crawl-semantic-m3-{en,fr}-*` templates wire `body_semantic` to the dense
   multilingual `bge-m3` endpoint (Eland import of `BAAI/bge-m3`, trained model
   id `baai__bge-m3`, `num_threads=2`). It is **additive**: the existing
   `crawl-semantic-{en,fr}-*` patterns keep using e5/ELSER. The endpoint is
-  created by `make crawl-setup-bge-m3` (separate target, like `rerank-fr`,
-  because it needs the Eland import), which also installs the m3
+  created by `make crawl-setup-bge-m3` (separate target, like the rerankers), which also installs the m3
   component/index templates — after the endpoint, so their `bbq_hnsw`
   `index_options` validate against its `model_settings`. `e5-multi` is set to `num_threads=2` to keep the
   ML budget within 16 once `bge-m3` is deployed.

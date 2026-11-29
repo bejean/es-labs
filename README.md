@@ -70,6 +70,7 @@ Elasticsearch. The stack runs on this machine or on a remote GPU host:
   - the OpenSearch connector ;
   - Solr text-to-vector.
 - **`tei-rerank`** (8091): BAAI/bge-reranker-v2-m3 cross-encoder, used by the
+  ES `rerank-fr` / `rerank-en` endpoints (`hugging_face` service), the
   OpenSearch rerank processor and as Solr's fallback.
 - llama.cpp is the preferred engine. On a 16 GB GPU host (`laumou`),
   `LLAMACPP_TEI_GPU=1` makes `make -C ollama llamacpp-up` run llama.cpp and
@@ -304,8 +305,8 @@ delivered, what remains, next step) :
 cp .env.example .env             # set ES_PASSWORD, KIBANA_PASSWORD, etc.
 make build-dev
 make up-dev-search               # adds search-api (8001) + search-ui (5001)
-make crawl-setup-semantic        # semantic templates + inference endpoints (elser-en/e5-multi/rerank-en)
-make crawl-setup-rerank-fr       # optional: FR reranker (Eland)
+make crawl-setup-semantic        # semantic templates + inference endpoints (elser-en/e5-multi)
+make crawl-setup-rerank          # rerank-fr / rerank-en → tei-rerank (infer-host:8091)
 make index INPUT=<dir-EN> INDEX=crawl-semantic-en-elastic-search-labs   # ingest the EN corpus (embeddings auto via semantic_text)
 make index INPUT=<dir-FR> INDEX=crawl-semantic-fr-elastic-search-labs   # ingest the FR corpus
 ```
@@ -355,7 +356,7 @@ bundle to `ARTIFACTS_DIR/` (`component_templates.json`, `index_templates.json`,
 restore is deliberately **indices-only** (`include_global_state:false`): it
 rebuilds templates, the `rerank-text` pipeline and all 5 inference endpoints from
 the authoritative repo JSON via the canonical `crawl-setup-semantic` /
-`crawl-setup-rerank-fr` / `crawl-setup-bge-m3` targets, then restores just the
+`crawl-setup-rerank` / `crawl-setup-bge-m3` targets, then restores just the
 `crawl-*` data. Replaying the snapshot's global state would clobber those
 freshly-created endpoints (and re-import the redacted `bge-m3` config), so it is
 skipped. Restore order is non-negotiable: trial license → inference endpoints →

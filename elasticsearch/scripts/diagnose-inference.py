@@ -158,8 +158,8 @@ def main() -> int:
         print(
             f"\n{RED}{BOLD}Diagnosis: missing inference endpoint(s).{RESET} "
             "Recreate them, e.g.:\n"
-            "  make crawl-setup-semantic     # elser-en / e5-multi / rerank-en\n"
-            "  make crawl-setup-rerank-fr    # rerank-fr (Eland import)\n"
+            "  make crawl-setup-semantic     # elser-en / e5-multi\n"
+            "  make crawl-setup-rerank       # rerank-fr / rerank-en (tei-rerank)\n"
             "  make crawl-setup-bge-m3       # bge-m3 (external embedding)"
         )
         return 1

@@ -18,9 +18,9 @@
   `crawl-semantic-m3-fr-elastic-blog-fr` dans les trois moteurs.
 - **Modèles communs** (règle d'équité) : les trois moteurs appellent les
   mêmes serveurs TEI, `BAAI/bge-m3` (embeddings, 1024 dims) et
-  `BAAI/bge-reranker-v2-m3` (cross-encoder). Exception : le rerank de l'ES
-  passe par un import Eland du même modèle dans le cluster (endpoint
-  `rerank-fr`), pas par TEI.
+  `BAAI/bge-reranker-v2-m3` (cross-encoder). Le rerank de l'ES passe lui aussi
+  par TEI depuis le 2026-11-29 (endpoints `rerank-fr` / `rerank-en`, service
+  `hugging_face`) ; il tournait avant sur le nœud ML de l'ES (voir §10).
 - **Mêmes réglages applicatifs** : requête lexicale, fenêtres RRF et rerank,
   `rank_constant` repris du prototype `themes/semantic_search`.
 - **Mesure** : recouvrement du top 5 avec l'ES et latence côté client, sur la
@@ -46,7 +46,7 @@
 | 9 | Hybride | Score RRF faux dans Solr avec `fields: ["id","score"]` | oui | contourné |
 | 10 | Rerank | Pas de cross-encoder natif dans Solr | non | fallback applicatif, même ordre |
 | 11 | Rerank | Texte soumis au reranker assemblé par OpenSearch | oui | aligné (`rerank_text`) |
-| 12 | Rerank | Latences de rerank ES très variables | — | à vérifier |
+| 12 | Rerank | Rerank ES sur le CPU du nœud ML (≈100× plus lent) | oui | **aligné** : ES appelle TEI |
 | 13 | Ingestion | Coût et limites des appels d'inférence à l'indexation | oui | contourné |
 | 14 | Ingestion | OpenSearch : création implicite d'index impossible avec `semantic` | oui | contourné |
 | 15 | Configuration | Particularités des connecteurs OpenSearch | oui | contourné |
@@ -512,7 +512,7 @@ l'approximation. Objectif et méthode : [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)
 
 | | Elasticsearch | OpenSearch | Solr |
 |---|---|---|---|
-| Natif | retriever `text_similarity_reranker` (endpoint `rerank-fr`, import Eland, entrée limitée à 512 tokens) | processeur de réponse `rerank` (`ml_opensearch`) + connecteur TEI `/rerank` | **absent** : seulement LTR ou late-interaction (modèle de type ColBERT, autre modèle) |
+| Natif | retriever `text_similarity_reranker` (endpoints `rerank-fr` / `rerank-en`, service `hugging_face` → TEI `/rerank`) | processeur de réponse `rerank` (`ml_opensearch`) + connecteur TEI `/rerank` | **absent** : seulement LTR ou late-interaction (modèle de type ColBERT, autre modèle) |
 | Retenu | natif | natif (pré/post-traitement Painless pour le format TEI) | **fallback applicatif** : l'adaptateur appelle TEI `/rerank` sur les `rerank_window(size)` premiers documents |
 
 - **Résultat** : en `bm25_rerank`, le top 5 est identique dans les quatre
@@ -539,13 +539,29 @@ l'approximation. Objectif et méthode : [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)
 
 ## 12. Rerank : latence de l'ES
 
-- **Constat** : `bm25_rerank` ES à 7,9 s puis 30 ms sur la même requête
-  rejouée ; OpenSearch et Solr restent vers 4,5 à 5 s (rerank TEI sur CPU).
-- **Cause probable, non vérifiée** : un cache côté ES (résultats ou
-  inférence). Au premier appel, l'ES peut aussi répondre 408 à froid ; un
-  nouvel essai passe.
-- **À faire** : mesurer à froid et à chaud, sur plusieurs requêtes, avant
-  toute conclusion sur les latences de rerank.
+- **Constat initial** : `bm25_rerank` ES à 7,9 s puis 30 ms sur la même
+  requête rejouée ; OpenSearch et Solr vers 4,5 à 5 s (rerank TEI sur CPU).
+  Puis, TEI sur le GPU de laumou (2026-11-29) : ES 8,8 à 10 s sur une requête
+  neuve (10 résultats, fenêtre de 30), OpenSearch et Solr 80 à 160 ms.
+- **Cause vérifiée** (2026-11-29) : le modèle de rerank de l'ES tournait sur
+  le **nœud ML de l'ES**, CPU seulement (import Eland en FR, `.rerank-v1` en
+  EN, `num_threads=2`), environ 200 ms par paire requête-document. Les
+  nœuds ML d'un cluster auto-hébergé n'utilisent pas de GPU (libtorch CPU) ;
+  le GPU n'existe que dans le service managé EIS (Elastic Cloud, ou Cloud
+  Connect avec une licence Enterprise). Les 30 ms au second appel viennent
+  du **cache d'inférence** du déploiement ML : il fausse toute mesure
+  répétée.
+- **Solution retenue** : `rerank-fr` et `rerank-en` deviennent des endpoints
+  externes, service `hugging_face`, qui appellent le même `tei-rerank` que
+  OpenSearch et Solr (`make crawl-setup-rerank`). Même requête ES : 10 s →
+  70 à 110 ms, top 10 identique (10/10, deux requêtes). Les trois moteurs
+  utilisent désormais le même modèle sur le même GPU, en FR comme en EN
+  (l'EN utilisait `.rerank-v1`, autre modèle). L'erreur 408 à froid
+  disparaît avec le déploiement ML.
+- **Effet de bord corrigé** : `tei-rerank` refusait plus de 32 textes par
+  appel (422) ; la fenêtre de rerank monte à 100 documents à partir de
+  34 résultats demandés, pour les trois moteurs. `--max-client-batch-size 100`
+  dans `ollama/docker-compose.yml`.
 
 ## 13. Ingestion : coût des appels d'inférence
 
@@ -620,10 +636,14 @@ l'approximation. Objectif et méthode : [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)
   expiration, la stack a dû être renouvelée par sauvegarde → réinitialisation
   → restauration (2026-11-27), et Kibana était indisponible entre-temps.
   OpenSearch et Solr n'ont pas de licence à gérer.
+- **Licence en cours** (2026-11-29) : essai, expiration le 2026-12-27.
 - **À préciser avant publication** : quelles fonctions utilisées ici
-  (retriever `rrf`, `text_similarity_reranker`, service `openai` de
-  l'inférence) exigent un abonnement payant, selon la grille d'abonnements
-  Elastic en vigueur.
+  (retriever `rrf`, `text_similarity_reranker`, services `openai` et
+  `hugging_face` de l'inférence) exigent un abonnement payant. La page
+  tarifs d'Elastic place l'inférence via services tiers et le rerank en
+  Enterprise ; des sources secondaires citent Platinum pour l'API
+  d'inférence. Le GPU (EIS) exige Enterprise. À confirmer sur la grille en
+  vigueur.
 
 ## Pistes pour la synthèse
 

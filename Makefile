@@ -34,7 +34,7 @@ SHELL := /bin/bash
         keywords-keybert keywords-textrank test-keywords \
         semantic-index-embeddings semantic-rerank-eval \
         search-logs \
-        crawl-setup-minimal crawl-setup-ner crawl-setup-semantic crawl-setup-rerank-fr crawl-setup-bge-m3 \
+        crawl-setup-minimal crawl-setup-ner crawl-setup-semantic crawl-setup-rerank crawl-setup-bge-m3 \
         crawl-status crawl-diagnosis crawl-backfill-rerank-text crawl-reset crawl-reset-inference \
         index crawl crawl-test-url crawl-post-process stack-reset-elastic stack-reset-all \
         stack-backup-elastic stack-restore-elastic
@@ -272,30 +272,21 @@ crawl-setup-ner:      ## Install base + NER mapping + crawl-{en,fr}-ner template
 	ES_URL=http://localhost:9200 ES_USER=elastic ES_PASSWORD=$(ES_PASSWORD) \
 	  bash elasticsearch/scripts/setup-ner-stack.sh
 
-crawl-setup-semantic: ## Install base + semantic mappings + crawl-{en,fr}-semantic templates + rerank-text pipeline + inference (elser-en/e5-multi/rerank-en)
+crawl-setup-semantic: ## Install base + semantic mappings + crawl-{en,fr}-semantic templates + rerank-text pipeline + inference (elser-en/e5-multi)
 	ES_URL=http://localhost:9200 ES_USER=elastic ES_PASSWORD=$(ES_PASSWORD) \
 	  bash elasticsearch/scripts/setup-semantic-stack.sh
 
-crawl-setup-rerank-fr: ## Import BAAI/bge-reranker-v2-m3 via Eland (1ʳᵉ fois) + create/update rerank-fr endpoint
-	@if curl -sS -o /dev/null -w '%{http_code}' -u elastic:$(ES_PASSWORD) \
-	    "http://localhost:9200/_ml/trained_models/baai__bge-reranker-v2-m3" | grep -q 200; then \
-	  echo "[crawl-setup-rerank-fr] modèle baai__bge-reranker-v2-m3 déjà importé — import Eland sauté (--clear-previous stopperait le déploiement et provoquerait des 409 au search). Pour forcer un ré-import : supprimer d'abord le trained model puis rejouer la cible." ; \
-	else \
-	  $(COMPOSE_DEV) --profile tools run --rm \
-	    -e HUB_MODEL_ID=BAAI/bge-reranker-v2-m3 -e TASK_TYPE=text_similarity eland \
-	    || echo "[crawl-setup-rerank-fr] Eland import non-zero — on continue vers la création de l'endpoint" ; \
-	fi
-	@if curl -sS -o /dev/null -w '%{http_code}' -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/rerank/rerank-fr" | grep -q 200; then \
-	  echo "PUT _inference/rerank/rerank-fr/_update" ; \
-	  curl -sS -X PUT "http://localhost:9200/_inference/rerank/rerank-fr/_update" \
+crawl-setup-rerank: ## (Re)create rerank-fr + rerank-en as EXTERNAL endpoints (hugging_face → tei-rerank infer-host:8091, bge-reranker-v2-m3); stops the old ES-ML deployments
+	@echo "==> [1/2] Remove the old endpoints — service type changes elasticsearch→hugging_face, so no in-place _update (deleting an ES-ML endpoint stops its deployment; the Eland trained model is kept)"
+	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/rerank/rerank-fr?force=true" ; echo
+	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/rerank/rerank-en?force=true" ; echo
+	@echo "==> [2/2] Create the external endpoints (ES validates by calling tei-rerank now: make -C ollama llamacpp-up, or infer-remote)"
+	curl -sS -X PUT "http://localhost:9200/_inference/rerank/rerank-fr?timeout=5m" \
 	    -u elastic:$(ES_PASSWORD) -H 'Content-Type: application/json' \
-	    --data-binary @elasticsearch/inference-endpoints/rerank-fr.json --fail-with-body ; \
-	else \
-	  echo "PUT _inference/rerank/rerank-fr" ; \
-	  curl -sS -X PUT "http://localhost:9200/_inference/rerank/rerank-fr?timeout=5m" \
+	    --data-binary @elasticsearch/inference-endpoints/rerank-fr.json --fail-with-body ; echo
+	curl -sS -X PUT "http://localhost:9200/_inference/rerank/rerank-en?timeout=5m" \
 	    -u elastic:$(ES_PASSWORD) -H 'Content-Type: application/json' \
-	    --data-binary @elasticsearch/inference-endpoints/rerank-fr.json ; \
-	fi
+	    --data-binary @elasticsearch/inference-endpoints/rerank-en.json --fail-with-body
 	@echo
 
 crawl-setup-bge-m3: ## (Re)create the EXTERNAL bge-m3 endpoint (openai → tei-embed:8090); drops the old internal Eland backend; + installs the m3 templates (crawler-mappings-semantic-m3-{en,fr} + crawl-{en,fr}-semantic-m3-template) (powers crawl-semantic-m3-{en,fr}-*)
@@ -373,7 +364,7 @@ crawl-reset-inference: ## DELETE the 5 inference endpoints (force=true) — used
 	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/rerank/rerank-en?force=true"
 	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/rerank/rerank-fr?force=true"
 	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/text_embedding/bge-m3?force=true"
-	@echo "Now run: make crawl-setup-semantic && make crawl-setup-rerank-fr && make crawl-setup-bge-m3"
+	@echo "Now run: make crawl-setup-semantic && make crawl-setup-rerank && make crawl-setup-bge-m3"
 
 # === Cleanup ====================================================================
 stack-reset-elastic: ## Wipe ONLY es-data + kibana-data volumes (preserves model caches) and restart ES + Kibana to renew the 30-day trial license

@@ -320,6 +320,11 @@ services:
       - "--model-id"
       - "${TEI_RERANK_MODEL_ID:-BAAI/bge-reranker-v2-m3}"
       - "--auto-truncate"
+      # One /rerank call carries the whole rerank window (ES text_similarity_reranker,
+      # OS rerank pipeline, Solr fallback) — up to 100 docs (rerank_window max);
+      # TEI's default (32) rejected any window > 32 with a 422.
+      - --max-client-batch-size
+      - "100"
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:80/health"]

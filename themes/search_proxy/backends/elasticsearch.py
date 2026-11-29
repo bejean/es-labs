@@ -3,7 +3,7 @@
 Les requêtes de chaque mode sont celles des retrievers du prototype
 (NlpSemanticSearchFactory) : aucune duplication de DSL. Le schéma, les
 pipelines et les endpoints d'inférence restent gérés par les cibles make
-existantes (crawl-setup-semantic, crawl-setup-rerank-fr, crawl-setup-bge-m3).
+existantes (crawl-setup-semantic, crawl-setup-rerank, crawl-setup-bge-m3).
 """
 import os
 from typing import Any, Dict, Iterable, List
@@ -32,7 +32,7 @@ class ElasticsearchBackend(SearchBackend):
 
     def setup(self, lang: str) -> None:
         print("Elasticsearch : schéma et modèles gérés par les cibles existantes —\n"
-              "  make crawl-setup-semantic && make crawl-setup-rerank-fr && make crawl-setup-bge-m3")
+              "  make crawl-setup-semantic && make crawl-setup-rerank && make crawl-setup-bge-m3")
 
     def ingest(self, docs: Iterable[Dict[str, Any]], index: str, batch_size: int = 20) -> int:
         # Le template crawl-semantic-m3-{lang}-* applique default_pipeline=rerank-text.

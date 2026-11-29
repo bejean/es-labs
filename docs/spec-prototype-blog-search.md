@@ -62,8 +62,7 @@ Sortie : liste de hits `{id, title, url, snippet, score, publication_date, autho
 
 - **EN sémantique** : ELSER v2 — sparse embeddings
 - **FR sémantique** : multilingual-E5-small (`.multilingual-e5-small`) — dense embeddings
-- **EN rerank** : Elastic Rerank (`.rerank-v1`)
-- **FR rerank** : voir §6 (limitation)
+- **EN / FR rerank** : `BAAI/bge-reranker-v2-m3` servi par TEI (`tei-rerank`), endpoints externes `rerank-en` / `rerank-fr` (service `hugging_face`) — décision du 2026-11-29, voir `docs/search-proxy-ecarts-moteurs.md` §10. Historique : Elastic Rerank (`.rerank-v1`) en EN puis import Eland en FR, sur le nœud ML.
 - **Détection langue** : `lang_ident_model_1`
 
 ### Inference endpoints à créer
@@ -71,7 +70,7 @@ Sortie : liste de hits `{id, title, url, snippet, score, publication_date, autho
 ```
 PUT _inference/sparse_embedding/elser-en
 PUT _inference/text_embedding/e5-multi          (model .multilingual-e5-small)
-PUT _inference/rerank/rerank-en                 (model .rerank-v1)
+PUT _inference/rerank/rerank-en                 (hugging_face → tei-rerank, cf. make crawl-setup-rerank)
 ```
 
 Tous avec `num_allocations: 1`, `num_threads: 1` (mono-node dev).
@@ -108,8 +107,8 @@ Identique mais analyzer `french` et `inference_id: e5-multi`.
 
 Elastic Rerank est entraîné principalement anglais. Pour le mode `bm25_rerank` côté FR, deux options à décider à l'implémentation :
 
-- **A (simple, retenue par défaut)** : désactiver `bm25_rerank` côté FR, l'UI/API renvoie une erreur ou grise le mode.
-- **B (variante future)** : importer `BAAI/bge-reranker-v2-m3` via Eland (sort du périmètre "tout natif Elastic").
+- **A (simple, écartée)** : désactiver `bm25_rerank` côté FR, l'UI/API renvoie une erreur ou grise le mode.
+- **B (retenue, puis remplacée le 2026-11-29)** : importer `BAAI/bge-reranker-v2-m3` via Eland ; remplacée par l'appel à TEI (endpoint externe `hugging_face`).
 
 ### Asymétrie ELSER (sparse) vs E5 (dense)
 

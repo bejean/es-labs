@@ -31,8 +31,9 @@ MANIFEST="${ARTIFACTS_DIR}/manifest.json"
 
 # ES-hosted trained models whose deployment must be 'started' before a
 # semantic_text index can be searched. bge-m3 is external (openai) — no
-# deployment — and is verified by a plain endpoint GET instead.
-ES_HOSTED_MODELS=(.elser_model_2 .multilingual-e5-small .rerank-v1 baai__bge-reranker-v2-m3)
+# deployment — and is verified by a plain endpoint GET instead; so are the rerankers
+# rerank-fr / rerank-en (external hugging_face → tei-rerank).
+ES_HOSTED_MODELS=(.elser_model_2 .multilingual-e5-small)
 
 json_get() {  # eval a Python expr over JSON on stdin (object `d`)
   python3 -c 'import sys,json; d=json.load(sys.stdin); print(eval(sys.argv[1]))' "$1"
@@ -71,8 +72,8 @@ curl -sS -X PUT "${ES_URL}/_snapshot/${SNAPSHOT_REPO}" "${AUTH[@]}" "${HDR[@]}" 
 echo
 
 # --- 4. Inference endpoints via the canonical idempotent targets ------------------
-echo "==> [4/8] Rebuild inference endpoints (crawl-setup-semantic/rerank-fr/bge-m3)"
-"${MAKE}" crawl-setup-semantic crawl-setup-rerank-fr crawl-setup-bge-m3
+echo "==> [4/8] Rebuild inference endpoints (crawl-setup-semantic/rerank/bge-m3)"
+"${MAKE}" crawl-setup-semantic crawl-setup-rerank crawl-setup-bge-m3
 
 # --- 5. Deployment readiness gate ------------------------------------------------
 echo "==> [5/8] Wait for trained-model deployments to be 'started'"
