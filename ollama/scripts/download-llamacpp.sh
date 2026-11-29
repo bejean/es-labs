@@ -4,6 +4,10 @@
 # (LLAMA_CACHE) so `start-llamacpp.sh` only ever serves a local file (-m), never
 # downloads at boot. Idempotent: skips if the file is already present.
 
+# Explicit: compose runs `bash <script>`, which ignores the shebang `-e`, so a
+# failed curl (404/401) used to fall through to a bogus "download complete".
+set -euo pipefail
+
 log() {
   echo "[download-llamacpp] $*"
 }
