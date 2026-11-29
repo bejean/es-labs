@@ -1,5 +1,9 @@
 # Ollama stack — local or remote LLM for RAG
 
+> **Planned (not started, 2026-11-30):** this stack will be reduced to llama.cpp
+> (ollama and vLLM removed) and the folder renamed `llamacpp/` — see
+> [`docs/plan-stack-ia-llamacpp.md`](../docs/plan-stack-ia-llamacpp.md).
+
 Standalone, portable docker-compose stack running an **Ollama** server with an
 **OpenAI-compatible** API on `/v1`. It simulates a *remote* LLM service consumed
 by `search_api` (RAG, `/api/rag`) through `LLM_BASE_URL`:
