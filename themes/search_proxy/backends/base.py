@@ -21,6 +21,27 @@ class SearchResult:
     took_ms: float           # mesuré côté client, aller-retour HTTP compris
     fallback: bool = False   # True si une étape a été faite par l'application
     extra: Dict[str, Any] = field(default_factory=dict)
+    # Étapes de debug (debug=True) : {label, final, request, query, took_ms, total, hits},
+    # même forme que les debug_steps du prototype ES.
+    debug: Optional[List[Dict[str, Any]]] = None
+
+
+# Fenêtre de rerank : nombre de documents de la 1re étape soumis au cross-encoder.
+# Plafond = limite --max-client-batch-size de tei-rerank (un seul appel /rerank).
+RERANK_WINDOW_LIMIT = 100
+
+
+def resolve_window(window: Optional[int], size: int) -> Optional[int]:
+    """Fenêtre demandée (None = formule par défaut rerank_window(size)), contrôlée."""
+    if window is None:
+        return None
+    if not size <= window <= RERANK_WINDOW_LIMIT:
+        raise ValueError(f"fenêtre de rerank {window} hors bornes : de {size} (résultats) à {RERANK_WINDOW_LIMIT}")
+    return window
+
+
+def debug_hits(hits: List[Dict[str, Any]], limit: int = 10) -> List[Dict[str, Any]]:
+    return [{"id": h["id"], "title": h.get("title"), "score": h.get("score")} for h in hits[:limit]]
 
 
 def make_hit(doc_id: str, src: Dict[str, Any], score: Optional[float],
@@ -56,14 +77,20 @@ class SearchBackend(ABC):
         """Indexe les documents (le moteur calcule les embeddings) ; renvoie le nombre indexé."""
 
     @abstractmethod
-    def _search(self, mode: str, query: str, lang: str, index: str, size: int) -> SearchResult:
+    def _search(self, mode: str, query: str, lang: str, index: str, size: int,
+                filters: Optional[Dict[str, Any]], window: Optional[int], debug: bool) -> SearchResult:
         ...
 
-    def search(self, mode: str, query: str, lang: str, index: str, size: int = 10) -> SearchResult:
+    def search(self, mode: str, query: str, lang: str, index: str, size: int = 10,
+               filters: Optional[Dict[str, Any]] = None, window: Optional[int] = None,
+               debug: bool = False) -> SearchResult:
+        """`filters` : {author: [..], section: [..], years: [..]} (présélection, appliquée avant
+        la recherche vectorielle) ; `window` : documents soumis au rerank (modes *_rerank)."""
         if mode not in MODES:
             raise ValueError(f"mode inconnu : {mode!r} (attendus : {', '.join(MODES)})")
+        window = resolve_window(window, size) if mode.endswith("_rerank") else None
         t0 = time.perf_counter()
-        result = self._search(mode, query, lang, index, size)
+        result = self._search(mode, query, lang, index, size, filters or None, window, debug)
         result.took_ms = (time.perf_counter() - t0) * 1000
         return result
 
@@ -71,10 +98,37 @@ class SearchBackend(ABC):
     def fetch(self, ids: List[str], index: str) -> Dict[str, Dict[str, Any]]:
         """Documents complets (title, url, body) par id, pour le RAG."""
 
+    @abstractmethod
+    def facets(self, index: str) -> Dict[str, List[Dict[str, Any]]]:
+        """Valeurs de présélection de tout l'index : {author, section: [{key, doc_count}],
+        years: [{year, doc_count}]}."""
+
     def indices(self, pattern: str) -> List[str]:
         """Index ouverts dont le nom correspond à `pattern` (API `_cat` commune à ES et OpenSearch)."""
         rows = self.http.request("GET", f"/_cat/indices/{pattern}?format=json&h=index&expand_wildcards=open")
         return sorted(r["index"] for r in rows or [])
+
+
+FACET_SIZE = 50  # valeurs proposées par liste de présélection (comme la page ES)
+# shard_size élevé : OpenSearch 3.10 rend des comptes `terms` approximatifs même sur un
+# seul shard avec le shard_size par défaut (1,5 × size + 10) ; exact à 1000 (écarts §19).
+FACET_SHARD_SIZE = 1000
+
+
+def agg_facets(http, index: str) -> Dict[str, List[Dict[str, Any]]]:
+    """Présélection de tout l'index par agrégations (API commune à ES et OpenSearch)."""
+    body = {"size": 0, "aggs": {
+        "author": {"terms": {"field": "author.keyword", "size": FACET_SIZE, "shard_size": FACET_SHARD_SIZE}},
+        "section": {"terms": {"field": "url_path_dir1.keyword", "size": FACET_SIZE,
+                              "shard_size": FACET_SHARD_SIZE}},
+        "years": {"date_histogram": {"field": "publication_date", "calendar_interval": "year",
+                                     "format": "yyyy", "min_doc_count": 1}},
+    }}
+    aggs = http.request("POST", f"/{index}/_search", body)["aggregations"]
+    terms = lambda n: [{"key": b["key"], "doc_count": b["doc_count"]} for b in aggs[n]["buckets"]]
+    return {"author": terms("author"), "section": terms("section"),
+            "years": [{"year": int(b["key_as_string"]), "doc_count": b["doc_count"]}
+                      for b in aggs["years"]["buckets"]]}
 
 
 def bulk_index(http, docs: Iterable[Dict[str, Any]], index: str, batch_size: int,

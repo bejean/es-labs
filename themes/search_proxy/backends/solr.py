@@ -24,16 +24,17 @@ import fnmatch
 import json
 import os
 import re
+import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import Any, Dict, Iterable, List
+from typing import Any, Dict, Iterable, List, Optional
 
 from themes.semantic_search.modules.nlp_semantic_search.bm25_rerank import rerank_window
 from themes.semantic_search.modules.nlp_semantic_search.hybrid import RRF_RANK_CONSTANT, RRF_RANK_WINDOW
 
 from ..httpclient import JsonHttp
-from .base import FALLBACK, NATIVE, NONE, SearchBackend, SearchResult, make_hit
+from .base import FACET_SIZE, FALLBACK, NATIVE, NONE, SearchBackend, SearchResult, debug_hits, make_hit
 
 ROOT = Path(__file__).resolve().parents[3]
 CONFIGSET = "search-proxy"
@@ -57,7 +58,7 @@ CHUNK_WORDS = 250
 KNN_CANDIDATES_FACTOR = 3
 EMBED_BATCH = 16
 # Champs envoyés à Solr (la chaîne textToVector ne crée pas de champs inconnus).
-FIELDS = ("id", "title", "url", "url_host", "body", "meta_description", "headings",
+FIELDS = ("id", "title", "url", "url_host", "url_path_dir1", "body", "meta_description", "headings",
           "author", "publication_date")
 
 
@@ -88,6 +89,25 @@ def chunk_text(text: str, max_words: int = CHUNK_WORDS) -> List[str]:
     if cur:
         chunks.append(" ".join(cur))
     return chunks
+
+
+def _quote(v: str) -> str:
+    return '"' + str(v).replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def filter_queries(filters: Optional[Dict[str, Any]]) -> List[str]:
+    """Présélection → fq Solr (mêmes sémantiques que les clauses `filter` de l'ES :
+    OU entre les valeurs d'une liste, ET entre les listes)."""
+    if not filters:
+        return []
+    fqs = []
+    for key, field in (("author", "author"), ("section", "url_path_dir1")):
+        if filters.get(key):
+            fqs.append(f"{field}:(" + " OR ".join(_quote(v) for v in filters[key]) + ")")
+    if filters.get("years"):
+        fqs.append("publication_date:(" + " OR ".join(
+            f"[{y}-01-01T00:00:00Z TO {int(y) + 1}-01-01T00:00:00Z}}" for y in filters["years"]) + ")")
+    return fqs
 
 
 def _post_json(url: str, body: Any, timeout: float = 300) -> Any:
@@ -200,21 +220,49 @@ class SolrBackend(SearchBackend):
         status = self.http.request("GET", "/admin/cores?action=STATUS&indexInfo=false&wt=json")
         return sorted(c for c in status["status"] if fnmatch.fnmatch(c, pattern))
 
+    def facets(self, index: str) -> Dict[str, List[Dict[str, Any]]]:
+        """JSON facets sur les documents parents (le core contient aussi les chunks enfants)."""
+        self._ensure_core(index)
+        body = {"query": "*:*", "filter": [PARENTS], "limit": 0, "facet": {
+            "author": {"type": "terms", "field": "author", "limit": FACET_SIZE},
+            "section": {"type": "terms", "field": "url_path_dir1", "limit": FACET_SIZE},
+            "years": {"type": "range", "field": "publication_date", "start": "1970-01-01T00:00:00Z",
+                      "end": "NOW/YEAR+1YEAR", "gap": "+1YEAR"},
+        }}
+        f = self.http.request("POST", f"/{index}/select?wt=json", body).get("facets", {})
+        terms = lambda n: [{"key": b["val"], "doc_count": b["count"]} for b in f.get(n, {}).get("buckets", [])]
+        return {"author": terms("author"), "section": terms("section"),
+                "years": [{"year": int(str(b["val"])[:4]), "doc_count": b["count"]}
+                          for b in f.get("years", {}).get("buckets", []) if b["count"]]}
+
     # ---------- search ----------
 
-    def _vector_query(self, query: str, k: int) -> Dict[str, Any]:
-        """Requête vectorielle JSON DSL : vecteur du document, ou meilleur chunk enfant."""
+    def _vector_query(self, query: str, k: int, fqs: List[str]) -> Dict[str, Any]:
+        """Requête vectorielle JSON DSL : vecteur du document, ou meilleur chunk enfant.
+
+        Présélection : `preFilter` explicite du kNN (pré-filtre, y compris quand le kNN
+        n'est pas la requête principale, comme dans l'hybride)."""
         if not self.chunks:
-            return {"knn_text_to_vector": {"model": MODEL, "f": "body_vector",
-                                           "topK": k * KNN_CANDIDATES_FACTOR, "query": query}}
+            knn = {"model": MODEL, "f": "body_vector", "topK": k * KNN_CANDIDATES_FACTOR, "query": query}
+            if fqs:
+                knn["preFilter"] = fqs
+            return {"knn_text_to_vector": knn}
         return {"lucene": {"query": "{!parent which=$sp_parents score=max v=$sp_chunks}"}}
 
-    def _chunk_params(self, query: str, k: int) -> Dict[str, str]:
+    def _chunk_params(self, query: str, k: int, fqs: List[str]) -> Dict[str, str]:
         if not self.chunks:
             return {}
         topk = k * KNN_CANDIDATES_FACTOR
-        local = f"{{!knn_text_to_vector model={MODEL} f=chunk_vector topK={topk} childrenOf=$sp_parents}}"
-        return {"sp_parents": PARENTS, "sp_chunks": local + query}
+        # Les filtres portent sur les champs du parent : on pré-filtre les chunks par
+        # leurs parents retenus ({!child of=…}), sinon le kNN choisirait des chunks
+        # d'articles exclus ensuite par le fq.
+        pre = " preFilter=$sp_prefilter" if fqs else ""
+        local = f"{{!knn_text_to_vector model={MODEL} f=chunk_vector topK={topk} childrenOf=$sp_parents{pre}}}"
+        params = {"sp_parents": PARENTS, "sp_chunks": local + query}
+        if fqs:
+            params["sp_prefilter"] = "{!child of=$sp_parents v=$sp_pf}"
+            params["sp_pf"] = " AND ".join(f"({fq})" for fq in fqs)
+        return params
 
     def _rerank(self, query: str, docs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """Fallback : TEI /rerank sur rerank_text (le texte du cross-encoder ES)."""
@@ -224,39 +272,60 @@ class SolrBackend(SearchBackend):
         ranked = _post_json(f"{self.tei_rerank}/rerank", {"query": query, "texts": texts})
         return [dict(docs[r["index"]], score=r["score"]) for r in ranked]
 
-    def _search(self, mode: str, query: str, lang: str, index: str, size: int) -> SearchResult:
+    def _search(self, mode: str, query: str, lang: str, index: str, size: int,
+                filters: Optional[Dict[str, Any]], window: Optional[int], debug: bool) -> SearchResult:
         self._ensure_core(index)
+        fqs = filter_queries(filters)
         rerank = mode.endswith("_rerank")
-        rr_window = rerank_window(size)
+        rr_window = window or rerank_window(size)
         fl = FL + (",rerank_text" if rerank else "")
         if mode in ("bm25", "bm25_rerank", "semantic", "semantic_rerank"):
             fetch = rr_window if rerank else size
             vector = mode.startswith("semantic")
-            q = self._vector_query(query, fetch) if vector else BEST_FIELDS
+            q = self._vector_query(query, fetch, fqs) if vector else BEST_FIELDS
             body = {"query": q, "limit": fetch, "fields": fl.split(","),
-                    "params": self._chunk_params(query, fetch) if vector else {"sp_q": query}}
-            resp = self.http.request("POST", f"/{index}/select?wt=json", body)
+                    "params": self._chunk_params(query, fetch, fqs) if vector else {"sp_q": query}}
+            path = f"/{index}/select"
         else:  # hybrid, hybrid_rerank — RRF natif. Chaque sous-requête rend `limit`
             # documents : `limit` sert donc de fenêtre RRF (rank_window_size côté ES).
-            window = max(RRF_RANK_WINDOW, size, rr_window if rerank else 0)
-            body = {"queries": {"lexical": BEST_FIELDS, "vector": self._vector_query(query, window)},
-                    "limit": window, "fields": fl.split(","),
+            hwin = max(RRF_RANK_WINDOW, size, rr_window if rerank else 0)
+            body = {"queries": {"lexical": BEST_FIELDS, "vector": self._vector_query(query, hwin, fqs)},
+                    "limit": hwin, "fields": fl.split(","),
                     "params": {"combiner": True, "combiner.query": ["lexical", "vector"],
                                "combiner.algorithm": "rrf", "combiner.rrf.k": str(RRF_RANK_CONSTANT),
                                "sp_q": query,
-                               **self._chunk_params(query, window)}}
-            resp = self.http.request("POST", f"/{index}/hybrid?wt=json", body)
+                               **self._chunk_params(query, hwin, fqs)}}
+            path = f"/{index}/hybrid"
             fetch = rr_window if rerank else size
+        if fqs:
+            body["filter"] = fqs  # fq : filtre aussi la partie lexicale et les parents
+        resp = self.http.request("POST", f"{path}?wt=json", body)
         docs = resp["response"]["docs"][:fetch]
+        steps = []
+        if debug:
+            steps.append({"label": f"Solr {path.rsplit('/', 1)[1]} ({fetch} documents)" + (
+                              " — 1re étape, rerank applicatif ensuite" if rerank else ""),
+                          "final": not rerank, "request": f"POST {path}", "query": body,
+                          "took_ms": resp.get("responseHeader", {}).get("QTime"),
+                          "total": int(resp["response"]["numFound"]),
+                          "hits": debug_hits([make_hit(d["id"], d, d.get("score")) for d in docs])})
         if rerank:
+            t0 = time.perf_counter()
             docs = self._rerank(query, docs)
+            if debug:
+                steps.append({"label": f"Rerank applicatif : TEI /rerank sur rerank_text ({len(docs)} documents)",
+                              "final": True, "request": f"POST {self.tei_rerank}/rerank",
+                              "query": {"query": query, "texts": f"<rerank_text des {len(docs)} documents>"},
+                              "took_ms": round((time.perf_counter() - t0) * 1000), "total": len(docs),
+                              "hits": debug_hits([make_hit(d["id"], d, d.get("score")) for d in docs])})
         hits = []
         for d in docs[:size]:
             if isinstance(d.get("publication_date"), str):
                 d["publication_date"] = d["publication_date"][:10]
             hits.append(make_hit(d["id"], d, d.get("score")))
         fallback = rerank or (self.chunks and mode != "bm25")
-        return SearchResult(self.name, mode, hits, int(resp["response"]["numFound"]), 0.0, fallback=fallback)
+        return SearchResult(self.name, mode, hits, int(resp["response"]["numFound"]), 0.0,
+                            fallback=fallback, debug=steps if debug else None)
 
 
 class SolrChunksBackend(SolrBackend):

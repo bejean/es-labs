@@ -182,6 +182,8 @@
     <field name="author" type="strings" indexed="true" stored="true"/>
     <field name="publication_date" type="pdate" indexed="true" stored="true"/>
     <field name="url_host" type="string" indexed="true" stored="true"/>
+    <!-- rubrique = 1er segment du chemin d'URL (présélection de /compare, lot 7) -->
+    <field name="url_path_dir1" type="string" indexed="true" stored="true"/>
     <field name="url" type="string" indexed="true" stored="true"/>
     <field name="lang" type="string" indexed="true" stored="true"/>
     <field name="body" type="text_${search.proxy.lang:fr}" indexed="true" stored="true" multiValued="false"/>

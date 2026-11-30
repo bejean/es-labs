@@ -15,11 +15,13 @@ Swagger UI: <http://localhost:8001/docs>.
 | POST   | `/api/rag`          | Retrieval-augmented generation       |
 | GET    | `/api/proxy/engines`| Multi-engine: engines + capability matrix |
 | GET    | `/api/proxy/indices`| Multi-engine: `crawl-semantic-m3-{lang}-*` indices per engine |
-| POST   | `/api/proxy/search` | Multi-engine: one engine × approach (± rerank) |
+| GET    | `/api/proxy/facets` | Multi-engine: preselection values (authors, sections, years) of one engine's index |
+| POST   | `/api/proxy/search` | Multi-engine: one engine × approach (± rerank), optional `filters`, `rerank_window`, `debug` |
 | POST   | `/api/proxy/rag`    | Multi-engine: RAG over the hits of one result list |
 
 The `/api/proxy/*` routes (page `/compare`) are documented in
-[`docs/specs-search-multi-backend.md`](../../../docs/specs-search-multi-backend.md) §4.3.
+[`docs/specs-search-multi-backend.md`](../../../docs/specs-search-multi-backend.md) §4.3 and §4.5
+(preselection, rerank window, debug).
 
 ## `GET /api/indices`
 

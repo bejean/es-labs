@@ -53,27 +53,8 @@
         .modes { background: var(--panel); padding: .75rem 1rem; margin-top: .75rem; border: 1px solid var(--border); border-radius: 6px; display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
         .modes strong { font-size: .85rem; color: var(--muted); }
         .modes label { font-size: .9rem; display: inline-flex; align-items: center; gap: .35rem; cursor: pointer; }
-        .filters { margin-top: .75rem; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; }
-        .filters summary { padding: .55rem 1rem; cursor: pointer; font-size: .9rem; color: var(--muted); }
-        .filters[open] summary { border-bottom: 1px solid var(--border); }
-        .filters-inner { padding: .75rem 1rem; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; }
+        {% include "_search_shared.css.html" %}
         {% include "_rag_shared.css.html" %}
-        .facet-title { font-size: .8rem; color: var(--muted); margin-bottom: .35rem; }
-        .facet-list { max-height: 11rem; overflow-y: auto; border: 1px solid var(--border); border-radius: 4px; background: var(--panel); padding: .25rem; }
-        .facet-list label { display: flex; align-items: center; gap: .4rem; font-size: .85rem; padding: .15rem .25rem; cursor: pointer; border-radius: 3px; }
-        .facet-list label:hover { background: var(--bg); }
-        .facet-list .facet-value { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .facet-list .count { color: var(--muted); font-size: .75rem; }
-        .facet-list .facet-empty { color: var(--muted); font-size: .8rem; padding: .25rem; }
-        .facet-error { color: #b91c1c; font-size: .8rem; padding: .25rem; }
-        .histogram { display: flex; align-items: flex-end; gap: .3rem; height: 8rem; padding: .25rem 0; overflow-x: auto; }
-        .histogram .bar-wrap { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; cursor: pointer; min-width: 2rem; }
-        .histogram .bar { width: 1.4rem; background: var(--border); border-radius: 3px 3px 0 0; transition: background .1s; }
-        .histogram .bar-wrap:hover .bar { background: #b6bdc7; }
-        .histogram .bar-wrap.selected .bar { background: var(--accent); }
-        .histogram .bar-year { font-size: .7rem; color: var(--muted); margin-top: .2rem; }
-        .histogram .bar-count { font-size: .65rem; color: var(--muted); }
-        .histogram .facet-empty { color: var(--muted); font-size: .8rem; padding: .25rem; }
         .results { margin-top: 1rem; display: grid; gap: .75rem; grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); }
         .column {
             background: var(--panel);
@@ -306,36 +287,7 @@ function bestSemanticExtract(snippets, query) {
     return best || { html: "", marked: false, score: 0 };
 }
 
-function renderDebug(debug) {
-    const steps = debug.steps || [];
-    const stepsHtml = steps.map(step => {
-        const finalBadge = step.final ? `<span class="debug-final">final</span>` : "";
-        const metaParts = [escapeHtml(step.request)];
-        if (step.es_took_ms != null) metaParts.push(`${step.es_took_ms} ms`);
-        if (step.total != null) metaParts.push(`${step.total} hits`);
-        const resultLine = step.result
-            ? `<div class="debug-meta">→ predicted: ${escapeHtml(step.result.predicted)}</div>`
-            : "";
-        const queryJson = escapeHtml(JSON.stringify(step.query, null, 2));
-        let hitsList = "";
-        if (step.hits && step.hits.length) {
-            hitsList = `<ol class="debug-hits">` + step.hits.map(h =>
-                `<li>${escapeHtml(h.title || h.id)} <span class="debug-score">${Number(h.score).toFixed(3)}</span></li>`
-            ).join("") + `</ol>`;
-        }
-        return `<div class="debug-step">
-            <div class="debug-label">${escapeHtml(step.label)}${finalBadge}</div>
-            <div class="debug-meta">${metaParts.join(" · ")}</div>
-            ${resultLine}
-            <pre>${queryJson}</pre>
-            ${hitsList}
-        </div>`;
-    }).join("");
-    return `<details class="debug">
-        <summary>🔧 Debug — ${steps.length} step${steps.length === 1 ? "" : "s"}</summary>
-        <div class="debug-inner">${stepsHtml}</div>
-    </details>`;
-}
+{% include "_search_shared.js.html" %}
 
 function renderHits(column, data) {
     const took = column.querySelector(".took");
@@ -374,52 +326,6 @@ function renderHits(column, data) {
     if (data.debug) {
         body.insertAdjacentHTML("beforeend", renderDebug(data.debug));
     }
-}
-
-function renderFacetList(el, buckets, selSet) {
-    const present = new Set(buckets.map(b => b.key));
-    const rows = buckets.slice();
-    // Pin selected values absent from the current buckets (count 0) so they can be unchecked.
-    for (const v of selSet) if (!present.has(v)) rows.push({ key: v, doc_count: 0 });
-    if (!rows.length) {
-        el.innerHTML = `<div class="facet-empty">No values.</div>`;
-        return;
-    }
-    el.innerHTML = rows.map(b => `<label>
-        <input type="checkbox" value="${escapeHtml(b.key)}"${selSet.has(b.key) ? " checked" : ""}>
-        <span class="facet-value" title="${escapeHtml(b.key)}">${escapeHtml(b.key)}</span>
-        <span class="count">${b.doc_count}</span></label>`).join("");
-    el.querySelectorAll("input[type=checkbox]").forEach(cb => {
-        cb.addEventListener("change", () => {
-            if (cb.checked) selSet.add(cb.value); else selSet.delete(cb.value);
-        });
-    });
-}
-
-function renderHistogram(el, buckets, selSet) {
-    const present = new Set(buckets.map(b => b.year));
-    const rows = buckets.slice();
-    for (const y of selSet) if (!present.has(y)) rows.push({ year: y, doc_count: 0 });
-    rows.sort((a, b) => a.year - b.year);
-    if (!rows.length) {
-        el.innerHTML = `<div class="facet-empty">No values.</div>`;
-        return;
-    }
-    const max = Math.max(...rows.map(b => b.doc_count), 1);
-    el.innerHTML = rows.map(b => {
-        const h = Math.max(2, Math.round((b.doc_count / max) * 90));
-        return `<div class="bar-wrap${selSet.has(b.year) ? " selected" : ""}" data-year="${b.year}">
-            <span class="bar-count">${b.doc_count}</span>
-            <div class="bar" style="height:${h}px"></div>
-            <span class="bar-year">${b.year}</span></div>`;
-    }).join("");
-    el.querySelectorAll(".bar-wrap").forEach(w => {
-        w.addEventListener("click", () => {
-            const y = Number(w.dataset.year);
-            if (selSet.has(y)) { selSet.delete(y); w.classList.remove("selected"); }
-            else { selSet.add(y); w.classList.add("selected"); }
-        });
-    });
 }
 
 function renderFacets(data) {

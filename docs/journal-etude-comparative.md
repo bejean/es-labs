@@ -26,6 +26,8 @@ sujet ; l'analyse est dans le document indiqué.
 | La recherche sémantique des moteurs Lucene (ES, Solr) dépend du cycle de vie des segments (file kNN par segment, fusions), à la différence de faiss (OpenSearch, `ef_search` fixe par segment) ; comment c'est traité | [écarts §7](search-proxy-ecarts-moteurs.md#7-sémantique--hnsw-approximatif-et-segmentation-de-lindex-lucene), [synthèse](search-proxy-ecarts-moteurs.md#pistes-pour-la-synthèse) |
 | Nœuds ML de l'ES limités au CPU en auto-hébergé : inférence sortie du cluster (TEI) | [écarts §12](search-proxy-ecarts-moteurs.md#12-rerank--latence-de-les) |
 | Solr sans découpage en chunks ni cross-encoder : code applicatif (`solr-chunks`, rerank) | [écarts §5](search-proxy-ecarts-moteurs.md#5-sémantique--découpage-en-chunks), [§10](search-proxy-ecarts-moteurs.md#10-rerank--pas-de-cross-encoder-dans-solr) |
+| La même intention « N candidats sémantiques pour l'étape suivante » s'écrit différemment dans chaque moteur, et la requête `semantic` de l'ES la masque | [écarts §20](search-proxy-ecarts-moteurs.md#20-sémantique--fenêtre-réelle-de-la-jambe-sémantique-dans-les) |
+| Filtrer avant le kNN, pas après : un piège par moteur | [écarts §21](search-proxy-ecarts-moteurs.md#21-filtres--pré-filtrage-de-la-recherche-vectorielle) |
 | Licence ES pour le sémantique, le rerank et l'inférence externe | [écarts §18](search-proxy-ecarts-moteurs.md#18-licence-elasticsearch) |
 
 ## Chronologie
@@ -35,6 +37,10 @@ complète ci-dessous).
 
 | Date | Lot | Sujet | Type | Où |
 |---|---|---|---|---|
+| 2026-11-30 | 7 | ES : la requête `semantic` limite le kNN au `size` de la requête (rerank et RRF privés de candidats) ; passage à `knn` | écart | [écarts §20](search-proxy-ecarts-moteurs.md#20-sémantique--fenêtre-réelle-de-la-jambe-sémantique-dans-les) |
+| 2026-11-30 | 7 | Pré-filtrage de la recherche vectorielle : syntaxe et pièges par moteur ; défaut ES du reranker sans candidat | écart | [écarts §21](search-proxy-ecarts-moteurs.md#21-filtres--pré-filtrage-de-la-recherche-vectorielle) |
+| 2026-11-30 | 7 | Comptes `terms` d'OpenSearch approximatifs sur un seul shard | écart | [écarts §19](search-proxy-ecarts-moteurs.md#19-facettes--comptes-terms-approximatifs-dans-opensearch) |
+| 2026-11-30 | — | Tests Python impossibles sur le poste (pas de venv, paquet `elasticsearch` masqué) | infra | [ci-dessous](#2026-11-30--tests-python-impossibles-sur-le-poste) |
 | 2026-11-29 | 4 | `tei-rerank` limité à 32 textes par appel (fenêtres de rerank > 32 en 422) | écart | [écarts §12](search-proxy-ecarts-moteurs.md#12-rerank--latence-de-les) |
 | 2026-11-29 | 4 | Rerank ES ≈ 100× plus lent : nœuds ML sur CPU seulement, passage par TEI externe | écart | [écarts §12](search-proxy-ecarts-moteurs.md#12-rerank--latence-de-les) |
 | 2026-11-29 | 4 | Licence ES d'essai, échéance 2026-12-27 ; GPU réservé au service managé | écart | [écarts §18](search-proxy-ecarts-moteurs.md#18-licence-elasticsearch) |
@@ -63,6 +69,18 @@ Modèle :
 - **Résolution** : ce qui a été fait.
 - **Implémentation** : fichiers, cibles make, réglages.
 ```
+
+### 2026-11-30 — Tests Python impossibles sur le poste
+- **Constat** : `python3 -m venv` échoue (`ensurepip` absent, paquet
+  `python3.13-venv` non installé) ; lancé depuis la racine du dépôt,
+  `import elasticsearch` trouve le dossier `elasticsearch/` du projet
+  (paquet d'espace de noms) au lieu du client Python.
+- **Résolution** : tests pytest et appels Python lancés dans le conteneur
+  `search_api` (dépôt monté dans `/app`, dépendances installées) ; `pytest`
+  y est installé à la main (`pip install pytest`), perdu à la recréation du
+  conteneur.
+- **Implémentation** : `docker exec eslabs-search-api sh -c 'cd /app &&
+  python -m pytest -q themes/search_proxy/tests'`.
 
 ### 2026-11-29 — Image TEI GPU incompatible avec laumou
 - **Constat** : `tei-embed` et `tei-rerank` ne démarrent pas sur laumou :

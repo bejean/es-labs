@@ -64,6 +64,10 @@ ANALYZE_CHAIN_EN = {
 }
 
 
+# index (chaîne passée à ES) → True si tous ses champs body_semantic sont denses.
+_DENSE_BY_INDEX: Dict[str, bool] = {}
+
+
 class BaseSemanticSearch(ABC):
     """Common helpers shared by every blog search retriever."""
 
@@ -114,6 +118,8 @@ class BaseSemanticSearch(ABC):
             out["author"] = {"terms": {"author.keyword": filters["author"]}}
         if filters.get("url_host"):
             out["url_host"] = {"terms": {"url_host.keyword": filters["url_host"]}}
+        if filters.get("section"):  # rubrique = 1er segment du chemin (search_proxy, /compare)
+            out["section"] = {"terms": {"url_path_dir1.keyword": filters["section"]}}
         if filters.get("years"):
             out["years"] = {"bool": {"minimum_should_match": 1, "should": [
                 {"range": {"publication_date": {"gte": f"{y}-01-01", "lt": f"{y + 1}-01-01"}}}
@@ -124,6 +130,43 @@ class BaseSemanticSearch(ABC):
     @staticmethod
     def _build_filters(filters: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
         return list(BaseSemanticSearch._filter_clauses_by_facet(filters).values())
+
+    def _is_dense(self, index: str) -> bool:
+        """``body_semantic`` dense (text_embedding : bge-m3, e5) dans tous les index visés ?"""
+        if index not in _DENSE_BY_INDEX:
+            try:
+                resp = self.es.indices.get_field_mapping(index=index, fields="body_semantic")
+                types = [
+                    (fm.get("mapping", {}).get("body_semantic", {}).get("model_settings") or {}).get("task_type")
+                    for v in resp.body.values() for fm in v.get("mappings", {}).values()
+                ]
+                _DENSE_BY_INDEX[index] = bool(types) and all(t == "text_embedding" for t in types)
+            except Exception as exc:  # noqa: BLE001 - en cas de doute, requête `semantic`
+                logger.warning("body_semantic mapping lookup failed for %s (%s)", index, exc)
+                return False
+        return _DENSE_BY_INDEX[index]
+
+    def _semantic_leg(self, query: str, filters_clauses, index: str, k: int) -> Dict[str, Any]:
+        """Jambe sémantique d'un retriever parent (rerank, RRF), qui doit fournir ``k`` candidats.
+
+        Sur un ``semantic_text`` dense, la requête ``semantic`` règle le ``k`` de son kNN
+        sur le ``size`` de la requête de 1er niveau, pas sur la fenêtre du retriever
+        parent : un reranker de fenêtre 60 ne recevait que ``size`` candidats, la
+        fusion RRF aussi. La requête ``knn`` prend un ``k`` explicite et donne le même
+        classement à ``k`` égal ; ses filtres vont dans ``knn.filter`` (pré-filtre :
+        un ``bool.filter`` autour du ``knn`` filtrerait après coup). En sparse (ELSER),
+        ``semantic`` n'a pas de ``k`` et reste utilisée.
+        """
+        if self._is_dense(index):
+            knn: Dict[str, Any] = {"field": "body_semantic", "k": k,
+                                   "query_vector_builder": {"text_embedding": {"model_text": query}}}
+            if filters_clauses:
+                knn["filter"] = filters_clauses
+            return {"knn": knn}
+        semantic_clause = {"semantic": {"field": "body_semantic", "query": query}}
+        if filters_clauses:
+            return {"bool": {"must": [semantic_clause], "filter": filters_clauses}}
+        return semantic_clause
 
     @staticmethod
     def _format_hits(es_resp) -> Tuple[List[Dict[str, Any]], int]:
@@ -169,6 +212,11 @@ class BaseSemanticSearch(ABC):
                 return self.es.search(index=index, body=body)
             except ApiError as exc:
                 message = str(getattr(exc, "message", "") or exc)
+                # Défaut ES : un reranker posé sur un `rrf` sans aucun candidat (filtre qui
+                # n'admet aucun document) répond 400 « [rank] requires [size] greater than
+                # [0] » au lieu d'une liste vide. On rend la réponse vide attendue.
+                if exc.status_code == 400 and "[rank] requires [size] greater than [0]" in str(exc):
+                    return {"took": 0, "hits": {"total": {"value": 0, "relation": "eq"}, "hits": []}}
                 transient = exc.status_code == 409 and "text_similarity_reranker" in message
                 if not transient or attempt == RERANK_RETRY_ATTEMPTS - 1:
                     raise

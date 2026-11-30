@@ -16,12 +16,13 @@ import time
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
+from themes.semantic_search.modules.nlp_semantic_search.base_semantic_search import BaseSemanticSearch
 from themes.semantic_search.modules.nlp_semantic_search.bm25 import build_bm25_query
 from themes.semantic_search.modules.nlp_semantic_search.bm25_rerank import rerank_window
 from themes.semantic_search.modules.nlp_semantic_search.hybrid import RRF_RANK_CONSTANT, RRF_RANK_WINDOW
 
 from ..httpclient import HttpError, JsonHttp
-from .base import NATIVE, SearchBackend, SearchResult, bulk_index, make_hit
+from .base import NATIVE, SearchBackend, SearchResult, agg_facets, bulk_index, debug_hits, make_hit
 
 ROOT = Path(__file__).resolve().parents[3]
 EMBED_MODEL = "bge-m3"
@@ -146,23 +147,37 @@ class OpenSearchBackend(SearchBackend):
         resp = self.http.request("POST", f"/{index}/_mget?_source=title,url,body", {"ids": ids})
         return {d["_id"]: d["_source"] for d in resp["docs"] if d.get("found")}
 
+    def facets(self, index: str) -> Dict[str, List[Dict[str, Any]]]:
+        return agg_facets(self.http, index)
+
     # ---------- search ----------
 
-    def _search(self, mode: str, query: str, lang: str, index: str, size: int) -> SearchResult:
-        bm25 = build_bm25_query(query, [])  # même requête lexicale que le prototype ES
+    def _search(self, mode: str, query: str, lang: str, index: str, size: int,
+                filters: Optional[Dict[str, Any]], window: Optional[int], debug: bool) -> SearchResult:
+        # Mêmes clauses de filtre que le prototype ES : `filter` du bool lexical, et
+        # `filter` de la requête neural, appliqué par faiss pendant la recherche kNN
+        # (pré-filtre) plutôt qu'après.
+        clauses = BaseSemanticSearch._build_filters(filters)
+        bm25 = build_bm25_query(query, clauses)  # même requête lexicale que le prototype ES
+
+        def neural(k: int) -> Dict[str, Any]:
+            n: Dict[str, Any] = {"query_text": query, "k": k}
+            if clauses:
+                n["filter"] = {"bool": {"filter": clauses}}
+            return {"neural": {"body_semantic": n}}
+
         rrf_window = max(RRF_RANK_WINDOW, size)
-        rr_window = rerank_window(size)
+        rr_window = window or rerank_window(size)
         pipeline, rerank = None, mode.endswith("_rerank")
         if mode == "bm25":
             q, fetch = bm25, size
         elif mode == "semantic":
-            q, fetch = {"neural": {"body_semantic": {"query_text": query, "k": size}}}, size
+            q, fetch = neural(size), size
         elif mode == "semantic_rerank":
-            q, fetch, pipeline = {"neural": {"body_semantic": {"query_text": query, "k": rr_window}}}, rr_window, PIPE_RERANK
+            q, fetch, pipeline = neural(rr_window), rr_window, PIPE_RERANK
         elif mode in ("hybrid", "hybrid_rerank"):
-            window = max(rrf_window, rr_window) if rerank else rrf_window
-            q = {"hybrid": {"pagination_depth": window, "queries": [
-                bm25, {"neural": {"body_semantic": {"query_text": query, "k": window}}}]}}
+            hwin = max(rrf_window, rr_window) if rerank else rrf_window
+            q = {"hybrid": {"pagination_depth": hwin, "queries": [bm25, neural(hwin)]}}
             pipeline = PIPE_HYBRID_RERANK if rerank else PIPE_HYBRID
             fetch = rr_window if rerank else size
         else:  # bm25_rerank
@@ -178,4 +193,13 @@ class OpenSearchBackend(SearchBackend):
         hits = [make_hit(h["_id"], h.get("_source", {}), h.get("_score"))
                 for h in resp["hits"]["hits"][:size]]
         total = resp["hits"]["total"]
-        return SearchResult(self.name, mode, hits, int(total["value"] if isinstance(total, dict) else total), 0.0)
+        total = int(total["value"] if isinstance(total, dict) else total)
+        steps = None
+        if debug:
+            label = {"bm25": "BM25", "semantic": "neural (kNN faiss)", "hybrid": "hybrid + pipeline RRF"}
+            first = label[mode.replace("_rerank", "")]
+            steps = [{"label": f"{first}" + (f" → rerank TEI (pipeline {pipeline}, {fetch} documents)" if rerank
+                                             else (f" (pipeline {pipeline})" if pipeline else "")),
+                      "final": True, "request": f"POST {path}", "query": body,
+                      "took_ms": resp.get("took"), "total": total, "hits": debug_hits(hits)}]
+        return SearchResult(self.name, mode, hits, total, 0.0, debug=steps)

@@ -31,9 +31,12 @@ class Bm25RerankRetriever(BaseSemanticSearch):
         filters: Optional[Dict[str, Any]] = None,
         index: Optional[str] = None,
         debug: bool = False,
+        window: Optional[int] = None,
     ) -> Tuple[List[Dict[str, Any]], int]:
+        """``window`` : documents soumis au reranker (défaut ``rerank_window(size)``)."""
         index = self._index_for(lang, index)
         inference_id = "rerank-fr" if lang == "fr" else "rerank-en"
+        rr_window = window or rerank_window(size)
         filters_clauses = self._build_filters(filters)
         body = {
             "size": size,
@@ -47,7 +50,7 @@ class Bm25RerankRetriever(BaseSemanticSearch):
                     "field": "rerank_text",
                     "inference_id": inference_id,
                     "inference_text": query,
-                    "rank_window_size": rerank_window(size),
+                    "rank_window_size": rr_window,
                 }
             },
             "highlight": HIGHLIGHT_CFG,
@@ -56,14 +59,14 @@ class Bm25RerankRetriever(BaseSemanticSearch):
         resp = self._rerank_search(index=index, body=body)
         if debug:
             bm25_body = {
-                "size": rerank_window(size),
+                "size": rr_window,
                 "query": build_bm25_query(query, filters_clauses),
                 "_source": {"excludes": ["body_semantic"]},
             }
             bm25_resp = self.es.search(index=index, body=bm25_body)
             self.debug_steps = [
                 self._make_step(
-                    f"Stage 1 — BM25 first stage (isolated, top {rerank_window(size)})",
+                    f"Stage 1 — BM25 first stage (isolated, top {rr_window})",
                     index, bm25_body, bm25_resp, final=False,
                 ),
                 self._make_step(

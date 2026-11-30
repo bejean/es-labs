@@ -79,6 +79,10 @@
         .mode-tag-semantic_rerank { background: var(--mode-semantic_rerank) !important; }
         .mode-tag-hybrid { background: var(--mode-hybrid) !important; }
         .mode-tag-hybrid_rerank { background: var(--mode-hybrid_rerank) !important; }
+        .view-row input[type=number] { width: 5rem; padding: .2rem .35rem; border: 1px solid var(--border); border-radius: 4px; }
+        .view-row input[type=number]:disabled { background: #f1f5f9; }
+        .facets-note { grid-column: 1 / -1; font-size: .78rem; color: var(--muted); }
+        {% include "_search_shared.css.html" %}
         {% include "_rag_shared.css.html" %}
     </style>
 </head>
@@ -157,8 +161,28 @@
         <div class="view-row">
             <strong>Option :</strong>
             <label title="Second étage cross-encoder bge-reranker-v2-m3 sur rerank_text, appliqué à toutes les colonnes"><input type="checkbox" id="rerank"> Rerank des résultats (toutes les colonnes)</label>
+            <label title="Nombre de documents de la 1re étape soumis au reranker, dans chaque moteur. Vide = formule par défaut min(100, max(20, 3 × résultats)). Les « Résultats » rendus sont les premiers après rerank.">Documents avant rerank :
+                <input type="number" id="rerank-window" min="1" max="100" step="1" placeholder="auto" disabled></label>
+            <span class="view-hint" id="rerank-window-hint"></span>
+        </div>
+        <div class="view-row">
+            <strong>Diagnostic :</strong>
+            <label title="Requête native envoyée à chaque moteur, étapes, latences et tailles de pool, sous chaque colonne"><input type="checkbox" id="debug-mode"> 🔧 debug de chaque recherche</label>
         </div>
     </div>
+
+    <details class="filters" id="filters">
+        <summary>Présélection : auteur, rubrique, année (appliquée à toutes les colonnes)</summary>
+        <div class="filters-inner">
+            <div class="facet"><div class="facet-title">Auteur</div>
+                <div class="facet-list" id="facet-author"></div></div>
+            <div class="facet"><div class="facet-title">Rubrique</div>
+                <div class="facet-list" id="facet-section"></div></div>
+            <div class="facet facet-years"><div class="facet-title">Année de publication</div>
+                <div class="histogram" id="facet-years"></div></div>
+            <div class="facets-note" id="facets-note"></div>
+        </div>
+    </details>
 
     {% include "_rag_options.html" %}
 
@@ -184,6 +208,85 @@ let lastSearch = null;      // {query, lang, index, size} des colonnes affichée
 const columnHits = new Map();  // clé colonne → hits affichés (RAG, recouvrement)
 
 {% include "_rag_shared.js.html" %}
+{% include "_search_shared.js.html" %}
+
+// Présélection (appliquée à la prochaine recherche), même logique que la page ES.
+const sel = { author: new Set(), section: new Set(), years: new Set() };
+const FACET_ENGINES = ["es", "os", "solr"];  // solr-chunks interroge le même core que solr
+const FACET_SIZE = 50;  // valeurs renvoyées par liste et par moteur (FACET_SIZE côté API)
+let facetsToken = 0;    // ignore les réponses d'un chargement dépassé (changement d'index)
+
+function buildFilters() {
+    const f = {};
+    if (sel.author.size) f.author = [...sel.author];
+    if (sel.section.size) f.section = [...sel.section];
+    if (sel.years.size) f.years = [...sel.years];
+    return Object.keys(f).length ? f : null;
+}
+
+// Comptes de chaque moteur : valeurs du 1er moteur disponible (ES de préférence),
+// ⚠ sur une valeur dont le compte diffère d'un moteur à l'autre (corpus non identique).
+// Une valeur absente d'une liste tronquée (FACET_SIZE valeurs, ex æquo départagés
+// différemment) n'est pas un écart : seule une liste complète prouve l'absence.
+function mergeFacets(byEngine, list, keyOf) {
+    const engines = Object.keys(byEngine);
+    const counts = new Map();  // clé → {engine: doc_count}
+    engines.forEach(e => (byEngine[e][list] || []).forEach(b => {
+        const k = keyOf(b);
+        if (!counts.has(k)) counts.set(k, {});
+        counts.get(k)[e] = b.doc_count;
+    }));
+    const ref = engines[0];
+    let diffs = 0;
+    const rows = [...counts.entries()].map(([k, c]) => {
+        const known = engines.filter(e => e in c || (byEngine[e][list] || []).length < FACET_SIZE);
+        const differ = new Set(known.map(e => c[e] || 0)).size > 1;
+        if (differ) diffs += 1;
+        return { key: k, year: k, doc_count: c[ref] || 0,
+                 warn: differ ? engines.map(e => `${e} : ${c[e] || 0}`).join(" · ") : "" };
+    });
+    rows.sort((a, b) => b.doc_count - a.doc_count);
+    return { rows, diffs };
+}
+
+async function loadFacets() {
+    const token = ++facetsToken;
+    sel.author.clear(); sel.section.clear(); sel.years.clear();
+    const index = indexSelect.value, note = document.getElementById("facets-note");
+    const engines = FACET_ENGINES.filter(e => !(engineIndices[e] || {}).error && ((engineIndices[e] || {}).indices || []).includes(index));
+    const results = await Promise.all(engines.map(e => apiJson(
+        `/api/proxy/facets-proxy?engine=${e}&lang=${encodeURIComponent(langSelect.value)}&index=${encodeURIComponent(index)}`)));
+    if (token !== facetsToken) return;
+    const byEngine = {};
+    engines.forEach((e, i) => { if (!results[i].error) byEngine[e] = results[i]; });
+    const errors = engines.map((e, i) => results[i].error ? `${e} : ${results[i].error}` : null).filter(Boolean);
+    const author = mergeFacets(byEngine, "author", b => b.key);
+    const section = mergeFacets(byEngine, "section", b => b.key);
+    const years = mergeFacets(byEngine, "years", b => b.year);
+    renderFacetList(document.getElementById("facet-author"), author.rows, sel.author);
+    renderFacetList(document.getElementById("facet-section"), section.rows, sel.section);
+    renderHistogram(document.getElementById("facet-years"), years.rows, sel.years);
+    const used = Object.keys(byEngine);
+    const diffs = author.diffs + section.diffs + years.diffs;
+    note.textContent = !used.length ? "Aucune valeur : index absent ou moteurs injoignables."
+        : `Comptes de ${used[0]} (moteurs comparés : ${used.join(", ")}). `
+          + (diffs ? `⚠ ${diffs} valeur(s) aux comptes différents selon les moteurs (survol du ⚠ ; années : ${years.diffs}).`
+                   : "Comptes identiques dans tous les moteurs.")
+          + (errors.length ? ` Erreurs : ${errors.join(" ; ")}` : "");
+}
+
+function defaultWindow(size) { return Math.min(100, Math.max(20, 3 * size)); }
+
+function updateRerankControls() {
+    const on = document.getElementById("rerank").checked;
+    const input = document.getElementById("rerank-window");
+    const size = parseInt(document.getElementById("size").value, 10) || 10;
+    input.disabled = !on;
+    input.min = String(size);
+    input.placeholder = `auto (${defaultWindow(size)})`;
+    document.getElementById("rerank-window-hint").textContent = on
+        ? `pour ${size} résultats rendus ; de ${size} à 100` : "";
+}
 
 async function apiJson(url, options) {
     try {
@@ -289,16 +392,20 @@ function renderHits(column, data) {
         body.innerHTML = `<div class="error">${escapeHtml(data.error)}</div>`;
         return;
     }
-    took.textContent = `${data.took_ms} ms · ${data.total} hits`;
+    const parts = [`${data.took_ms} ms`, `${data.total} hits`];
+    if (lastSearch.rerank) parts.push(`rerank sur ${lastSearch.rerankWindow || defaultWindow(lastSearch.size)} docs`);
+    if (lastSearch.filters) parts.push("présélection");
+    took.textContent = parts.join(" · ");
     if (data.fallback) {
         column.querySelector(".fb-slot").innerHTML =
             `<span class="badge fallback" title="${escapeHtml(fallbackTitle(data.engine))}">fallback</span>`;
     }
     if (!data.hits.length) {
-        body.innerHTML = `<div class="empty">Aucun résultat.</div>`;
+        body.innerHTML = (data.debug ? renderDebug(data.debug) : "") + `<div class="empty">Aucun résultat.</div>`;
         return;
     }
-    body.innerHTML = data.hits.map((h, i) => `
+    const debugHtml = data.debug ? renderDebug(data.debug) : "";
+    body.innerHTML = debugHtml + data.hits.map((h, i) => `
         <div class="hit" data-id="${escapeHtml(h.id)}">
             <div class="title"><span class="rank">${i + 1}.</span>${h.url ? `<a href="${escapeHtml(h.url)}" target="_blank" rel="noopener">${escapeHtml(h.title || h.url)}</a>` : escapeHtml(h.title || h.id)}</div>
             <div class="meta">score=${Number(h.score).toFixed(3)}${h.author && h.author.length ? ` · ${escapeHtml(h.author.join(", "))}` : ""}${h.publication_date ? ` · ${escapeHtml(h.publication_date)}` : ""}</div>
@@ -408,9 +515,16 @@ form.addEventListener("submit", async (e) => {
         resultsEl.innerHTML = `<div class="empty">Sélectionnez au moins un moteur et une approche.</div>`;
         return;
     }
-    lastSearch = { query, lang: langSelect.value, index: indexSelect.value,
-                   size: parseInt(document.getElementById("size").value, 10) || 10,
-                   rerank: document.getElementById("rerank").checked };
+    const size = parseInt(document.getElementById("size").value, 10) || 10;
+    const rerank = document.getElementById("rerank").checked;
+    const rawWindow = document.getElementById("rerank-window").value.trim();
+    const rerankWindow = rerank && rawWindow ? parseInt(rawWindow, 10) : null;
+    if (rerankWindow !== null && !(rerankWindow >= size && rerankWindow <= 100)) {
+        resultsEl.innerHTML = `<div class="error">Documents avant rerank : de ${size} (résultats rendus) à 100.</div>`;
+        return;
+    }
+    lastSearch = { query, lang: langSelect.value, index: indexSelect.value, size, rerank, rerankWindow,
+                   filters: buildFilters(), debug: document.getElementById("debug-mode").checked };
     columnHits.clear();
     resultsEl.style.setProperty("--cols", cols.length);
     resultsEl.innerHTML = cols.map(renderColumn).join("");
@@ -421,10 +535,14 @@ form.addEventListener("submit", async (e) => {
         let data;
         if (info.error) data = { error: `${c.engine} injoignable : ${info.error}` };
         else if (!(info.indices || []).includes(lastSearch.index)) data = { error: `index absent de ${c.engine}` };
-        else data = await postJson("/api/proxy/search-proxy", {
-            engine: c.engine, approach: c.approach, rerank: lastSearch.rerank,
-            query, lang: lastSearch.lang, index: lastSearch.index, size: lastSearch.size,
-        });
+        else {
+            const req = { engine: c.engine, approach: c.approach, rerank: lastSearch.rerank,
+                          query, lang: lastSearch.lang, index: lastSearch.index, size: lastSearch.size,
+                          debug: lastSearch.debug };
+            if (lastSearch.filters) req.filters = lastSearch.filters;
+            if (lastSearch.rerankWindow) req.rerank_window = lastSearch.rerankWindow;
+            data = await postJson("/api/proxy/search-proxy", req);
+        }
         if (!data.error) columnHits.set(colKey(c), data.hits);
         const col = columnEl(colKey(c));
         if (col) renderHits(col, data);
@@ -434,12 +552,17 @@ form.addEventListener("submit", async (e) => {
     goButton.disabled = false;
 });
 
-langSelect.addEventListener("change", populateIndices);
+langSelect.addEventListener("change", async () => { await populateIndices(); await loadFacets(); });
+indexSelect.addEventListener("change", loadFacets);
+document.getElementById("rerank").addEventListener("change", updateRerankControls);
+document.getElementById("size").addEventListener("change", updateRerankControls);
 
 document.addEventListener("DOMContentLoaded", async () => {
     const data = await apiJson("/api/proxy/engines-proxy");
     if (!data.error) capabilities = Object.fromEntries(data.engines.map(e => [e.id, e.capabilities]));
     await populateIndices();
+    updateRerankControls();
+    await loadFacets();
 });
 </script>
 </body>

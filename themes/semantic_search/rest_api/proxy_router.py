@@ -47,6 +47,13 @@ def _engine_error(engine: str, exc: Exception) -> HTTPException:
     return HTTPException(status_code=502, detail=f"{engine} : {exc}")
 
 
+class ProxyFilters(BaseModel):
+    """Présélection appliquée à toutes les colonnes (OU dans une liste, ET entre listes)."""
+    author: Optional[List[str]] = None
+    section: Optional[List[str]] = None   # rubrique = url_path_dir1
+    years: Optional[List[int]] = None
+
+
 class ProxySearchRequest(BaseModel):
     engine: Engine
     approach: Approach
@@ -55,6 +62,10 @@ class ProxySearchRequest(BaseModel):
     lang: ProxyLang
     index: str
     size: int = Field(10, ge=1, le=100)
+    filters: Optional[ProxyFilters] = None
+    # Documents de la 1re étape soumis au rerank (défaut : rerank_window(size)).
+    rerank_window: Optional[int] = Field(None, ge=1, le=100)
+    debug: bool = False
 
 
 class ProxyHit(BaseModel):
@@ -95,19 +106,40 @@ def indices(lang: ProxyLang = Query(...)):
     return {"engines": out}
 
 
+@router.get("/facets")
+def facets(engine: Engine = Query(...), lang: ProxyLang = Query(...), index: str = Query(...)):
+    """Valeurs de présélection (auteurs, rubriques, années) de tout l'index, pour un moteur."""
+    backend = _backend(engine)
+    try:
+        _check_index(backend, lang, index)
+        return {"engine": engine, **backend.facets(index)}
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise _engine_error(engine, exc) from exc
+
+
 @router.post("/search")
 def search(req: ProxySearchRequest):
     backend = _backend(req.engine)
     mode = f"{req.approach}_rerank" if req.rerank else req.approach
+    filters = req.filters.model_dump(exclude_none=True) if req.filters else None
     try:
         _check_index(backend, req.lang, req.index)
-        r = backend.search(mode, req.query, req.lang, req.index, req.size)
+        r = backend.search(mode, req.query, req.lang, req.index, req.size,
+                           filters=filters, window=req.rerank_window, debug=req.debug)
     except HTTPException:
         raise
+    except ValueError as exc:  # fenêtre de rerank hors bornes
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
         raise _engine_error(req.engine, exc) from exc
-    return {"engine": r.engine, "mode": r.mode, "hits": r.hits, "total": r.total,
-            "took_ms": round(r.took_ms), "fallback": r.fallback}
+    out = {"engine": r.engine, "mode": r.mode, "hits": r.hits, "total": r.total,
+           "took_ms": round(r.took_ms), "fallback": r.fallback}
+    if req.debug:
+        out["debug"] = {"steps": r.debug or [], "filters": filters,
+                        "rerank_window": req.rerank_window if req.rerank else None}
+    return out
 
 
 @router.post("/rag")

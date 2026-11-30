@@ -1,0 +1,80 @@
+// Shared by index.html and compare.html (included inside their <script>): facet lists,
+// year histogram, search debug steps. Needs escapeHtml (_rag_shared.js.html).
+function renderFacetList(el, buckets, selSet) {
+    const present = new Set(buckets.map(b => b.key));
+    const rows = buckets.slice();
+    // Pin selected values absent from the current buckets (count 0) so they can be unchecked.
+    for (const v of selSet) if (!present.has(v)) rows.push({ key: v, doc_count: 0 });
+    if (!rows.length) {
+        el.innerHTML = `<div class="facet-empty">No values.</div>`;
+        return;
+    }
+    el.innerHTML = rows.map(b => `<label>
+        <input type="checkbox" value="${escapeHtml(b.key)}"${selSet.has(b.key) ? " checked" : ""}>
+        <span class="facet-value" title="${escapeHtml(b.key)}">${escapeHtml(b.key)}</span>
+        ${b.warn ? `<span class="facet-warn" title="${escapeHtml(b.warn)}">⚠</span>` : ""}
+        <span class="count">${b.doc_count}</span></label>`).join("");
+    el.querySelectorAll("input[type=checkbox]").forEach(cb => {
+        cb.addEventListener("change", () => {
+            if (cb.checked) selSet.add(cb.value); else selSet.delete(cb.value);
+        });
+    });
+}
+
+function renderHistogram(el, buckets, selSet) {
+    const present = new Set(buckets.map(b => b.year));
+    const rows = buckets.slice();
+    for (const y of selSet) if (!present.has(y)) rows.push({ year: y, doc_count: 0 });
+    rows.sort((a, b) => a.year - b.year);
+    if (!rows.length) {
+        el.innerHTML = `<div class="facet-empty">No values.</div>`;
+        return;
+    }
+    const max = Math.max(...rows.map(b => b.doc_count), 1);
+    el.innerHTML = rows.map(b => {
+        const h = Math.max(2, Math.round((b.doc_count / max) * 90));
+        return `<div class="bar-wrap${selSet.has(b.year) ? " selected" : ""}" data-year="${b.year}">
+            <span class="bar-count">${b.doc_count}</span>
+            <div class="bar" style="height:${h}px"></div>
+            <span class="bar-year">${b.year}</span></div>`;
+    }).join("");
+    el.querySelectorAll(".bar-wrap").forEach(w => {
+        w.addEventListener("click", () => {
+            const y = Number(w.dataset.year);
+            if (selSet.has(y)) { selSet.delete(y); w.classList.remove("selected"); }
+            else { selSet.add(y); w.classList.add("selected"); }
+        });
+    });
+}
+
+function renderDebug(debug) {
+    const steps = debug.steps || [];
+    const stepsHtml = steps.map(step => {
+        const finalBadge = step.final ? `<span class="debug-final">final</span>` : "";
+        const metaParts = [escapeHtml(step.request)];
+        const took = step.took_ms != null ? step.took_ms : step.es_took_ms;  // took_ms : search_proxy
+        if (took != null) metaParts.push(`${took} ms`);
+        if (step.total != null) metaParts.push(`${step.total} hits`);
+        const resultLine = step.result
+            ? `<div class="debug-meta">→ predicted: ${escapeHtml(step.result.predicted)}</div>`
+            : "";
+        const queryJson = escapeHtml(JSON.stringify(step.query, null, 2));
+        let hitsList = "";
+        if (step.hits && step.hits.length) {
+            hitsList = `<ol class="debug-hits">` + step.hits.map(h =>
+                `<li>${escapeHtml(h.title || h.id)} <span class="debug-score">${Number(h.score).toFixed(3)}</span></li>`
+            ).join("") + `</ol>`;
+        }
+        return `<div class="debug-step">
+            <div class="debug-label">${escapeHtml(step.label)}${finalBadge}</div>
+            <div class="debug-meta">${metaParts.join(" · ")}</div>
+            ${resultLine}
+            <pre>${queryJson}</pre>
+            ${hitsList}
+        </div>`;
+    }).join("");
+    return `<details class="debug">
+        <summary>🔧 Debug — ${steps.length} step${steps.length === 1 ? "" : "s"}</summary>
+        <div class="debug-inner">${stepsHtml}</div>
+    </details>`;
+}

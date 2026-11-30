@@ -1,0 +1,22 @@
+{# Styles shared by index.html and compare.html: facet filters panel, facet lists, year histogram. #}
+        .filters { margin-top: .75rem; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; }
+        .filters summary { padding: .55rem 1rem; cursor: pointer; font-size: .9rem; color: var(--muted); }
+        .filters[open] summary { border-bottom: 1px solid var(--border); }
+        .filters-inner { padding: .75rem 1rem; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; }
+        .facet-title { font-size: .8rem; color: var(--muted); margin-bottom: .35rem; }
+        .facet-list { max-height: 11rem; overflow-y: auto; border: 1px solid var(--border); border-radius: 4px; background: var(--panel); padding: .25rem; }
+        .facet-list label { display: flex; align-items: center; gap: .4rem; font-size: .85rem; padding: .15rem .25rem; cursor: pointer; border-radius: 3px; }
+        .facet-list label:hover { background: var(--bg); }
+        .facet-list .facet-value { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .facet-list .count { color: var(--muted); font-size: .75rem; }
+        .facet-list .facet-empty { color: var(--muted); font-size: .8rem; padding: .25rem; }
+        .facet-error { color: #b91c1c; font-size: .8rem; padding: .25rem; }
+        .histogram { display: flex; align-items: flex-end; gap: .3rem; height: 8rem; padding: .25rem 0; overflow-x: auto; }
+        .histogram .bar-wrap { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; cursor: pointer; min-width: 2rem; }
+        .histogram .bar { width: 1.4rem; background: var(--border); border-radius: 3px 3px 0 0; transition: background .1s; }
+        .histogram .bar-wrap:hover .bar { background: #b6bdc7; }
+        .histogram .bar-wrap.selected .bar { background: var(--accent); }
+        .histogram .bar-year { font-size: .7rem; color: var(--muted); margin-top: .2rem; }
+        .histogram .bar-count { font-size: .65rem; color: var(--muted); }
+        .histogram .facet-empty { color: var(--muted); font-size: .8rem; padding: .25rem; }
+        .facet-list .facet-warn { color: #b45309; cursor: help; font-size: .8rem; }

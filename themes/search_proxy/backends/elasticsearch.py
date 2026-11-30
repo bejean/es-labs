@@ -6,14 +6,14 @@ pipelines et les endpoints d'inférence restent gérés par les cibles make
 existantes (crawl-setup-semantic, crawl-setup-rerank, crawl-setup-bge-m3).
 """
 import os
-from typing import Any, Dict, Iterable, List
+from typing import Any, Dict, Iterable, List, Optional
 
 from elasticsearch import Elasticsearch
 
 from themes.semantic_search.modules.nlp_semantic_search import NlpSemanticSearchFactory
 
 from ..httpclient import JsonHttp
-from .base import NATIVE, SearchBackend, SearchResult, bulk_index
+from .base import NATIVE, SearchBackend, SearchResult, agg_facets, bulk_index
 
 
 class ElasticsearchBackend(SearchBackend):
@@ -38,14 +38,26 @@ class ElasticsearchBackend(SearchBackend):
         # Le template crawl-semantic-m3-{lang}-* applique default_pipeline=rerank-text.
         return bulk_index(self.http, docs, index, batch_size)
 
-    def _search(self, mode: str, query: str, lang: str, index: str, size: int) -> SearchResult:
+    def _search(self, mode: str, query: str, lang: str, index: str, size: int,
+                filters: Optional[Dict[str, Any]], window: Optional[int], debug: bool) -> SearchResult:
+        # Filtres : clauses `filter` des retrievers du prototype ; autour de la requête
+        # `semantic`, l'ES les applique en pré-filtre du kNN (cf. écarts, filtres).
         retriever = NlpSemanticSearchFactory.build(mode, es_client=self.es)
-        hits, total = retriever.search(query=query, lang=lang, size=size, index=index)
+        kwargs = {"window": window} if mode.endswith("_rerank") else {}
+        hits, total = retriever.search(query=query, lang=lang, size=size, index=index,
+                                       filters=filters, debug=debug, **kwargs)
         for h in hits:  # champs internes du prototype, hors format commun
             for k in ("semantic_snippets", "rerank_score", "_rerank_text"):
                 h.pop(k, None)
-        return SearchResult(self.name, mode, hits, total, 0.0)
+        steps = None
+        if debug:  # même forme que les autres adaptateurs : took_ms au lieu de es_took_ms
+            steps = [dict({k: v for k, v in st.items() if k != "es_took_ms"}, took_ms=st.get("es_took_ms"))
+                     for st in retriever.debug_steps or []]
+        return SearchResult(self.name, mode, hits, total, 0.0, debug=steps)
 
     def fetch(self, ids: List[str], index: str) -> Dict[str, Dict[str, Any]]:
         resp = self.http.request("POST", f"/{index}/_mget?_source=title,url,body", {"ids": ids})
         return {d["_id"]: d["_source"] for d in resp["docs"] if d.get("found")}
+
+    def facets(self, index: str) -> Dict[str, List[Dict[str, Any]]]:
+        return agg_facets(self.http, index)

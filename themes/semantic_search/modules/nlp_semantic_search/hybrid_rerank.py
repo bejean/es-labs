@@ -23,16 +23,15 @@ class HybridRerankRetriever(BaseSemanticSearch):
         filters: Optional[Dict[str, Any]] = None,
         index: Optional[str] = None,
         debug: bool = False,
+        window: Optional[int] = None,
     ) -> Tuple[List[Dict[str, Any]], int]:
+        """``window`` : documents soumis au reranker (défaut ``rerank_window(size)``)."""
         index = self._index_for(lang, index)
         inference_id = "rerank-fr" if lang == "fr" else "rerank-en"
+        rr_window = window or rerank_window(size)
         filters_clauses = self._build_filters(filters)
         bm25_query = build_bm25_query(query, filters_clauses)
-        semantic_clause = {"semantic": {"field": "body_semantic", "query": query}}
-        if filters_clauses:
-            semantic_query = {"bool": {"must": [semantic_clause], "filter": filters_clauses}}
-        else:
-            semantic_query = semantic_clause
+        semantic_query = self._semantic_leg(query, filters_clauses, index, max(RRF_RANK_WINDOW, rr_window))
 
         rrf_retriever = {
             "rrf": {
@@ -40,7 +39,7 @@ class HybridRerankRetriever(BaseSemanticSearch):
                     {"standard": {"query": bm25_query}},
                     {"standard": {"query": semantic_query}},
                 ],
-                "rank_window_size": max(RRF_RANK_WINDOW, rerank_window(size)),
+                "rank_window_size": max(RRF_RANK_WINDOW, rr_window),
                 "rank_constant": RRF_RANK_CONSTANT,
             }
         }
@@ -52,7 +51,7 @@ class HybridRerankRetriever(BaseSemanticSearch):
                     "field": "rerank_text",
                     "inference_id": inference_id,
                     "inference_text": query,
-                    "rank_window_size": rerank_window(size),
+                    "rank_window_size": rr_window,
                 }
             },
             "highlight": HIGHLIGHT_CFG_SEMANTIC,

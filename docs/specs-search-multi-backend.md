@@ -1,8 +1,9 @@
 # Outil de test recherche vectorielle / sémantique / RAG multi-moteurs (`search_proxy`)
 
-> Statut : **lot 4 fait**, 2026-11-29 ; **lots 7, 6, 5 et 8 planifiés**, dans
-> cet ordre (`/compare` enrichi §4.5, corpus de référence §4.4, évaluation
-> §4.6, CLI `rag` §4.7), non commencés — page `/compare` de l'UI de recherche
+> Statut : **lot 7 fait**, 2026-11-30 (`/compare` enrichi : présélection,
+> fenêtre de rerank, debug, §4.5, §5.5) ; **lots 6, 5 et 8 planifiés**, dans
+> cet ordre (corpus de référence §4.4, évaluation §4.6, CLI `rag` §4.7),
+> non commencés. Lot 4 (2026-11-29) : page `/compare` de l'UI de recherche
 > (approches d'un moteur ou moteurs pour une approche, rerank en option, RAG
 > par colonne), API `/api/proxy/*`, mode `semantic_rerank` (§4.3, §5.4).
 > Lot 3 : adaptateur Solr 10.1 en deux variantes,
@@ -372,71 +373,71 @@ consignés ici.
    plus. Puis `check` sur chaque index, et relever l'état des segments de
    chaque moteur (`_cat/segments` ES/OS, `/admin/segments` Solr) avec les
    premières mesures : la recherche sémantique en dépend (écarts §7).
-   Ajouter avant cette étape le champ
-   rubrique `url_path_dir1` au schéma Solr (lot 7, §4.5, étape 2), pour ne
-   réingérer Solr qu'une fois.
+   Le champ rubrique `url_path_dir1`
+   est déjà dans le schéma Solr (lot 7) : la réingestion le remplit.
 5. **Suppression des anciens index franceinfo**, après `check` et accord.
 6. **Documentation**, dans le même lot de modifications : résultats (§5.x),
    journal (`journal-etude-comparative.md`), README (corpus disponibles,
    commande `check`).
 
-### 4.5 Lot 7 (planifié, non commencé) : `/compare` enrichi depuis la page ES
+### 4.5 Implémentation (lot 7 : `/compare` enrichi depuis la page ES)
 
-Objectif (demande du 2026-11-30) : reprendre dans `/compare` trois
-éléments de la page ES `/`, pour les trois moteurs. Ces éléments
-étaient écartés du lot 4 (filtres et facettes, debug de requête) ; ils
-sont réintégrés ici à la demande de l'utilisateur.
+Demande du 2026-11-30, faite le même jour. Trois éléments de la page ES `/`
+repris dans `/compare`, pour les trois moteurs (les filtres et le debug de
+requête, écartés du lot 4, sont réintégrés).
 
-**Besoins**
-
-1. **Présélection par auteur, rubrique et année de publication**, appliquée
-   à toutes les colonnes. La page ES filtre par `author`, `url_host` et
-   `years` ; la **rubrique** est nouvelle : champ `url_path_dir1` (ex.
-   `monde`, `economie` ; `international`, `africa` pour RFI).
-2. **Contrôle fin du rerank** : nombre de documents récupérés par le moteur
-   avant le rerank (fenêtre, aujourd'hui fixée à
-   `rerank_window(size) = min(100, max(20, 3 × size))`) et nombre de
-   résultats rendus (top n), réglables séparément.
-3. **Debug de chaque recherche**, par colonne : requête native envoyée au
-   moteur (DSL ES/OS, paramètres Solr), étapes (première étape, fusion,
-   rerank, appels TEI de l'application pour Solr), latences et tailles de
-   pool.
-
-**Étapes à réaliser**
-
-1. **Filtres dans les adaptateurs** : paramètre `filters` (`author`,
-   `section`, `years`) de `SearchBackend.search`, traduit par moteur :
-   clauses `filter` (`terms` sur `author.keyword` et `url_path_dir1.keyword`,
-   `range` sur `publication_date`) pour ES et OS, `fq` pour Solr.
-   Appliquer le filtre **avant** la recherche vectorielle dans les trois
-   moteurs (filtre `knn` ES, `filter` du `neural` OS, `fq` en pré-filtre du
-   kNN Solr), sinon le sémantique filtré rend moins de n résultats. Écart
-   de comportement à mesurer et consigner (écarts, journal).
-2. **Champ rubrique dans Solr** : `url_path_dir1` absent du schéma
-   (`solr/configsets/…/managed-schema`) et de `FIELDS`
-   (`themes/search_proxy/backends/solr.py`) ; l'ajouter impose de
-   réingérer Solr. À faire **avant l'ingestion du lot 6**, pour ne
-   réingérer qu'une fois.
-3. **Valeurs de présélection** : nouvel endpoint `/api/proxy/facets`
-   (auteurs, rubriques, années de l'index). Agrégations ES/OS, JSON facets
-   Solr. Sur un corpus identique, les trois moteurs doivent rendre les
-   mêmes comptes : à vérifier, ce qui complète `check` (lot 6).
-4. **Rerank paramétrable** : `rerank_window` optionnel dans
-   `/api/proxy/search` et dans les adaptateurs (défaut : la formule
-   actuelle ; plafond 100, limite `--max-client-batch-size` de
-   `tei-rerank`). Côté ES, le faire passer jusqu'aux retrievers du
-   prototype (`bm25_rerank`, `semantic_rerank`, `hybrid_rerank`), sans
-   changer le comportement de la page `/`.
-5. **Debug** : chaque adaptateur renvoie, sur demande (`debug=true`), la
-   requête native et ses étapes ; l'ES réutilise les `debug_steps` du
-   prototype. UI : bloc repliable par colonne, sur le modèle du debug RAG.
-6. **UI `/compare`** : listes de présélection (multi-choix), réglages
-   « documents avant rerank » et « résultats rendus », case debug.
-7. **Tests et documentation** : tests pytest de la traduction des filtres
-   par moteur ; spec, journal, écarts, `API_DOCUMENTATION.md`.
-
-**Point à trancher au lancement** : origine des valeurs de présélection
-(un moteur de référence, ou les trois avec signalement des différences).
+- **Interface commune** (`themes/search_proxy/backends/base.py`) :
+  `search(mode, query, lang, index, size, filters=None, window=None,
+  debug=False)` et `facets(index)`.
+  - `filters` : `{author: [..], section: [..], years: [..]}` ; OU entre les
+    valeurs d'une liste, ET entre les listes ; la rubrique est le champ
+    `url_path_dir1` (1er segment du chemin d'URL).
+  - `window` : documents de la 1re étape soumis au rerank (modes
+    `*_rerank`) ; défaut `rerank_window(size)` ; bornes `size` à 100
+    (`RERANK_WINDOW_LIMIT`, limite `--max-client-batch-size` de
+    `tei-rerank`), sinon `ValueError` → 400.
+  - `debug` : `SearchResult.debug`, liste d'étapes `{label, final, request,
+    query, took_ms, total, hits}`, même forme que les `debug_steps` du
+    prototype ES.
+- **Filtres appliqués avant la recherche vectorielle** dans les quatre
+  moteurs : tableau et pièges dans
+  [écarts §21](search-proxy-ecarts-moteurs.md#21-filtres--pré-filtrage-de-la-recherche-vectorielle).
+- **ES** : réutilise le prototype ; clé de filtre `section` ajoutée,
+  paramètre `window` des retrievers `bm25_rerank`, `semantic_rerank`,
+  `hybrid_rerank`. Correctif découvert en route : la jambe sémantique des
+  retrievers parents (rerank, RRF) passe de la requête `semantic` à `knn`
+  avec `k` explicite, la requête `semantic` limitant le kNN au `size` de la
+  requête ([écarts §20](search-proxy-ecarts-moteurs.md#20-sémantique--fenêtre-réelle-de-la-jambe-sémantique-dans-les)).
+  Effet aussi sur la page `/` (hybride et rerank), voulu.
+- **OpenSearch** : clauses de filtre du prototype dans le `bool` lexical et
+  dans le `filter` de `neural` ; fenêtre dans `k` et `size` ; debug : la
+  requête et le pipeline.
+- **Solr** : `fq` + `preFilter` du kNN (enfants des parents retenus pour
+  `solr-chunks`) ; fenêtre dans `limit` et `topK` ; debug : requête JSON,
+  `QTime`, puis l'étape de rerank applicatif (TEI) chronométrée. Champ
+  `url_path_dir1` ajouté au schéma et à `FIELDS` : il ne sera rempli qu'à
+  la réingestion du lot 6.
+- **Présélection** : `GET /api/proxy/facets?engine&lang&index` (auteurs et
+  rubriques : 50 premières valeurs ; années). ES et OpenSearch par
+  agrégations (`agg_facets`, `shard_size` 1000, écarts §19), Solr par JSON
+  facets sur les documents parents.
+- **API** : `POST /api/proxy/search` accepte `filters`, `rerank_window`,
+  `debug` (réponse `debug: {steps, filters, rerank_window}`).
+- **UI `/compare`** :
+  - panneau « Présélection » : auteur, rubrique, année (histogramme) ; les
+    valeurs viennent des moteurs cochés qui ont l'index, comptes du premier
+    (ES de préférence) ; **⚠** sur une valeur dont le compte diffère d'un
+    moteur à l'autre (une absence dans une liste tronquée à 50 n'en est
+    pas une) ; note de synthèse sous le panneau ;
+  - « Documents avant rerank » (vide = formule, affichée) et « Résultats »
+    rendus, contrôlés (fenêtre ≥ résultats, ≤ 100) ;
+  - case « debug de chaque recherche » : bloc repliable en tête de chaque
+    colonne ;
+  - rendu des facettes et du debug partagé avec la page `/`
+    (`_search_shared.js.html`, `_search_shared.css.html`).
+- **Tests** : `themes/search_proxy/tests/test_search_proxy.py` (bornes de
+  la fenêtre, `fq` Solr, pré-filtre des chunks, requête OpenSearch avec
+  filtre et fenêtre, jambe sémantique ES dense et sparse) : 13 tests.
 
 ### 4.6 Lot 5 (planifié, à définir) : évaluation quantitative
 
@@ -486,8 +487,8 @@ son affichage ; `build_passages` est déjà prêt et testé.
 | 2 | Interface `SearchBackend` + adaptateurs ES et OpenSearch + CLI `query` / `compare` | **fait** (2026-11-27), §4.1 et §5.2 |
 | 3 | Adaptateur Solr 10.1 (+ fallbacks déclarés) | **fait** (2026-11-27), §4.2 et §5.3 |
 | 4 | UI de comparaison multi-moteurs (`/compare`), mode `semantic_rerank`, RAG par liste de résultats | **fait** (2026-11-29), §4.3 et §5.4 ; la sous-commande CLI `rag` est devenue le lot 8 |
-| 7 | `/compare` enrichi : présélection auteur / rubrique / année, rerank paramétrable (fenêtre et top n), debug par recherche | **planifié, 1ᵉʳ à réaliser** (2026-11-30), §4.5 ; inclut le champ rubrique Solr, à ajouter avant l'ingestion du lot 6 |
-| 6 | Corpus de référence identique dans les trois moteurs : franceinfo recrawlé et élargi, RFI English, contrôle `search-proxy check` | **planifié, 2ᵉ** (choix du 2026-11-29), §4.4 |
+| 7 | `/compare` enrichi : présélection auteur / rubrique / année, rerank paramétrable (fenêtre et top n), debug par recherche | **fait** (2026-11-30), §4.5 et §5.5 ; champ rubrique Solr rempli à la réingestion du lot 6 |
+| 6 | Corpus de référence identique dans les trois moteurs : franceinfo recrawlé et élargi, RFI English, contrôle `search-proxy check` | **planifié, prochain** (choix du 2026-11-29), §4.4 |
 | 5 | Évaluation quantitative (qrels, nDCG@10, rappel@k) | **planifié, 3ᵉ**, contenu à définir (réintégré le 2026-11-30), §4.6 |
 | 8 | Sous-commande CLI `rag` : réponses RAG des moteurs comparées en lot | **planifié, 4ᵉ** (2026-11-30), §4.7 |
 
@@ -495,8 +496,8 @@ Les lots restants sont listés dans leur **ordre de réalisation** (décidé le
 2026-11-30) : 7, 6, 5, 8. Les numéros sont conservés pour les références
 existantes.
 
-**Prochaine étape :** lot 7 (§4.5), puis 6, 5 et 8 ; lancement différé à
-la demande de l'utilisateur. Les pistes encore en attente (phase
+**Prochaine étape :** lot 6 (§4.4), puis 5 et 8 ; lancement différé à la
+demande de l'utilisateur. Les pistes encore en attente (phase
 d'optimisation, rappel kNN) sont dans [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md).
 
 ### 5.1 Résultats du lot 1 (POC)
@@ -647,6 +648,10 @@ l'ES de 2/5 (OS) et 1/5 (Solr), contre 5/5 en `hybrid_rerank`. Le reranker
 est le même ; l'écart vient du pool de candidats sémantique, qui ne se
 recouvre qu'à 12/20 (OS) et 8/20 (Solr) avec l'ES. Analyse :
 [écarts §10](search-proxy-ecarts-moteurs.md#10-rerank--pas-de-cross-encoder-dans-solr).
+Biais découvert au lot 7 : le reranker ES ne recevait alors que `size`
+candidats, et la jambe sémantique de l'hybride ES `size` documents
+([écarts §20](search-proxy-ecarts-moteurs.md#20-sémantique--fenêtre-réelle-de-la-jambe-sémantique-dans-les)) ;
+ces recouvrements sont à remesurer.
 
 Latence observée dans la page : trois colonnes Solr rerankées en parallèle
 prennent 7 à 20 s, car les appels TEI `/rerank` (CPU) se sérialisent.
@@ -661,6 +666,31 @@ ancien (73 756 documents), a été réingéré depuis le même dossier
 (`ingest --engine es --batch-size 5`, environ 33 min) : 74 356 documents
 dans les trois moteurs, mêmes totaux BM25 (9 347 sur « réforme des
 retraites manifestation ») et même top 5 au rang près.
+
+### 5.5 Résultats du lot 7
+
+Index `crawl-semantic-m3-fr-franceinfo-fr` (74 356 articles), via
+`/api/proxy/search`, 2026-11-30 :
+
+- **Présélection** : 4 moteurs × 6 modes, 10 résultats, **tous conformes au
+  filtre**, pour un auteur de 25 articles, l'année 2019 (1 463 articles),
+  et un auteur + deux années ; le sémantique rend 10 résultats même pour
+  25 articles admis, preuve du pré-filtrage. Les rubriques donnent 0 dans
+  Solr tant que le core n'est pas réingéré (lot 6).
+- **Présélection, valeurs** : auteurs (50) et années (8) identiques dans
+  l'ES, OpenSearch et Solr après le correctif `shard_size` (écarts §19) ;
+  rubriques ⚠ (Solr à 0) dans l'UI.
+- **Fenêtre de rerank** (« grève dans les transports », 10 résultats) :
+  fenêtre 10 → 60, top 10 commun de 1/10 à 3/10 selon le moteur et le mode,
+  dans les trois moteurs (avant correctif ES : 10/10 en `semantic_rerank`,
+  le reranker ES ne recevant que 10 candidats). Latences 40 à 300 ms ;
+  fenêtre < résultats → 400, > 100 → 422.
+- **Debug** : ES 1 à 3 étapes (étapes isolées du prototype), OpenSearch 1
+  étape (requête + pipeline), Solr 1 ou 2 étapes (requête, puis rerank TEI
+  applicatif chronométré).
+- **Non-régression** : page `/` (6 modes, facettes, filtre année, debug),
+  CLI `compare` (`hybrid_rerank`, top 5 ES/OS/Solr 5/5), tests pytest
+  (13).
 
 ## 6. Vérification prévue
 

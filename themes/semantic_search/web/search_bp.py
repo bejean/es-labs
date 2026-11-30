@@ -95,6 +95,7 @@ def compare():
 _PROXY_ENDPOINTS = {
     "engines": ("GET", PROXY_TIMEOUT_SECONDS),
     "indices": ("GET", PROXY_TIMEOUT_SECONDS),
+    "facets": ("GET", PROXY_TIMEOUT_SECONDS),
     "search": ("POST", PROXY_TIMEOUT_SECONDS),
     "rag": ("POST", RAG_PROXY_TIMEOUT_SECONDS),
 }

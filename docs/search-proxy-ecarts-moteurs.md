@@ -11,7 +11,7 @@
 > [`journal-etude-comparative.md`](journal-etude-comparative.md).
 > Contexte, architecture et résultats chiffrés par lot :
 > [`specs-search-multi-backend.md`](specs-search-multi-backend.md).
-> Dernière mise à jour : 2026-11-28 (lots 1 à 3, mesure HNSW et segments, file kNN Solr alignée, file kNN par segment de Lucene 10 et cycle de vie des segments Solr).
+> Dernière mise à jour : 2026-11-30 (lot 7 : facettes OpenSearch §19, fenêtre sémantique ES §20, pré-filtrage vectoriel §21 ; avant : lots 1 à 4, HNSW et segments, rerank ES sur TEI).
 
 ## Conditions de comparaison
 
@@ -55,6 +55,9 @@
 | 16 | Configuration | Particularités du module language-models de Solr | oui | contourné |
 | 17 | Fonctions | Sparse, highlight sémantique, GPU : absents dans Solr | non | hors axe commun |
 | 18 | Licence | Fonctions ES utilisées soumises à licence | non | constat |
+| 19 | Facettes | Comptes `terms` d'OpenSearch approximatifs sur un seul shard | oui | **aligné** (`shard_size` 1000) ; cause non élucidée |
+| 20 | Sémantique | ES : la requête `semantic` limite le kNN au `size` de la requête, pas à la fenêtre du rerank ou du RRF | oui | **corrigé** (requête `knn`, `k` explicite) |
+| 21 | Filtres | Pré-filtrage de la recherche vectorielle : syntaxe et pièges propres à chaque moteur | oui | **aligné** (pré-filtre dans les 4 moteurs) |
 
 ## 1. BM25 : requête centrée sur les termes ou sur les champs
 
@@ -505,6 +508,10 @@ l'approximation. Objectif et méthode : [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)
   (`max(RRF_RANK_WINDOW, size)`), et l'adaptateur tronque à `size`.
 - **Résultat** : la fusion se comporte de façon comparable. Les écarts en
   `hybrid` (2/5 à 4/5) viennent surtout de la jambe sémantique (§5 à §7).
+- **Biais découvert le 2026-11-30** (§20) : jusque-là, la jambe sémantique
+  de l'ES n'apportait que `size` documents à la fusion (10), contre la
+  fenêtre RRF (50) pour OpenSearch et Solr. Les recouvrements `hybrid` et
+  `hybrid_rerank` mesurés aux lots 2 à 4 portent ce biais ; corrigé depuis.
 
 ## 9. Hybride : score RRF faux dans Solr
 
@@ -531,6 +538,7 @@ l'approximation. Objectif et méthode : [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)
   qu'à 12/20 (OS) et 8/20 (Solr) avec l'ES : l'écart sémantique (§5 à §7)
   passe tel quel au reranker. En `bm25_rerank` et `hybrid_rerank`, la part
   lexicale du pool, identique, compense. Une seule requête : indicatif.
+  Mesure biaisée côté ES (pool limité à `size`, §20) : à refaire.
 - **Impossible** : rerank cross-encoder exécuté par Solr lui-même.
 - **Implémentation** : rerank applicatif `_rerank` de
   `themes/search_proxy/backends/solr.py` (signalé `fallback=True`) ;
@@ -660,6 +668,85 @@ l'approximation. Objectif et méthode : [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)
   Enterprise ; des sources secondaires citent Platinum pour l'API
   d'inférence. Le GPU (EIS) exige Enterprise. À confirmer sur la grille en
   vigueur.
+
+## 19. Facettes : comptes `terms` approximatifs dans OpenSearch
+
+- **Constat** (lot 7, 2026-11-30) : sur le corpus franceinfo identique, les
+  comptes d'auteurs de l'ES et de Solr sont égaux ; ceux d'OpenSearch sont
+  plus bas en fin de liste (ex. 30 au lieu de 34) et un auteur sort du top
+  50. `doc_count_error_upper_bound` vaut 13.
+- **Cause** : non élucidée. L'index n'a qu'un shard (le partage entre shards
+  n'explique donc rien) ; ni `execution_hint` (`map`, `global_ordinals`), ni
+  `collect_mode`, ni la recherche concurrente par segments
+  (`search.concurrent_segment_search.mode` passé à `none`, puis rétabli)
+  ne changent le résultat. Seul `shard_size` agit : 85 (défaut, 1,5 × size
+  + 10) → erreur 13 ; 200 → erreur 3 ; 1000 → erreur 0, comptes exacts.
+  L'index contient 173 227 documents Lucene pour 74 356 articles (chunks
+  imbriqués du champ `semantic`), piste possible non vérifiée.
+- **Solution** : `shard_size: 1000` dans les agrégations de présélection
+  (`agg_facets`, `themes/search_proxy/backends/base.py`, commun à l'ES et
+  à OpenSearch ; sans effet sur l'ES). Auteurs et années sont alors
+  identiques dans les trois moteurs.
+- **Pour l'article** : une agrégation `terms` n'est exacte que si sa marge
+  d'erreur est nulle ; la demander (`show_term_doc_count_error`) avant de
+  comparer des comptes.
+
+## 20. Sémantique : fenêtre réelle de la jambe sémantique dans l'ES
+
+- **Constat** (lot 7, 2026-11-30) : avec une fenêtre de rerank de 60, le
+  top 10 ES `semantic_rerank` était identique à celui d'une fenêtre de 10
+  (10/10), alors qu'OpenSearch et Solr changent (1/10) ; le debug montrait
+  10 candidats seulement.
+- **Cause** (vérifiée) : sur un `semantic_text` **dense**, la requête
+  `semantic` règle le `k` de son kNN sur le `size` de la requête de premier
+  niveau, pas sur la fenêtre du retriever parent. Mesures : `semantic` seul
+  à `size` 10 → 10 documents ; même requête sous un
+  `text_similarity_reranker` de fenêtre 60, `size` 10 → 10 documents ; sous
+  un `rrf` de fenêtre 50 → 10 documents. Conséquences : le reranker de
+  `semantic_rerank` ne voyait que `size` candidats, et la jambe sémantique
+  de `hybrid` / `hybrid_rerank` n'apportait que `size` documents à la
+  fusion (§8).
+- **Solution** : requête `knn` sur le même champ `semantic_text`, avec `k`
+  explicite (fenêtre de rerank, ou fenêtre RRF) et
+  `query_vector_builder.text_embedding`. À `k` égal, elle rend exactement
+  le même classement que `semantic` (même ordre, mêmes scores, 3 requêtes)
+  et le surlignage `semantic` fonctionne. En sparse (ELSER), `semantic` n'a
+  pas de `k` : elle est conservée.
+- **Implémentation** : `BaseSemanticSearch._semantic_leg` (dense ou sparse
+  lu dans le mapping, mis en cache), utilisé par `semantic_rerank.py`,
+  `hybrid.py`, `hybrid_rerank.py` du prototype
+  (`themes/semantic_search/modules/nlp_semantic_search/`) ; la page `/`
+  en bénéficie aussi. Le mode `semantic` seul garde la requête `semantic`.
+- **Pour l'article** : la même intention (« fournir N candidats
+  sémantiques à l'étape suivante ») s'écrit `k` dans `knn` (ES),
+  `k` dans `neural` (OpenSearch), `topK` dans `knn_text_to_vector` (Solr) ;
+  la requête `semantic`, plus simple, le masque.
+
+## 21. Filtres : pré-filtrage de la recherche vectorielle
+
+Une présélection (auteur, rubrique, année) doit filtrer **avant** le kNN :
+filtrée après, une recherche des 10 plus proches voisins d'un auteur de 25
+articles ne rend presque rien. Vérifié le 2026-11-30 sur franceinfo, 4
+moteurs × 6 modes : 10 résultats, tous conformes au filtre, y compris pour
+un auteur de 25 articles.
+
+| | Elasticsearch | OpenSearch | Solr | Solr chunks |
+|---|---|---|---|---|
+| Lexical | `bool.filter` | `bool.filter` | `fq` | `fq` |
+| Vectoriel | `knn.filter` (avec `knn`) ; `bool.filter` autour de `semantic` | `filter` de la requête `neural` (faiss) | `preFilter` du kNN | `preFilter` sur les **enfants** : `{!child of=…}` des parents retenus |
+| Piège | `bool.filter` autour d'un **`knn`** filtre *après* : 0 résultat mesuré | — | `fq` seul n'est un pré-filtre que si le kNN est la requête principale (pas dans l'hybride) | les filtres portent sur les parents, le kNN sur les chunks |
+
+- **Implémentation** : clauses de filtre communes à l'ES et à OpenSearch
+  (`BaseSemanticSearch._filter_clauses_by_facet`, clé `section` ajoutée) ;
+  `filter_queries` et `_chunk_params` de
+  `themes/search_proxy/backends/solr.py`. Champ rubrique
+  `url_path_dir1` ajouté au schéma Solr : vide tant que le core n'est pas
+  réingéré (lot 6).
+- **Défaut ES rencontré** : un `text_similarity_reranker` posé sur un
+  `rrf` sans aucun candidat (filtre qui n'admet aucun document) répond 400
+  « [rank] requires [size] greater than [0] » au lieu d'une liste vide
+  (vérifié aussi avec l'ancienne requête `semantic`). Contournement :
+  `_rerank_search` rend une réponse vide.
 
 ## Pistes pour la synthèse
 

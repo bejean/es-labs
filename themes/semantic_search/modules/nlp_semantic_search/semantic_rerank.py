@@ -8,7 +8,6 @@ from typing import Any, Dict, Optional, Tuple, List
 
 from .base_semantic_search import BaseSemanticSearch, HIGHLIGHT_CFG_SEMANTIC
 from .bm25_rerank import rerank_window
-from .semantic import build_semantic_query
 
 
 class SemanticRerankRetriever(BaseSemanticSearch):
@@ -21,10 +20,13 @@ class SemanticRerankRetriever(BaseSemanticSearch):
         filters: Optional[Dict[str, Any]] = None,
         index: Optional[str] = None,
         debug: bool = False,
+        window: Optional[int] = None,
     ) -> Tuple[List[Dict[str, Any]], int]:
+        """``window`` : documents soumis au reranker (défaut ``rerank_window(size)``)."""
         index = self._index_for(lang, index)
         inference_id = "rerank-fr" if lang == "fr" else "rerank-en"
-        semantic_query = build_semantic_query(query, self._build_filters(filters))
+        rr_window = window or rerank_window(size)
+        semantic_query = self._semantic_leg(query, self._build_filters(filters), index, rr_window)
         body = {
             "size": size,
             "retriever": {
@@ -33,7 +35,7 @@ class SemanticRerankRetriever(BaseSemanticSearch):
                     "field": "rerank_text",
                     "inference_id": inference_id,
                     "inference_text": query,
-                    "rank_window_size": rerank_window(size),
+                    "rank_window_size": rr_window,
                 }
             },
             "highlight": HIGHLIGHT_CFG_SEMANTIC,
@@ -42,14 +44,14 @@ class SemanticRerankRetriever(BaseSemanticSearch):
         resp = self._rerank_search(index=index, body=body)
         if debug:
             semantic_body = {
-                "size": rerank_window(size),
+                "size": rr_window,
                 "query": semantic_query,
                 "_source": {"excludes": ["body_semantic"]},
             }
             semantic_resp = self.es.search(index=index, body=semantic_body)
             self.debug_steps = [
                 self._make_step(
-                    f"Stage 1 — semantic first stage (isolated, top {rerank_window(size)})",
+                    f"Stage 1 — semantic first stage (isolated, top {rr_window})",
                     index, semantic_body, semantic_resp, final=False,
                 ),
                 self._make_step(

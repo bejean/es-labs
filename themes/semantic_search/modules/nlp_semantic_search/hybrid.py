@@ -27,11 +27,7 @@ class HybridRetriever(BaseSemanticSearch):
         index = self._index_for(lang, index)
         filters_clauses = self._build_filters(filters)
         bm25_query = build_bm25_query(query, filters_clauses)
-        semantic_clause = {"semantic": {"field": "body_semantic", "query": query}}
-        if filters_clauses:
-            semantic_query = {"bool": {"must": [semantic_clause], "filter": filters_clauses}}
-        else:
-            semantic_query = semantic_clause
+        semantic_query = self._semantic_leg(query, filters_clauses, index, max(RRF_RANK_WINDOW, size))
 
         body = {
             "size": size,
