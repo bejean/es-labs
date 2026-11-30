@@ -49,9 +49,10 @@ self-contained — no other repo file needed). `make help` lists them.
 | `llamacpp_image_build` | build the custom llama.cpp image (+ `hf` CLI) |
 | `llamacpp-exec`, `llamacpp-restart`, `llamacpp-logs`, `llamacpp-logs-webui` | shell, restart, logs |
 | `embed-check`, `embed-logs` | assert `/v1/embeddings` returns 1024 dims, tail `tei-embed` logs |
+| `gpu-info` | detected GPU, selected GPU profile and effective GPU settings (see [GPU profiles](#gpu-profiles)) |
 | `status`, `logs`, `gpu` | `ps`, all logs, `nvidia-smi` |
 | `down`, `reset` | stop the stack (`reset` also deletes the volumes) |
-| `push-to-remote`, `diff-remote` | rsync this folder to `REMOTE_USER@REMOTE_HOST:REMOTE_DEST` (default `dom@laumou:~/llamacpp`, `.env` never sent), or dry-run it |
+| `push-to-remote`, `diff-remote` | rsync this folder to `REMOTE_USER@REMOTE_HOST:REMOTE_DEST` (default `dom@laumou:~/llamacpp`, `.env` included), or dry-run it |
 
 ```bash
 make llamacpp-up                              # start llama.cpp (GPU) + Open WebUI + TEI
@@ -122,9 +123,11 @@ Then recreate the service: `docker compose up -d search_api`.
 ## Remote machine (powerful GPU)
 
 `make push-to-remote` copies this folder to the GPU host (`REMOTE_HOST`,
-`REMOTE_USER`, `REMOTE_DEST`; `.env` is never sent, each host keeps its own),
-`make diff-remote` shows beforehand which remote files would be overwritten.
-Then run `make llamacpp-up` there.
+`REMOTE_USER`, `REMOTE_DEST`), **`.env` included**: the `.env` holds no
+GPU-dependent value (those come from the [GPU profile](#gpu-profiles) selected
+on each host), so the same `.env` fits every host. `make diff-remote` shows
+beforehand which remote files would be overwritten. Then run `make gpu-info`
+and `make llamacpp-up` there.
 
 ## Embedding (TEI)
 
@@ -165,13 +168,36 @@ make llamacpp-up                              # retour search : tei-embed repass
 
 **All-GPU mode (`LLAMACPP_TEI_GPU=1`).** On a card that holds llama.cpp **and**
 both TEI services — 16 GB, e.g. `laumou` (RTX 5060 Ti, `TEI_IMAGE_GPU=…:120-1.9`
-Blackwell image) — set `LLAMACPP_TEI_GPU=1` in that machine's `llamacpp/.env`:
-`make llamacpp-up` then layers `docker-compose.embed-gpu.yml` and starts
-llama.cpp, Open WebUI, `tei-embed` **and** `tei-rerank`, both TEI on the GPU. No
-index/search switch: indexing, search, rerank and RAG all run at once. Keep
-`TEI_MAX_BATCH_TOKENS` ≤ 65536 there, since TEI shares the card with llama.cpp.
-The local 8 GB card keeps `LLAMACPP_TEI_GPU=0` (default) and the `llamacpp-up` /
-`llamacpp-up-index` pair.
+Blackwell image) — `make llamacpp-up` layers `docker-compose.embed-gpu.yml` and
+starts llama.cpp, Open WebUI, `tei-embed` **and** `tei-rerank`, both TEI on the
+GPU. No index/search switch: indexing, search, rerank and RAG all run at once.
+`TEI_MAX_BATCH_TOKENS` stays ≤ 65536 there, since TEI shares the card with
+llama.cpp. The local 8 GB card keeps `LLAMACPP_TEI_GPU=0` and the
+`llamacpp-up` / `llamacpp-up-index` pair. These values come from the GPU profile
+(below), not from `.env`.
+
+### GPU profiles
+
+The GPU-dependent settings — `TEI_IMAGE_GPU` (the TEI image must match the
+card's compute capability), `TEI_MAX_BATCH_TOKENS` and `LLAMACPP_TEI_GPU` — live
+in `gpu-profiles/<profile>.env`, one file per kind of card, versioned and sent by
+`push-to-remote`. The Makefile reads the first GPU from `nvidia-smi` and picks
+`cc<compute capability>-<VRAM in GB>g`:
+
+| Profile | Card | `TEI_IMAGE_GPU` | `LLAMACPP_TEI_GPU` |
+|---|---|---|---|
+| `cc7.5-8g` | Turing 8 GB (RTX 2070, dev box) | `turing-1.9` | `0` |
+| `cc12.0-16g` | Blackwell 16 GB (RTX 5060 Ti, laumou) | `120-1.9` | `1` |
+
+- `make gpu-info` shows the detected GPU, the profile and the effective values.
+- `llamacpp-up` / `llamacpp-up-index` stop with an error when no profile matches
+  (or no GPU is seen): create `gpu-profiles/<name>.env` for the new card (TEI
+  image tags per architecture: `turing-1.9`, `86-1.9`, `89-1.9`, `hopper-1.9`,
+  `120-1.9`…), or force one with `GPU_PROFILE=<name>` on the command line
+  (in `.env` it would follow `push-to-remote` to every host).
+- Precedence: command line > `llamacpp/.env` > profile. The profile is passed to
+  docker compose as a first `--env-file`, `.env` as the second, which wins. Keep
+  these three variables out of `.env`: it is shared by all hosts.
 
 | `make …` | llama.cpp | Open WebUI | `tei-embed` | `tei-rerank` |
 |---|---|---|---|---|

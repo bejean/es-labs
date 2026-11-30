@@ -42,6 +42,7 @@ complète ci-dessous).
 | 2026-11-30 | 7 | ES : la requête `semantic` limite le kNN au `size` de la requête (rerank et RRF privés de candidats) ; passage à `knn` | écart | [écarts §20](search-proxy-ecarts-moteurs.md#20-sémantique--fenêtre-réelle-de-la-jambe-sémantique-dans-les) |
 | 2026-11-30 | 7 | Pré-filtrage de la recherche vectorielle : syntaxe et pièges par moteur ; défaut ES du reranker sans candidat | écart | [écarts §21](search-proxy-ecarts-moteurs.md#21-filtres--pré-filtrage-de-la-recherche-vectorielle) |
 | 2026-11-30 | 7 | Comptes `terms` d'OpenSearch approximatifs sur un seul shard | écart | [écarts §19](search-proxy-ecarts-moteurs.md#19-facettes--comptes-terms-approximatifs-dans-opensearch) |
+| 2026-11-30 | — | Réglages GPU de la stack IA choisis selon la carte de l'hôte (profils GPU) | infra | [ci-dessous](#2026-11-30--réglages-gpu-choisis-selon-la-carte-de-lhôte) |
 | 2026-11-30 | — | Stack IA réduite à llama.cpp (retrait d'ollama et de vLLM, `ollama/` → `llamacpp/`) | infra | [ci-dessous](#2026-11-30--stack-ia-réduite-à-llamacpp) |
 | 2026-11-30 | — | Tests Python impossibles sur le poste (pas de venv, paquet `elasticsearch` masqué) | infra | [ci-dessous](#2026-11-30--tests-python-impossibles-sur-le-poste) |
 | 2026-11-29 | 4 | `tei-rerank` limité à 32 textes par appel (fenêtres de rerank > 32 en 422) | écart | [écarts §12](search-proxy-ecarts-moteurs.md#12-rerank--latence-de-les) |
@@ -72,6 +73,22 @@ Modèle :
 - **Résolution** : ce qui a été fait.
 - **Implémentation** : fichiers, cibles make, réglages.
 ```
+
+### 2026-11-30 — Réglages GPU choisis selon la carte de l'hôte
+- **Constat** : l'image TEI GPU, la taille de lot TEI et le mode tout-GPU
+  dépendent de la carte (8 Go Turing sur le poste, 16 Go Blackwell sur
+  laumou) mais vivaient dans le `.env` de chaque machine, réglé à la main ;
+  une erreur de recopie avait déjà cassé laumou (entrée du 2026-11-29).
+- **Résolution** : un profil versionné par type de carte, choisi par le
+  Makefile d'après `nvidia-smi` (capacité de calcul + VRAM) ; le `.env` de
+  la machine garde la priorité pour une surcharge ponctuelle ; pas de
+  profil pour la carte → arrêt explicite. Le `.env`, désormais identique
+  pour toutes les machines, est de nouveau envoyé par `push-to-remote`
+  (exclusion du 2026-11-29 levée).
+- **Implémentation** : `llamacpp/gpu-profiles/cc7.5-8g.env`,
+  `cc12.0-16g.env` ; `llamacpp/Makefile` (`GPU_DETECTED`, `GPU_PROFILE`,
+  `--env-file <profil> --env-file .env`, cibles `gpu-info` et
+  `gpu-profile-check`) ; `llamacpp/.env.example`, `llamacpp/README.md`.
 
 ### 2026-11-30 — Stack IA réduite à llama.cpp
 - **Constat** : la stack IA proposait trois moteurs de génération exclusifs

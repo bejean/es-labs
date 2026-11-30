@@ -72,10 +72,11 @@ Elasticsearch. The stack runs on this machine or on a remote GPU host:
 - **`tei-rerank`** (8091): BAAI/bge-reranker-v2-m3 cross-encoder, used by the
   ES `rerank-fr` / `rerank-en` endpoints (`hugging_face` service), the
   OpenSearch rerank processor and as Solr's fallback.
-- On a 16 GB GPU host (`laumou`),
-  `LLAMACPP_TEI_GPU=1` makes `make -C llamacpp llamacpp-up` run llama.cpp and
-  both TEI services on the GPU at once (no index/search switch); see
-  [`llamacpp/README.md`](llamacpp/README.md).
+- GPU-dependent settings (TEI GPU image, batch size, all-GPU mode) come from a
+  profile in `llamacpp/gpu-profiles/`, picked from the host's GPU (`nvidia-smi`).
+  On the 16 GB GPU host (`laumou`) it makes `make -C llamacpp llamacpp-up` run
+  llama.cpp and both TEI services on the GPU at once (no index/search switch);
+  see [`llamacpp/README.md`](llamacpp/README.md).
 
 The main stack reaches it through the name **`infer-host`**. The `dns-infer`
 container resolves it either to the local Docker gateway or to the remote GPU
