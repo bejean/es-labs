@@ -11,7 +11,7 @@
 > [`journal-etude-comparative.md`](journal-etude-comparative.md).
 > Contexte, architecture et résultats chiffrés par lot :
 > [`specs-search-multi-backend.md`](specs-search-multi-backend.md).
-> Dernière mise à jour : 2026-11-30 (lot 7 : facettes OpenSearch §19, fenêtre sémantique ES §20, pré-filtrage vectoriel §21 ; avant : lots 1 à 4, HNSW et segments, rerank ES sur TEI).
+> Dernière mise à jour : 2026-11-30 (lot 7 : facettes OpenSearch §19, fenêtre sémantique ES §20, pré-filtrage vectoriel §21, pagination §22 ; avant : lots 1 à 4, HNSW et segments, rerank ES sur TEI).
 
 ## Conditions de comparaison
 
@@ -58,6 +58,7 @@
 | 19 | Facettes | Comptes `terms` d'OpenSearch approximatifs sur un seul shard | oui | **aligné** (`shard_size` 1000) ; cause non élucidée |
 | 20 | Sémantique | ES : la requête `semantic` limite le kNN au `size` de la requête, pas à la fenêtre du rerank ou du RRF | oui | **corrigé** (requête `knn`, `k` explicite) |
 | 21 | Filtres | Pré-filtrage de la recherche vectorielle : syntaxe et pièges propres à chaque moteur | oui | **aligné** (pré-filtre dans les 4 moteurs) |
+| 22 | Pagination | Paginer un classement kNN, hybride ou reranké : mécanisme différent dans chaque moteur | oui | **aligné** : liste figée une fois, paginée dans l'UI |
 
 ## 1. BM25 : requête centrée sur les termes ou sur les champs
 
@@ -579,7 +580,7 @@ l'approximation. Objectif et méthode : [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)
 - **Effet de bord corrigé** : `tei-rerank` refusait plus de 32 textes par
   appel (422) ; la fenêtre de rerank monte à 100 documents à partir de
   34 résultats demandés, pour les trois moteurs. `--max-client-batch-size 100`
-  dans `ollama/docker-compose.yml`.
+  dans `llamacpp/docker-compose.yml`.
 - **Implémentation** : `elasticsearch/inference-endpoints/rerank-{fr,en}.json`
   (service `hugging_face`, `http://infer-host:8091/rerank`) ; cible
   `make crawl-setup-rerank` (DELETE puis PUT : le type de service ne se
@@ -747,6 +748,94 @@ un auteur de 25 articles.
   « [rank] requires [size] greater than [0] » au lieu d'une liste vide
   (vérifié aussi avec l'ancienne requête `semantic`). Contournement :
   `_rerank_search` rend une réponse vide.
+
+## 22. Pagination : paginer un classement kNN, hybride ou reranké
+
+> Candidat à un article (« Paginer des résultats rerankés »). Recherche
+> documentaire du 2026-11-30 ; sources en fin de section.
+
+### Le problème
+
+Une recherche lexicale se pagine par `from` / `size` (ES, OpenSearch) ou
+`start` / `rows` (Solr) : chaque page relance la requête et le classement
+reste le même tant que l'index ne change pas. Ce n'est plus vrai dès qu'une
+étape ne classe qu'une **fenêtre** de candidats :
+
+- **kNN** : seuls `k` documents existent. Pour la page 2, il faut agrandir
+  `k`, et un HNSW plus large explore autrement (§7) : la page 1 recalculée
+  n'est plus la même, d'où doublons ou trous entre pages.
+- **Rerank** : le classement dépend de la fenêtre soumise au cross-encoder.
+  Mesure du lot 7 : fenêtre 10 → 60, top 10 commun de 1/10 à 3/10 dans les
+  trois moteurs. Une fenêtre qui grandit avec les pages donne des pages
+  incohérentes.
+- **Hybride RRF** : la fusion ne porte que sur la fenêtre RRF ; au-delà,
+  pas de rang fusionné.
+
+### Ce que fait chaque moteur
+
+| | Elasticsearch | OpenSearch | Solr |
+|---|---|---|---|
+| Rerank / rescore | `rescore.window_size` à garder **constant** d'une page à l'autre (doc) ; LTR : `window_size ≥ from + size` | processeur `rerank` = processeur de réponse : il reclasse les hits de la réponse ; avec `from`, chaque page serait reclassée à part (déduction, **non vérifiée**) | ReRank : `reRankDocs` est un **minimum**, porté automatiquement à `start + rows` : pas de page vide, mais la fenêtre change d'une page à l'autre |
+| Hybride | retriever `rrf` : `from + size > rank_window_size` → 0 résultat | `pagination_depth` (2.19) : à garder **identique** entre pages ; l'augmenter pour aller plus loin | `/hybrid` : non vérifié |
+| kNN | résultats bornés par `k` / `num_candidates` (forum ; pas d'énoncé officiel trouvé) | `k` | `topK` |
+| Pagination profonde | `search_after` + PIT : stable pour le lexical, ne lève pas la borne `k` | idem | `cursorMark` |
+
+Deux familles s'opposent : **fenêtre fixe** (ES, OpenSearch : cohérent,
+mais rien au-delà de la fenêtre) et **fenêtre élargie à la demande** (Solr
+ReRank : jamais vide, mais le classement peut bouger entre pages). Vespa
+reclasse globalement un nombre fixe de documents (`rerank-count`, 100 par
+défaut) ; pas d'énoncé trouvé sur la cohérence au-delà.
+
+### Solution retenue dans `/compare` (2026-11-30)
+
+**Récupérer une fois, paginer dans l'application** — la solution suggérée
+sur le forum Elastic pour le rescore, et cohérente avec la règle « fenêtre
+constante » d'ES et d'OpenSearch :
+
+- une seule requête par colonne et par recherche, qui rend W documents
+  classés (« profondeur », 100 au plus = limite de `tei-rerank`) ; avec
+  rerank, la fenêtre avant rerank est ≥ W ;
+- l'UI découpe ces W documents en pages de n, sans rappeler les moteurs :
+  ni doublon ni trou, un seul rerank ;
+- au-delà de W : « fin de la liste classée », pas de rang comparable ;
+- le rang dans les autres colonnes porte sur les W documents.
+
+Avantage pour la comparaison : un mécanisme **identique dans les trois
+moteurs**, quand leurs mécanismes natifs diffèrent (`rank_window_size`,
+`pagination_depth`, `reRankDocs` élargi). Limite assumée : pas de
+pagination au-delà de 100 documents ; une pagination profonde n'aurait de
+sens qu'en BM25 seul.
+
+### Sources
+
+- Elasticsearch, [Rescore search results](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/rescore-search-results)
+  (window_size constant entre pages ; même avertissement en
+  [6.8](https://www.elastic.co/guide/en/elasticsearch/reference/6.8/search-request-rescore.html)) ;
+  [Learning To Rank, search usage](https://www.elastic.co/guide/en/elasticsearch/reference/8.18/learning-to-rank-search-usage.html)
+  (`window_size ≥ from + size`) ; forum
+  [Questions about LTR rescore](https://discuss.elastic.co/t/questions-about-ltr-rescore/371972.md)
+  (fenêtre couvrant la page la plus profonde, ou pagination dans
+  l'application).
+- Elasticsearch, [Reciprocal rank fusion](https://www.elastic.co/guide/en/elasticsearch/reference/8.15/rrf.html)
+  (`from + size > rank_window_size` → 0 résultat) ;
+  [text_similarity_reranker](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/retrievers/text-similarity-reranker-retriever)
+  (pas d'énoncé explicite sur la pagination).
+- Elasticsearch, kNN : forum
+  [size et from dans une recherche knn](https://discuss.elastic.co/t/the-use-of-size-and-from-parameter-in-a-knn-search/343962),
+  [plus de 10 résultats en ANN](https://discuss.elastic.co/t/not-able-to-get-more-than-10-results-in-ann-search-using-es-8-5-0-docker-image/318429) ;
+  Search Labs, [How to choose the best k and num_candidates](https://www.elastic.co/search-labs/blog/elasticsearch-knn-and-num-candidates-strategies).
+- OpenSearch, [Hybrid search pagination](https://docs.opensearch.org/3.3/vector-search/ai-search/hybrid-search/pagination/) ;
+  blog [Navigating pagination in hybrid queries with pagination_depth](https://opensearch.org/blog/navigating-pagination-in-hybrid-queries-with-the-pagination_depth-parameter/) ;
+  forum [Hybrid search: pagination best practices](https://forum.opensearch.org/t/hybrid-search-pagination-best-practices/23545),
+  [k et pagination_depth](https://forum.opensearch.org/t/optimal-k-and-pagination-depth-for-a-hybrid-search-that-blends-a-lexical-match-query-with-knn/25428) ;
+  [Rerank processor](https://docs.opensearch.org/3.2/search-plugins/search-pipelines/rerank-processor/) ;
+  [Paginate results](https://opensearch.org/docs/2.4/opensearch/search/paginate) (PIT).
+- Solr, [Query Re-Ranking](https://solr.apache.org/guide/6_6/query-re-ranking.html)
+  (`reRankDocs` minimum porté à `start + rows` ; même texte en
+  [7.4](https://solr.apache.org/guide/7_4/query-re-ranking.html)).
+- Vespa, [Phased ranking](https://docs.vespa.ai/en/ranking/phased-ranking.html)
+  (`rerank-count`) ; [Query API](https://docs.vespa.ai/en/reference/api/query.html)
+  (`offset`, `hits`).
 
 ## Pistes pour la synthèse
 

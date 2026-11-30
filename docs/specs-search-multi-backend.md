@@ -62,7 +62,7 @@ serveurs de modèles** :
 - embedding : TEI `BAAI/bge-m3` (service `tei-embed`, `infer-host:8090`,
   API OpenAI-compatible `/v1/embeddings`, 1024 dims) — déjà en place ;
 - rerank : TEI `BAAI/bge-reranker-v2-m3` (service `tei-rerank`, port 8091,
-  `/rerank`) dans `ollama/docker-compose.yml`.
+  `/rerank`) dans `llamacpp/docker-compose.yml`.
 
 Les écarts mesurés viennent alors du moteur, pas du modèle.
 
@@ -368,7 +368,7 @@ consignés ici.
 4. **Ingestion** : `setup --lang en` pour OpenSearch (les templates m3 EN de
    l'ES existent ; le core Solr tire la langue du nom d'index), puis
    `ingest` dans les quatre moteurs, TEI sur le GPU de laumou
-   (`make -C ollama llamacpp-up`), tailles de lot des écarts §13. Repère :
+   (`make -C llamacpp llamacpp-up`), tailles de lot des écarts §13. Repère :
    environ 2 h pour l'ancien franceinfo dans es/os/solr, `solr-chunks` en
    plus. Puis `check` sur chaque index, et relever l'état des segments de
    chaque moteur (`_cat/segments` ES/OS, `/admin/segments` Solr) avec les
@@ -433,6 +433,14 @@ requête, écartés du lot 4, sont réintégrés).
     rendus, contrôlés (fenêtre ≥ résultats, ≤ 100) ;
   - case « debug de chaque recherche » : bloc repliable en tête de chaque
     colonne ;
+  - **pagination** : « Par page » (n) et « Profondeur » (W documents
+    classés, 100 au plus) ; chaque colonne récupère une fois W documents
+    (avec rerank : fenêtre ≥ W, défaut `rerank_window(W)`), la page les
+    découpe en tranches de n, pagineur commun aux colonnes, « fin de la
+    liste classée » à W ; recouvrement et rangs portent sur les W
+    documents, le RAG sur les premiers du classement. Choix et
+    comparaison des mécanismes natifs :
+    [écarts §22](search-proxy-ecarts-moteurs.md#22-pagination--paginer-un-classement-knn-hybride-ou-reranké) ;
   - sous chaque résultat, son **rang dans les autres colonnes** (« ailleurs ·
     os : 3 · solr : — », — = absent de la liste), en plus du surlignage au
     survol (lot 4) ; libellé court : l'approche ou le moteur selon la vue ;
@@ -548,7 +556,7 @@ modèles de l'outil (`bge-m3`, `bge-reranker-v2-m3`).
 Rejouer le POC (TEI 8090/8091, OpenSearch sur 9201, Solr sur 8983) :
 
 ```bash
-(cd ollama && docker compose --profile ollama up -d tei-embed tei-rerank)
+(cd llamacpp && docker compose --profile llamacpp up -d tei-embed tei-rerank)
 make up-dev-proxy            # pile search + OpenSearch + Solr ; `make down` arrête tout
 themes/search_proxy/poc/poc-solr.sh
 themes/search_proxy/poc/poc-opensearch.sh
@@ -602,7 +610,7 @@ Constats (analyse détaillée des écarts : [`search-proxy-ecarts-moteurs.md`](s
     (`input_docs_processed_step_size: 32`) ;
   - il porte un `client_config.read_timeout` de 300 s : sur CPU, un lot de
     chunks dépasse le délai par défaut de 30 s.
-- **TEI GPU, mémoire :** avec `TEI_MAX_BATCH_TOKENS=262144` (`ollama/.env`),
+- **TEI GPU, mémoire :** avec `TEI_MAX_BATCH_TOKENS=262144` (`llamacpp/.env`),
   TEI regroupe trop de tokens pour une carte de 8 Go. Il plante en CUDA OOM
   dès que les lots `_bulk` sont gros, que l'appelant soit OpenSearch ou ES.
   Contournement : `--batch-size 2` pour OpenSearch, `1` pour ES. Correctif
@@ -691,6 +699,10 @@ Index `crawl-semantic-m3-fr-franceinfo-fr` (74 356 articles), via
 - **Debug** : ES 1 à 3 étapes (étapes isolées du prototype), OpenSearch 1
   étape (requête + pipeline), Solr 1 ou 2 étapes (requête, puis rerank TEI
   applicatif chronométré).
+- **Pagination** (`hybrid` + rerank, profondeur 30, 10 par page, es/os/solr) :
+  les 3 pages mises bout à bout reproduisent exactement la liste d'un
+  appel direct de 30 documents, sans doublon ; rangs « ailleurs » au-delà
+  de 10 affichés.
 - **Non-régression** : page `/` (6 modes, facettes, filtre année, debug),
   CLI `compare` (`hybrid_rerank`, top 5 ES/OS/Solr 5/5), tests pytest
   (13).

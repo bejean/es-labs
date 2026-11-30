@@ -27,6 +27,7 @@ sujet ; l'analyse est dans le document indiqué.
 | Nœuds ML de l'ES limités au CPU en auto-hébergé : inférence sortie du cluster (TEI) | [écarts §12](search-proxy-ecarts-moteurs.md#12-rerank--latence-de-les) |
 | Solr sans découpage en chunks ni cross-encoder : code applicatif (`solr-chunks`, rerank) | [écarts §5](search-proxy-ecarts-moteurs.md#5-sémantique--découpage-en-chunks), [§10](search-proxy-ecarts-moteurs.md#10-rerank--pas-de-cross-encoder-dans-solr) |
 | La même intention « N candidats sémantiques pour l'étape suivante » s'écrit différemment dans chaque moteur, et la requête `semantic` de l'ES la masque | [écarts §20](search-proxy-ecarts-moteurs.md#20-sémantique--fenêtre-réelle-de-la-jambe-sémantique-dans-les) |
+| **Brouillon d'article** : paginer des résultats rerankés, hybrides ou kNN — fenêtre fixe (ES, OpenSearch) contre fenêtre élargie (Solr ReRank), solution « récupérer une fois, paginer dans l'application », sources | [écarts §22](search-proxy-ecarts-moteurs.md#22-pagination--paginer-un-classement-knn-hybride-ou-reranké) |
 | Filtrer avant le kNN, pas après : un piège par moteur | [écarts §21](search-proxy-ecarts-moteurs.md#21-filtres--pré-filtrage-de-la-recherche-vectorielle) |
 | Licence ES pour le sémantique, le rerank et l'inférence externe | [écarts §18](search-proxy-ecarts-moteurs.md#18-licence-elasticsearch) |
 
@@ -37,9 +38,11 @@ complète ci-dessous).
 
 | Date | Lot | Sujet | Type | Où |
 |---|---|---|---|---|
+| 2026-11-30 | 7 | Pagination d'un classement kNN, hybride ou reranké : mécanismes natifs divergents ; liste figée paginée dans l'UI | écart | [écarts §22](search-proxy-ecarts-moteurs.md#22-pagination--paginer-un-classement-knn-hybride-ou-reranké) |
 | 2026-11-30 | 7 | ES : la requête `semantic` limite le kNN au `size` de la requête (rerank et RRF privés de candidats) ; passage à `knn` | écart | [écarts §20](search-proxy-ecarts-moteurs.md#20-sémantique--fenêtre-réelle-de-la-jambe-sémantique-dans-les) |
 | 2026-11-30 | 7 | Pré-filtrage de la recherche vectorielle : syntaxe et pièges par moteur ; défaut ES du reranker sans candidat | écart | [écarts §21](search-proxy-ecarts-moteurs.md#21-filtres--pré-filtrage-de-la-recherche-vectorielle) |
 | 2026-11-30 | 7 | Comptes `terms` d'OpenSearch approximatifs sur un seul shard | écart | [écarts §19](search-proxy-ecarts-moteurs.md#19-facettes--comptes-terms-approximatifs-dans-opensearch) |
+| 2026-11-30 | — | Stack IA réduite à llama.cpp (retrait d'ollama et de vLLM, `ollama/` → `llamacpp/`) | infra | [ci-dessous](#2026-11-30--stack-ia-réduite-à-llamacpp) |
 | 2026-11-30 | — | Tests Python impossibles sur le poste (pas de venv, paquet `elasticsearch` masqué) | infra | [ci-dessous](#2026-11-30--tests-python-impossibles-sur-le-poste) |
 | 2026-11-29 | 4 | `tei-rerank` limité à 32 textes par appel (fenêtres de rerank > 32 en 422) | écart | [écarts §12](search-proxy-ecarts-moteurs.md#12-rerank--latence-de-les) |
 | 2026-11-29 | 4 | Rerank ES ≈ 100× plus lent : nœuds ML sur CPU seulement, passage par TEI externe | écart | [écarts §12](search-proxy-ecarts-moteurs.md#12-rerank--latence-de-les) |
@@ -70,6 +73,26 @@ Modèle :
 - **Implémentation** : fichiers, cibles make, réglages.
 ```
 
+### 2026-11-30 — Stack IA réduite à llama.cpp
+- **Constat** : la stack IA proposait trois moteurs de génération exclusifs
+  (profils `ollama`, `vllm`, `llamacpp`). Seul llama.cpp servait le RAG
+  (gemma-3-4b) ; ollama n'est qu'une surcouche de llama.cpp ; vLLM ne tient
+  ni sur la carte de 8 Go du poste ni de façon utile sur les 16 Go de laumou.
+- **Résolution** : ollama et vLLM retirés de la stack et du code RAG
+  (sélecteur de serveurs : llama.cpp + API distantes) ; dossier `ollama/`
+  renommé `llamacpp/` ; cible distante de `push-to-remote` renommée
+  `REMOTE_HOST` / `REMOTE_USER` / `REMOTE_DEST` (`~/llamacpp`). Sans
+  `LLAMACPP_SERVERS`, le serveur « Défaut (env) » est dérivé de
+  `LLM_BASE_URL` comme serveur llama.cpp.
+- **Implémentation** : `llamacpp/docker-compose.yml` (profil unique
+  `llamacpp`), `llamacpp/Makefile`, `llamacpp/.env.example`,
+  `scripts/start-vllm.sh` supprimé ; `themes/semantic_search/rest_api/rag.py`
+  (plus de `OLLAMA_SERVERS` / `VLLM_SERVERS`, ni de dimensionnement
+  `num_ctx`), templates `_rag_options.html` / `_rag_shared.js.html` ;
+  `Makefile`, `docker-compose.yml`, `.env.example` racine. Volumes
+  `eslabs-ollama-models`, `eslabs-open-webui-{ollama,vllm}-data`,
+  `eslabs-vllm-{models,hf-cache}` laissés en place, à supprimer à la main.
+
 ### 2026-11-30 — Tests Python impossibles sur le poste
 - **Constat** : `python3 -m venv` échoue (`ensurepip` absent, paquet
   `python3.13-venv` non installé) ; lancé depuis la racine du dépôt,
@@ -92,7 +115,7 @@ Modèle :
 - **Résolution** : `TEI_IMAGE_GPU=…:120-1.9` dans le `.env` de laumou ; le
   `.env` n'est plus envoyé (chaque machine garde le sien) ; aperçu de ce que
   le push écraserait.
-- **Implémentation** : `ollama/Makefile` (`push-to-remote --exclude=.env`,
+- **Implémentation** : `llamacpp/Makefile` (`push-to-remote --exclude=.env`,
   cible `diff-remote` ; rsync marque un envoi par `<`).
 
 ### 2026-11-29 — Mode tout-GPU llama.cpp + TEI sur 16 Go
@@ -102,9 +125,9 @@ Modèle :
 - **Résolution** : `LLAMACPP_TEI_GPU=1` fait lancer par `make llamacpp-up`
   llama.cpp, `tei-embed` et `tei-rerank` sur le GPU ;
   `TEI_MAX_BATCH_TOKENS ≤ 65536` pour partager la carte.
-- **Implémentation** : `ollama/Makefile`,
-  `ollama/docker-compose.embed-gpu.yml` (bloc GPU `tei-rerank`),
-  `ollama/.env.example`, `ollama/README.md`.
+- **Implémentation** : `llamacpp/Makefile`,
+  `llamacpp/docker-compose.embed-gpu.yml` (bloc GPU `tei-rerank`),
+  `llamacpp/.env.example`, `llamacpp/README.md`.
 
 ### 2026-11-29 — Modèle llama.cpp introuvable, téléchargement en faux succès
 - **Constat** : « model file not found » au démarrage de llama.cpp ;
@@ -114,7 +137,7 @@ Modèle :
   ignorait le `-e` du shebang.
 - **Résolution** : dépôt `ggml-org/gemma-3-4b-it-GGUF` ; échec explicite du
   script.
-- **Implémentation** : `ollama/scripts/download-llamacpp.sh`
+- **Implémentation** : `llamacpp/scripts/download-llamacpp.sh`
   (`set -euo pipefail`), `.env`.
 
 ### 2026-11-29 — Fallbacks Solr de `search_api` dirigés vers le TEI local

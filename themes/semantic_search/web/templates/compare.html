@@ -27,7 +27,7 @@
         main { padding: 1rem 1.5rem; }
         form.search-form {
             background: var(--panel); padding: 1rem; border: 1px solid var(--border); border-radius: 6px;
-            display: grid; grid-template-columns: 1fr 6rem 22rem 6rem auto; gap: .75rem; align-items: end;
+            display: grid; grid-template-columns: 1fr 6rem 22rem 6rem 8rem auto; gap: .75rem; align-items: end;
         }
         form.search-form label { display: block; font-size: .8rem; color: var(--muted); margin-bottom: .25rem; }
         form.search-form input[type=text], form.search-form select {
@@ -46,6 +46,11 @@
         .view-switch label { padding: .25rem .8rem; margin: 0; }
         .view-switch input { display: none; }
         .view-switch label:has(input:checked) { background: var(--accent); color: #fff; }
+        .pager { margin-top: 1rem; display: flex; align-items: center; gap: .75rem; font-size: .88rem; color: #334155; }
+        .pager[hidden] { display: none; }
+        .pager button { padding: .3rem .8rem; border: 1px solid var(--border); border-radius: 4px; background: var(--panel); cursor: pointer; }
+        .pager button:disabled { color: var(--muted); cursor: default; }
+        .pager .end { color: var(--muted); font-style: italic; }
         .results { margin-top: 1rem; display: grid; gap: .75rem; grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); }
         .column { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; display: flex; flex-direction: column; min-height: 200px; }
         .column-head { padding: .6rem .9rem; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: .3rem; }
@@ -114,13 +119,23 @@
             <select id="index"></select>
         </div>
         <div>
-            <label for="size">Résultats</label>
+            <label for="size" title="Résultats affichés par page">Par page</label>
             <select id="size">
                 <option value="5">5</option>
                 <option value="10" selected>10</option>
                 <option value="20">20</option>
                 <option value="30">30</option>
                 <option value="50">50</option>
+            </select>
+        </div>
+        <div>
+            <label for="depth" title="Documents classés récupérés une seule fois par colonne, puis paginés dans la page (classement figé : ni doublon ni trou entre pages, un seul rerank). 100 au plus.">Profondeur</label>
+            <select id="depth">
+                <option value="0" selected>1 page</option>
+                <option value="20">20</option>
+                <option value="30">30</option>
+                <option value="50">50</option>
+                <option value="100">100</option>
             </select>
         </div>
         <button type="submit" id="go">Rechercher</button>
@@ -188,6 +203,11 @@
 
     {% include "_rag_options.html" %}
 
+    <div class="pager" id="pager" hidden>
+        <button type="button" id="page-prev">‹ Précédente</button>
+        <span id="page-info"></span>
+        <button type="button" id="page-next">Suivante ›</button>
+    </div>
     <div class="results" id="results"></div>
 </main>
 
@@ -206,8 +226,11 @@ const BRICKS = { embedding: "embedding à l'indexation", chunking: "découpage",
 
 let capabilities = {};      // engine → {brique: native|fallback|none}
 let engineIndices = {};     // engine → {indices: [...], error?}
-let lastSearch = null;      // {query, lang, index, size} des colonnes affichées
-const columnHits = new Map();  // clé colonne → hits affichés (RAG, recouvrement)
+let lastSearch = null;      // {query, lang, index, size (par page), depth, …} des colonnes affichées
+let lastCols = [];          // colonnes de la dernière recherche
+let currentPage = 0;        // page affichée (commune à toutes les colonnes)
+const columnHits = new Map();  // clé colonne → liste classée complète (depth documents : RAG, recouvrement, rangs)
+const columnDebug = new Map(); // clé colonne → HTML du debug
 
 {% include "_rag_shared.js.html" %}
 {% include "_search_shared.js.html" %}
@@ -279,15 +302,20 @@ async function loadFacets() {
 
 function defaultWindow(size) { return Math.min(100, Math.max(20, 3 * size)); }
 
+// Pagination (écarts §22) : chaque colonne récupère une fois `depth` documents classés
+// (avec rerank : fenêtre ≥ depth), la page les découpe en tranches de `pageSize`.
+function pageSize() { return parseInt(document.getElementById("size").value, 10) || 10; }
+function depth() { return Math.max(pageSize(), parseInt(document.getElementById("depth").value, 10) || 0); }
+
 function updateRerankControls() {
     const on = document.getElementById("rerank").checked;
     const input = document.getElementById("rerank-window");
-    const size = parseInt(document.getElementById("size").value, 10) || 10;
+    const d = depth();
     input.disabled = !on;
-    input.min = String(size);
-    input.placeholder = `auto (${defaultWindow(size)})`;
+    input.min = String(d);
+    input.placeholder = `auto (${defaultWindow(d)})`;
     document.getElementById("rerank-window-hint").textContent = on
-        ? `pour ${size} résultats rendus ; de ${size} à 100` : "";
+        ? `pour ${d} documents classés ; de ${d} à 100` : "";
 }
 
 async function apiJson(url, options) {
@@ -395,24 +423,60 @@ function renderHits(column, data) {
         return;
     }
     const parts = [`${data.took_ms} ms`, `${data.total} hits`];
-    if (lastSearch.rerank) parts.push(`rerank sur ${lastSearch.rerankWindow || defaultWindow(lastSearch.size)} docs`);
+    if (lastSearch.rerank) parts.push(`rerank sur ${lastSearch.rerankWindow || defaultWindow(lastSearch.depth)} docs`);
     if (lastSearch.filters) parts.push("présélection");
     took.textContent = parts.join(" · ");
     if (data.fallback) {
         column.querySelector(".fb-slot").innerHTML =
             `<span class="badge fallback" title="${escapeHtml(fallbackTitle(data.engine))}">fallback</span>`;
     }
-    if (!data.hits.length) {
-        body.innerHTML = (data.debug ? renderDebug(data.debug) : "") + `<div class="empty">Aucun résultat.</div>`;
+    columnDebug.set(column.dataset.key, data.debug ? renderDebug(data.debug) : "");
+    renderColumnPage(column);
+}
+
+// Page courante d'une colonne : rang global (page × n + i), debug en tête.
+function renderColumnPage(column) {
+    const body = column.querySelector(".column-body");
+    const hits = columnHits.get(column.dataset.key);
+    if (!hits) return;  // colonne en erreur
+    const debugHtml = columnDebug.get(column.dataset.key) || "";
+    if (!hits.length) {
+        body.innerHTML = debugHtml + `<div class="empty">Aucun résultat.</div>`;
         return;
     }
-    const debugHtml = data.debug ? renderDebug(data.debug) : "";
-    body.innerHTML = debugHtml + data.hits.map((h, i) => `
+    const start = currentPage * lastSearch.size;
+    const slice = hits.slice(start, start + lastSearch.size);
+    body.innerHTML = debugHtml + (slice.length ? slice.map((h, i) => `
         <div class="hit" data-id="${escapeHtml(h.id)}">
-            <div class="title"><span class="rank">${i + 1}.</span>${h.url ? `<a href="${escapeHtml(h.url)}" target="_blank" rel="noopener">${escapeHtml(h.title || h.url)}</a>` : escapeHtml(h.title || h.id)}</div>
+            <div class="title"><span class="rank">${start + i + 1}.</span>${h.url ? `<a href="${escapeHtml(h.url)}" target="_blank" rel="noopener">${escapeHtml(h.title || h.url)}</a>` : escapeHtml(h.title || h.id)}</div>
             <div class="meta">score=${Number(h.score).toFixed(3)}${h.author && h.author.length ? ` · ${escapeHtml(h.author.join(", "))}` : ""}${h.publication_date ? ` · ${escapeHtml(h.publication_date)}` : ""}</div>
             <div class="snippet">${renderSnippetWithMarks(h.snippet)}</div>
-        </div>`).join("");
+        </div>`).join("") : `<div class="empty">Fin de la liste classée (${hits.length} documents).</div>`);
+}
+
+function pageCount() {
+    const longest = Math.max(0, ...[...columnHits.values()].map(h => h.length));
+    return Math.max(1, Math.ceil(longest / lastSearch.size));
+}
+
+function renderPager() {
+    const pager = document.getElementById("pager");
+    const pages = pageCount();
+    pager.hidden = !lastSearch || lastSearch.depth <= lastSearch.size;
+    if (pager.hidden) return;
+    const longest = Math.max(0, ...[...columnHits.values()].map(h => h.length));
+    const from = currentPage * lastSearch.size + 1, to = Math.min(longest, (currentPage + 1) * lastSearch.size);
+    document.getElementById("page-info").innerHTML = `Page ${currentPage + 1} / ${pages} · rangs ${from}–${to} sur ${longest}`
+        + (currentPage === pages - 1 ? ` <span class="end">· fin de la liste classée (profondeur ${lastSearch.depth})</span>` : "");
+    document.getElementById("page-prev").disabled = currentPage === 0;
+    document.getElementById("page-next").disabled = currentPage >= pages - 1;
+}
+
+function showPage(p) {
+    currentPage = Math.max(0, Math.min(p, pageCount() - 1));
+    resultsEl.querySelectorAll(".column").forEach(renderColumnPage);
+    renderCrossRanks(lastCols);
+    renderPager();
 }
 
 // Rang du même document dans les autres colonnes (« — » : absent de leur liste).
@@ -543,17 +607,21 @@ form.addEventListener("submit", async (e) => {
         resultsEl.innerHTML = `<div class="empty">Sélectionnez au moins un moteur et une approche.</div>`;
         return;
     }
-    const size = parseInt(document.getElementById("size").value, 10) || 10;
+    const size = pageSize(), d = depth();
     const rerank = document.getElementById("rerank").checked;
     const rawWindow = document.getElementById("rerank-window").value.trim();
     const rerankWindow = rerank && rawWindow ? parseInt(rawWindow, 10) : null;
-    if (rerankWindow !== null && !(rerankWindow >= size && rerankWindow <= 100)) {
-        resultsEl.innerHTML = `<div class="error">Documents avant rerank : de ${size} (résultats rendus) à 100.</div>`;
+    if (rerankWindow !== null && !(rerankWindow >= d && rerankWindow <= 100)) {
+        resultsEl.innerHTML = `<div class="error">Documents avant rerank : de ${d} (profondeur) à 100.</div>`;
         return;
     }
-    lastSearch = { query, lang: langSelect.value, index: indexSelect.value, size, rerank, rerankWindow,
+    lastSearch = { query, lang: langSelect.value, index: indexSelect.value, size, depth: d, rerank, rerankWindow,
                    filters: buildFilters(), debug: document.getElementById("debug-mode").checked };
+    lastCols = cols;
+    currentPage = 0;
     columnHits.clear();
+    columnDebug.clear();
+    document.getElementById("pager").hidden = true;
     resultsEl.style.setProperty("--cols", cols.length);
     resultsEl.innerHTML = cols.map(renderColumn).join("");
     goButton.disabled = true;
@@ -565,7 +633,7 @@ form.addEventListener("submit", async (e) => {
         else if (!(info.indices || []).includes(lastSearch.index)) data = { error: `index absent de ${c.engine}` };
         else {
             const req = { engine: c.engine, approach: c.approach, rerank: lastSearch.rerank,
-                          query, lang: lastSearch.lang, index: lastSearch.index, size: lastSearch.size,
+                          query, lang: lastSearch.lang, index: lastSearch.index, size: lastSearch.depth,
                           debug: lastSearch.debug };
             if (lastSearch.filters) req.filters = lastSearch.filters;
             if (lastSearch.rerankWindow) req.rerank_window = lastSearch.rerankWindow;
@@ -577,6 +645,7 @@ form.addEventListener("submit", async (e) => {
     }));
     renderOverlaps(cols);
     renderCrossRanks(cols);
+    renderPager();
     updateRagButtons();
     goButton.disabled = false;
 });
@@ -585,6 +654,9 @@ langSelect.addEventListener("change", async () => { await populateIndices(); awa
 indexSelect.addEventListener("change", loadFacets);
 document.getElementById("rerank").addEventListener("change", updateRerankControls);
 document.getElementById("size").addEventListener("change", updateRerankControls);
+document.getElementById("depth").addEventListener("change", updateRerankControls);
+document.getElementById("page-prev").addEventListener("click", () => showPage(currentPage - 1));
+document.getElementById("page-next").addEventListener("click", () => showPage(currentPage + 1));
 
 document.addEventListener("DOMContentLoaded", async () => {
     const data = await apiJson("/api/proxy/engines-proxy");
