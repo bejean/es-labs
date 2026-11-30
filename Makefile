@@ -71,6 +71,7 @@ endef
 
 define PROXY_URLS
 	@printf "    \033[36m%-20s\033[0m %s\n" "OpenSearch" "http://localhost:9201"
+	@printf "    \033[36m%-20s\033[0m %s\n" "OS Dashboards" "http://localhost:5602"
 	@printf "    \033[36m%-20s\033[0m %s\n" "Solr"       "http://localhost:8983/solr/#/crawl"
 endef
 
@@ -184,15 +185,15 @@ up-prod-search:    ## Start the prod stack including search-api + search-ui
 	$(LLAMACPP_UP_REMINDER)
 
 # --- search_proxy (docs/specs-search-multi-backend.md) ---
-up-dev-proxy:      ## Start the dev search stack + OpenSearch + Solr (search_proxy)
-	$(COMPOSE_DEV) up -d elasticsearch kibana rest_api web_app search_api search_ui opensearch solr
+up-dev-proxy:      ## Start the dev search stack + OpenSearch (+ Dashboards) + Solr (search_proxy)
+	$(COMPOSE_DEV) up -d elasticsearch kibana rest_api web_app search_api search_ui opensearch opensearch-dashboards solr
 	$(STACK_URLS)
 	$(SEARCH_URLS)
 	$(PROXY_URLS)
 	$(LLAMACPP_UP_REMINDER)
 
-up-prod-proxy:     ## Start the prod search stack + OpenSearch + Solr (search_proxy)
-	$(COMPOSE_PROD) up -d elasticsearch kibana rest_api web_app search_api search_ui opensearch solr
+up-prod-proxy:     ## Start the prod search stack + OpenSearch (+ Dashboards) + Solr (search_proxy)
+	$(COMPOSE_PROD) up -d elasticsearch kibana rest_api web_app search_api search_ui opensearch opensearch-dashboards solr
 	$(STACK_URLS)
 	$(SEARCH_URLS)
 	$(PROXY_URLS)

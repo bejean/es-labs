@@ -556,7 +556,8 @@ Les modèles du POC OpenSearch s'appellent `poc-bge-m3` et
 `poc-bge-reranker-v2-m3`, pour que le nettoyage du script ne supprime pas les
 modèles de l'outil (`bge-m3`, `bge-reranker-v2-m3`).
 
-Rejouer le POC (TEI 8090/8091, OpenSearch sur 9201, Solr sur 8983) :
+Rejouer le POC (TEI 8090/8091, OpenSearch sur 9201 avec OpenSearch Dashboards sur
+5602, Solr sur 8983) :
 
 ```bash
 (cd llamacpp && docker compose --profile llamacpp up -d tei-embed tei-rerank)

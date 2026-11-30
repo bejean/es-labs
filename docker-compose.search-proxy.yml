@@ -31,6 +31,20 @@ services:
     networks:
       - labs-net
 
+  opensearch-dashboards:
+    image: opensearchproject/opensearch-dashboards:${OPENSEARCH_VERSION:-3.10.0}
+    container_name: ${PROJECT_NAME}-opensearch-dashboards
+    profiles: [opensearch]
+    environment:
+      - OPENSEARCH_HOSTS=["http://opensearch:9200"]
+      - DISABLE_SECURITY_DASHBOARDS_PLUGIN=true   # dev uniquement, comme le moteur
+    ports:
+      - "${OPENSEARCH_DASHBOARDS_PORT:-5602}:5601"   # 5601 pris par Kibana
+    depends_on:
+      - opensearch
+    networks:
+      - labs-net
+
   solr:
     image: solr:${SOLR_VERSION:-10.1.0}
     container_name: ${PROJECT_NAME}-solr

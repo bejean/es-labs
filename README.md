@@ -104,6 +104,7 @@ flowchart LR
     kibana["kibana :5601"]
     es[("elasticsearch :9200")]
     os[("opensearch :9201<br/>make up-dev-proxy")]
+    osd["opensearch-dashboards :5602"]
     solr[("solr :8983<br/>make up-dev-proxy")]
     dns["dns-infer<br/>resolves infer-host"]
   end
@@ -121,6 +122,7 @@ flowchart LR
   rest_api -->|"NER backend 'elasticsearch'"| es
   eland -->|"NER / reranker models"| es
   kibana --> es
+  osd --> os
   search_api --> es
   search_api -->|"RAG generation"| llm
   search_api -->|"/api/proxy/* (page /compare)"| os
@@ -282,7 +284,7 @@ make logs                        # tail logs for all services
 make shell-api                   # bash inside the rest_api container
 make ner-spacy INPUT=./data MODEL=fr_core_news_lg
 make index INPUT=./data INDEX=my_index ES_PASSWORD=changeme
-make up-dev-proxy                # up-dev-search + OpenSearch (9201) + Solr (8983) for search_proxy
+make up-dev-proxy                # up-dev-search + OpenSearch (9201, Dashboards 5602) + Solr (8983) for search_proxy
 make down                        # stop the stack (OpenSearch + Solr included; NOT the AI stack → make -C llamacpp down)
 make stack-reset-elastic         # wipe ES + Kibana volumes only (keeps model caches)
 make stack-reset-all             # ⚠️ also drops model cache + ES data
