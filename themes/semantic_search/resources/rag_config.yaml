@@ -19,7 +19,7 @@ system_prompt: |
   - Si les passages se contredisent, signale-le.
   - Réponds entièrement en {lang_name}.
 
-# Modèles distants du dropdown RAG (les modèles Ollama sont auto-découverts, pas listés ici).
+# Modèles distants du dropdown RAG (les modèles llama.cpp sont auto-découverts, pas listés ici).
 remote_models:
   - id: "openai:gpt-4o-mini"
     label: "GPT-4o mini (OpenAI)"
@@ -53,7 +53,7 @@ remote_models:
     api_key_env: ANTHROPIC_API_KEY
 
 # Profils de modèle : surcharge le comportement par modèle pour TOUS les backends
-# (local Ollama/llama.cpp/vLLM ET distant OpenAI/Gemini/Anthropic), selon un motif
+# (local llama.cpp ET distant OpenAI/Gemini/Anthropic), selon un motif
 # glob (fnmatch) sur le NOM du modèle résolu (minuscule), 1er motif gagnant.
 #
 # merge_system: true → le prompt système est fusionné dans le tour `user` au lieu

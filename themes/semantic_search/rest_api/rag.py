@@ -5,12 +5,11 @@ The retriever returns the top-k hits (snippet only); here we fetch their full
 OpenAI-compatible LLM to answer with ``[n]`` citations.
 
 The LLM is configured by env vars so the same code targets an external API
-(OpenAI/Azure/…) **or** a local Ollama instance (``/v1`` compatible):
+(OpenAI/Azure/…) **or** a local llama.cpp server (``/v1`` compatible):
 ``LLM_BASE_URL``, ``LLM_API_KEY``, ``LLM_MODEL``, ``LLM_TIMEOUT``.
 """
 import fnmatch
 import logging
-import math
 import os
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -24,21 +23,14 @@ LLM_BASE_URL = os.environ.get("LLM_BASE_URL", "")
 LLM_API_KEY = os.environ.get("LLM_API_KEY", "")
 LLM_MODEL = os.environ.get("LLM_MODEL", "")
 LLM_TIMEOUT = float(os.environ.get("LLM_TIMEOUT", "60"))
-OLLAMA_SERVERS = os.environ.get("OLLAMA_SERVERS", "")
-VLLM_SERVERS = os.environ.get("VLLM_SERVERS", "")
 LLAMACPP_SERVERS = os.environ.get("LLAMACPP_SERVERS", "")
 
 # Display names for remote providers surfaced as "servers" in the UI.
 _PROVIDER_LABELS = {"openai": "OpenAI", "gemini": "Gemini", "anthropic": "Anthropic"}
 
 BODY_TRUNCATE_CHARS = int(os.environ.get("BODY_TRUNCATE_CHARS", "2000"))
-# num_ctx sizing (Ollama only). num_ctx is a TOKEN budget for prompt + answer;
-# Ollama has no pre-inference tokenizer, so we estimate tokens from the assembled
-# prompt's char length (~3.5 chars/token, FR/EN) and reserve room for the answer.
-CHARS_PER_TOKEN = 3.5
-CONTEXT_MARGIN_TOKENS = 1024
 
-# One OpenAI-compatible client per base_url (Ollama + each remote endpoint).
+# One OpenAI-compatible client per base_url (llama.cpp + each remote endpoint).
 _clients: Dict[str, Any] = {}
 
 
@@ -65,8 +57,8 @@ def load_remote_catalog() -> List[Dict[str, Any]]:
     return [m.model_dump() for m in get_rag_config().remote_models]
 
 
-def _ollama_root() -> str:
-    """Ollama base URL = ``LLM_BASE_URL`` without the OpenAI ``/v1`` suffix."""
+def _env_root() -> str:
+    """Root URL of the env default server = ``LLM_BASE_URL`` without ``/v1``."""
     base = LLM_BASE_URL.rstrip("/")
     if base.endswith("/v1"):
         base = base[: -len("/v1")].rstrip("/")
@@ -74,66 +66,19 @@ def _ollama_root() -> str:
 
 
 def _v1(root: str) -> str:
-    """OpenAI-compatible endpoint for an Ollama root URL."""
+    """OpenAI-compatible endpoint for a root URL."""
     return root.rstrip("/") + "/v1"
 
 
-def _tags(root: str) -> str:
-    """Ollama model-listing endpoint for an Ollama root URL."""
-    return root.rstrip("/") + "/api/tags"
-
-
 def _models_url(root: str) -> str:
-    """OpenAI model-listing endpoint (vLLM) for a root URL."""
+    """OpenAI model-listing endpoint for a root URL."""
     return root.rstrip("/") + "/v1/models"
-
-
-def ollama_servers() -> List[Dict[str, str]]:
-    """Configured Ollama servers from ``OLLAMA_SERVERS`` (``name=url,name2=url2``).
-
-    URLs are root URLs (no ``/v1``). Empty/unset → a single ``default`` server
-    derived from ``LLM_BASE_URL`` (backward compatible).
-    """
-    out: List[Dict[str, str]] = []
-    for chunk in OLLAMA_SERVERS.split(","):
-        chunk = chunk.strip()
-        if not chunk or "=" not in chunk:
-            continue
-        name, _, url = chunk.partition("=")
-        name, url = name.strip(), url.strip().rstrip("/")
-        if name and url:
-            out.append({"id": name, "label": name, "root": url})
-    if not out:
-        out.append({"id": "default", "label": "Défaut (env)", "root": _ollama_root()})
-    return out
-
-
-def discover_ollama_models(root: str) -> List[Dict[str, Any]]:
-    """List a server's Ollama models via ``GET <root>/api/tags``; any error → []."""
-    if not root:
-        return []
-    try:
-        resp = httpx.get(_tags(root), timeout=5.0)
-        resp.raise_for_status()
-        models = resp.json().get("models", [])
-    except (httpx.HTTPError, ValueError) as exc:
-        logger.warning("Ollama model discovery failed at %s (%s); none listed", root, exc)
-        return []
-    out = []
-    for m in models:
-        name = m.get("name") or m.get("model")
-        if name:
-            out.append({"id": f"ollama:{name}", "label": name,
-                        "provider": "ollama", "available": True})
-    return out
 
 
 def _parse_servers(env_str: str) -> List[Dict[str, str]]:
     """Parse a ``name=url,name2=url2`` server list into ``{id,label,root}`` dicts.
 
-    URLs are root URLs (no ``/v1``), like Ollama. Empty/unset → ``[]`` (no
-    env-default fallback): such a server only appears when explicitly listed.
-    Shared by ``vllm_servers`` and ``llamacpp_servers`` (identical parsing).
+    URLs are root URLs (no ``/v1``). Empty/unset → ``[]``.
     """
     out: List[Dict[str, str]] = []
     for chunk in env_str.split(","):
@@ -147,21 +92,22 @@ def _parse_servers(env_str: str) -> List[Dict[str, str]]:
     return out
 
 
-def vllm_servers() -> List[Dict[str, str]]:
-    """Configured vLLM servers from ``VLLM_SERVERS`` (``name=url,name2=url2``)."""
-    return _parse_servers(VLLM_SERVERS)
-
-
 def llamacpp_servers() -> List[Dict[str, str]]:
-    """Configured llama.cpp servers from ``LLAMACPP_SERVERS`` (``name=url,…``)."""
-    return _parse_servers(LLAMACPP_SERVERS)
+    """Configured llama.cpp servers from ``LLAMACPP_SERVERS`` (``name=url,…``).
+
+    Empty/unset → a single ``default`` server derived from ``LLM_BASE_URL``
+    (when set), so the env default stays selectable in the UI.
+    """
+    out = _parse_servers(LLAMACPP_SERVERS)
+    if not out and _env_root():
+        out.append({"id": "default", "label": "Défaut (env)", "root": _env_root()})
+    return out
 
 
 def discover_openai_models(root: str, provider: str) -> List[Dict[str, Any]]:
     """List an OpenAI-compatible server's models via ``GET <root>/v1/models``.
 
-    Shared by vLLM and llama.cpp (byte-identical ``{"data":[{"id":…}]}`` shape);
-    ids are namespaced ``f"{provider}:{name}"``. Any error → ``[]``.
+    Ids are namespaced ``f"{provider}:{name}"``. Any error → ``[]``.
     """
     if not root:
         return []
@@ -181,11 +127,6 @@ def discover_openai_models(root: str, provider: str) -> List[Dict[str, Any]]:
     return out
 
 
-def discover_vllm_models(root: str) -> List[Dict[str, Any]]:
-    """List a server's vLLM models via ``GET <root>/v1/models``; any error → []."""
-    return discover_openai_models(root, "vllm")
-
-
 def discover_llamacpp_models(root: str) -> List[Dict[str, Any]]:
     """List a server's llama.cpp models via ``GET <root>/v1/models``; any error → []."""
     return discover_openai_models(root, "llamacpp")
@@ -203,16 +144,10 @@ def remote_providers() -> List[Dict[str, Any]]:
 
 
 def list_servers() -> Dict[str, Any]:
-    """LLM servers for the UI: Ollama ∪ vLLM servers ∪ remote providers + default id."""
-    servers = [{"id": s["id"], "label": s["label"], "kind": "ollama", "available": True}
-               for s in ollama_servers()]
+    """LLM servers for the UI: llama.cpp servers ∪ remote providers + default id."""
+    servers = [{"id": s["id"], "label": s["label"], "kind": "llamacpp", "available": True}
+               for s in llamacpp_servers()]
     default = servers[0]["id"] if servers else ""
-    for s in vllm_servers():
-        servers.append({"id": s["id"], "label": s["label"],
-                        "kind": "vllm", "available": True})
-    for s in llamacpp_servers():
-        servers.append({"id": s["id"], "label": s["label"],
-                        "kind": "llamacpp", "available": True})
     for p in remote_providers():
         servers.append({"id": p["id"], "label": p["label"],
                         "kind": "remote", "available": p["available"]})
@@ -237,46 +172,27 @@ def models_for_server(server_id: Optional[str], kind: Optional[str] = None) -> L
     """Selectable models for one server (no secrets).
 
     Identity is ``(kind, id)``: a server id is only unique *within* its kind, so
-    when ``kind`` is provided we dispatch on it — a shared id (e.g. the same
-    label across Ollama/vLLM/llama.cpp) can no longer shadow another backend.
-    Without ``kind`` we fall back to id-only probing (backward-compatible direct
-    API use). Empty id → default Ollama server.
+    when ``kind`` is provided we dispatch on it — a llama.cpp server id equal to
+    a remote provider id can no longer shadow it. Without ``kind`` we fall back
+    to id-only probing (backward-compatible direct API use). Empty id → first
+    llama.cpp server.
     """
-    local = {
-        "ollama": (ollama_servers, discover_ollama_models),
-        "vllm": (vllm_servers, discover_vllm_models),
-        "llamacpp": (llamacpp_servers, discover_llamacpp_models),
-    }
-    if kind in local:
-        servers_fn, discover = local[kind]
-        servers = {s["id"]: s for s in servers_fn()}
-        if not server_id:
-            server_id = next(iter(servers), "")
-        if server_id in servers:
-            return discover(servers[server_id]["root"])
-        return []
     if kind == "remote":
         return _remote_models_for(server_id or "")
-
-    servers = {s["id"]: s for s in ollama_servers()}
-    vservers = {s["id"]: s for s in vllm_servers()}
-    lservers = {s["id"]: s for s in llamacpp_servers()}
+    servers = {s["id"]: s for s in llamacpp_servers()}
     if not server_id:
         server_id = next(iter(servers), "")
     if server_id in servers:
-        return discover_ollama_models(servers[server_id]["root"])
-    if server_id in vservers:
-        return discover_vllm_models(vservers[server_id]["root"])
-    if server_id in lservers:
-        return discover_llamacpp_models(lservers[server_id]["root"])
+        return discover_llamacpp_models(servers[server_id]["root"])
+    if kind == "llamacpp":
+        return []
     return _remote_models_for(server_id or "")
 
 
 def resolve_model(model_id: Optional[str], server_id: Optional[str] = None) -> Tuple[str, str, str]:
     """Resolve a model id → ``(base_url, api_key, model)`` (no discovery).
 
-    Empty/None → env default (``LLM_*``). ``ollama:<name>`` → the Ollama server
-    named by ``server_id`` (else ``LLM_BASE_URL``). ``vllm:<name>`` → the vLLM
+    Empty/None → env default (``LLM_*``). ``llamacpp:<name>`` → the llama.cpp
     server named by ``server_id`` (no key). A remote id → catalog entry + key
     read from the environment at call time. Missing requirement → ``LlmNotConfigured``.
     """
@@ -288,29 +204,11 @@ def resolve_model(model_id: Optional[str], server_id: Optional[str] = None) -> T
             )
         return LLM_BASE_URL, LLM_API_KEY, LLM_MODEL
 
-    if model_id.startswith("ollama:"):
-        servers = {s["id"]: s for s in ollama_servers()}
-        root = servers[server_id]["root"] if server_id in servers else _ollama_root()
-        if not root:
-            raise LlmNotConfigured(
-                "Ollama not configured: set LLM_BASE_URL or OLLAMA_SERVERS."
-            )
-        return _v1(root), LLM_API_KEY or "ollama", model_id[len("ollama:"):]
-
-    if model_id.startswith("vllm:"):
-        servers = {s["id"]: s for s in vllm_servers()}
-        if server_id not in servers:
-            raise LlmNotConfigured(
-                "vLLM not configured: set VLLM_SERVERS."
-            )
-        root = servers[server_id]["root"]
-        return _v1(root), "not-needed", model_id[len("vllm:"):]
-
     if model_id.startswith("llamacpp:"):
         servers = {s["id"]: s for s in llamacpp_servers()}
         if server_id not in servers:
             raise LlmNotConfigured(
-                "llama.cpp not configured: set LLAMACPP_SERVERS."
+                "llama.cpp not configured: set LLAMACPP_SERVERS or LLM_BASE_URL."
             )
         root = servers[server_id]["root"]
         return _v1(root), "not-needed", model_id[len("llamacpp:"):]
@@ -372,13 +270,6 @@ def _truncate_on_word_boundary(text: str, limit: int) -> str:
     cut = text[:limit]
     boundary = max(cut.rfind(" "), cut.rfind("\n"))
     return cut[:boundary] if boundary > 0 else cut
-
-
-def _is_ollama_target(base_url: str, model_id: Optional[str]) -> bool:
-    if (model_id or "").startswith("ollama:"):
-        return True
-    target = base_url.rstrip("/")
-    return any(_v1(s["root"]).rstrip("/") == target for s in ollama_servers())
 
 
 def build_context(passages: List[Dict[str, Any]]) -> str:
@@ -453,7 +344,7 @@ def generate_answer(
     """Ask the LLM to answer ``query`` from ``passages``.
 
     ``model_id`` selects the target model (empty/None → env default) and
-    ``server_id`` the Ollama host for ``ollama:*`` ids; returns
+    ``server_id`` the llama.cpp host for ``llamacpp:*`` ids; returns
     ``(answer, model, prompts)`` where ``model`` is the resolved model name
     and ``prompts`` also carries the final ``messages`` list sent to the LLM.
     """
@@ -473,9 +364,6 @@ def generate_answer(
     kwargs: Dict[str, Any] = {}
     if _send_sampling_params(model):
         kwargs["temperature"] = 0
-    if _is_ollama_target(base_url, model_id):
-        prompt_tokens = math.ceil((len(system) + len(user)) / CHARS_PER_TOKEN)
-        kwargs["extra_body"] = {"options": {"num_ctx": prompt_tokens + CONTEXT_MARGIN_TOKENS}}
     if _merge_system_into_user(model):
         # No separate system role (e.g. Gemma): fold it into the user turn.
         messages = [{"role": "user", "content": f"{system}\n\n{user}"}]

@@ -268,7 +268,7 @@ async def rag_default_prompt():
 
 @router.get("/api/rag/servers")
 async def rag_servers():
-    """LLM servers for the UI (Ollama hosts ∪ remote providers) + default id."""
+    """LLM servers for the UI (llama.cpp hosts ∪ remote providers) + default id."""
     return list_servers()
 
 
@@ -276,8 +276,8 @@ async def rag_servers():
 async def rag_models(server: Optional[str] = Query(None), kind: Optional[str] = Query(None)):
     """Selectable RAG models for ``(kind, server)`` + env default.
 
-    ``kind`` disambiguates a server id shared across backends (Ollama/vLLM/
-    llama.cpp/remote); omitted → id-only probing (backward compatible).
+    ``kind`` disambiguates a server id shared across backends (llama.cpp/
+    remote); omitted → id-only probing (backward compatible).
     """
     return {"default": LLM_MODEL, "models": models_for_server(server, kind)}
 

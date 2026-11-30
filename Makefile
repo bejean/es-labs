@@ -74,31 +74,31 @@ define PROXY_URLS
 	@printf "    \033[36m%-20s\033[0m %s\n" "Solr"       "http://localhost:8983/solr/#/crawl"
 endef
 
-# Stack IA séparée (ollama/docker-compose.yml : LLM, tei-embed, tei-rerank) :
+# Stack IA séparée (llamacpp/docker-compose.yml : LLM, tei-embed, tei-rerank) :
 # ni démarrée par les cibles up-*, ni arrêtée par down.
-define OLLAMA_UP_REMINDER
+define LLAMACPP_UP_REMINDER
 	@printf "\n\033[1;33m⚠ Stack IA (LLM, TEI embed/rerank) non gérée ici\033[0m — si elle tourne en local, la démarrer :\n"
-	@printf "    make -C ollama llamacpp-up   \033[2m(ou ollama-up / vllm-up)\033[0m\n"
+	@printf "    make -C llamacpp llamacpp-up\n"
 endef
 
-define OLLAMA_DOWN_REMINDER
+define LLAMACPP_DOWN_REMINDER
 	@printf "\n\033[1;33m⚠ Stack IA (LLM, TEI embed/rerank) toujours active si lancée en local\033[0m — l'arrêter :\n"
-	@printf "    make -C ollama down\n"
+	@printf "    make -C llamacpp down\n"
 endef
 
 up-dev:            ## Start the dev stack (ES + Kibana + API + Web, hot-reload)
 	$(COMPOSE_DEV) up -d elasticsearch kibana rest_api web_app
 	$(STACK_URLS)
-	$(OLLAMA_UP_REMINDER)
+	$(LLAMACPP_UP_REMINDER)
 
 up-prod:           ## Start the prod stack (workers, healthchecks, no hot-reload)
 	$(COMPOSE_PROD) up -d elasticsearch kibana rest_api web_app
 	$(STACK_URLS)
-	$(OLLAMA_UP_REMINDER)
+	$(LLAMACPP_UP_REMINDER)
 
-down:              ## Stop and remove containers (OpenSearch + Solr included; not the ollama AI stack)
+down:              ## Stop and remove containers (OpenSearch + Solr included; not the llamacpp AI stack)
 	$(COMPOSE_DEV) $(PROXY_PROFILES) down
-	$(OLLAMA_DOWN_REMINDER)
+	$(LLAMACPP_DOWN_REMINDER)
 
 logs:              ## Follow logs for all services
 	$(COMPOSE_DEV) $(PROXY_PROFILES) logs -f
@@ -175,13 +175,13 @@ up-dev-search:     ## Start the dev stack including search-api + search-ui
 	$(COMPOSE_DEV) up -d elasticsearch kibana rest_api web_app search_api search_ui
 	$(STACK_URLS)
 	$(SEARCH_URLS)
-	$(OLLAMA_UP_REMINDER)
+	$(LLAMACPP_UP_REMINDER)
 
 up-prod-search:    ## Start the prod stack including search-api + search-ui
 	$(COMPOSE_PROD) up -d elasticsearch kibana rest_api web_app search_api search_ui
 	$(STACK_URLS)
 	$(SEARCH_URLS)
-	$(OLLAMA_UP_REMINDER)
+	$(LLAMACPP_UP_REMINDER)
 
 # --- search_proxy (docs/specs-search-multi-backend.md) ---
 up-dev-proxy:      ## Start the dev search stack + OpenSearch + Solr (search_proxy)
@@ -189,14 +189,14 @@ up-dev-proxy:      ## Start the dev search stack + OpenSearch + Solr (search_pro
 	$(STACK_URLS)
 	$(SEARCH_URLS)
 	$(PROXY_URLS)
-	$(OLLAMA_UP_REMINDER)
+	$(LLAMACPP_UP_REMINDER)
 
 up-prod-proxy:     ## Start the prod search stack + OpenSearch + Solr (search_proxy)
 	$(COMPOSE_PROD) up -d elasticsearch kibana rest_api web_app search_api search_ui opensearch solr
 	$(STACK_URLS)
 	$(SEARCH_URLS)
 	$(PROXY_URLS)
-	$(OLLAMA_UP_REMINDER)
+	$(LLAMACPP_UP_REMINDER)
 
 reload-dev-search-front: ## Restart search-api + search-ui (reload code after edits)
 	$(COMPOSE_DEV) restart search_api search_ui
@@ -280,7 +280,7 @@ crawl-setup-rerank: ## (Re)create rerank-fr + rerank-en as EXTERNAL endpoints (h
 	@echo "==> [1/2] Remove the old endpoints — service type changes elasticsearch→hugging_face, so no in-place _update (deleting an ES-ML endpoint stops its deployment; the Eland trained model is kept)"
 	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/rerank/rerank-fr?force=true" ; echo
 	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/rerank/rerank-en?force=true" ; echo
-	@echo "==> [2/2] Create the external endpoints (ES validates by calling tei-rerank now: make -C ollama llamacpp-up, or infer-remote)"
+	@echo "==> [2/2] Create the external endpoints (ES validates by calling tei-rerank now: make -C llamacpp llamacpp-up, or infer-remote)"
 	curl -sS -X PUT "http://localhost:9200/_inference/rerank/rerank-fr?timeout=5m" \
 	    -u elastic:$(ES_PASSWORD) -H 'Content-Type: application/json' \
 	    --data-binary @elasticsearch/inference-endpoints/rerank-fr.json --fail-with-body ; echo
@@ -296,7 +296,7 @@ crawl-setup-bge-m3: ## (Re)create the EXTERNAL bge-m3 endpoint (openai → tei-e
 	    -d '{"input":"contrat à durée déterminée","model":"bge-m3"}' \
 	    | python3 -c "import sys,json;print(len(json.load(sys.stdin)['data'][0]['embedding']))" 2>/dev/null) ; \
 	  if [ "$$dims" != "1024" ]; then \
-	    echo "ERROR: embedding service did not return 1024 dims (got '$$dims'). Is tei-embed up? (make -C ollama llamacpp-up && make -C ollama embed-check)" >&2 ; \
+	    echo "ERROR: embedding service did not return 1024 dims (got '$$dims'). Is tei-embed up? (make -C llamacpp llamacpp-up && make -C llamacpp embed-check)" >&2 ; \
 	    exit 1 ; \
 	  fi ; \
 	  echo "    OK: 1024 dims"

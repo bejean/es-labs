@@ -1,5 +1,5 @@
 services:
-  # Single switch point for the inference backends (vllm/ollama/llamacpp/embed):
+  # Single switch point for the inference backends (llamacpp/embed/rerank):
   # serves one A record `infer-host → ${INFER_IP}`. Switch local↔laumou by changing
   # INFER_IP and recreating this container (see `make infer-local` / `make infer-remote`).
   dns-infer:
@@ -37,7 +37,7 @@ services:
       - "9200:9200"
     # Reach the external embedding service (tei-embed) published on the host:
     # the bge-m3 inference endpoint calls http://host.docker.internal:8090. The
-    # `ollama` stack and `labs-net` share no network, hence host-routing.
+    # `llamacpp` stack and `labs-net` share no network, hence host-routing.
     extra_hosts:
       - "host.docker.internal:host-gateway"
     # Resolve `infer-host` via dns-infer (unknown names only; service discovery
@@ -181,17 +181,13 @@ services:
       - LLM_MODEL=${LLM_MODEL:-}
       - LLM_TIMEOUT=${LLM_TIMEOUT:-60}
       - BODY_TRUNCATE_CHARS=${BODY_TRUNCATE_CHARS:-2000}
-      # Multiple Ollama hosts for the UI server selector (root URLs, no /v1).
-      - OLLAMA_SERVERS=${OLLAMA_SERVERS:-}
-      # Local vLLM hosts for the UI server selector (root URLs, no /v1; no key).
-      - VLLM_SERVERS=${VLLM_SERVERS:-}
       # Local llama.cpp hosts for the UI server selector (root URLs, no /v1; no key).
       - LLAMACPP_SERVERS=${LLAMACPP_SERVERS:-}
       # Remote-provider keys for the in-UI model selector (empty = option greyed out).
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
-    # Reach an Ollama published on the host (same-machine LLM_BASE_URL).
+    # Reach a llama.cpp server published on the host (same-machine LLM_BASE_URL).
     # Linux needs this for host.docker.internal; no effect for a remote IP.
     extra_hosts:
       - "host.docker.internal:host-gateway"

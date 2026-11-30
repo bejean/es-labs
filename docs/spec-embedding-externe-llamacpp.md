@@ -1,6 +1,10 @@
 # Spécification — Service d'embedding llama.cpp dédié + intégration `semantic_text` externe
 
 **Statut :** draft à valider par l'agent (plan + questions attendus avant implémentation)
+> **Note (2026-11-30)** : la stack « ollama » citée ici est devenue `llamacpp/`
+> et ne contient plus que llama.cpp (ollama et vLLM retirés) ; l'embedding
+> est servi par TEI (`tei-embed`). Voir `llamacpp/README.md`.
+
 **Périmètre :** infrastructure (docker-compose stack « ollama ») + configuration Elasticsearch (inference endpoint, component template, index template).
 **Hors périmètre :** exploitation côté interface de recherche et pipeline de génération RAG (traitée ultérieurement).
 
@@ -107,7 +111,7 @@ Le service de **génération** (Gemma via llama.cpp, ou vLLM/ollama) reste incha
 
 > **Précision GPU** : la section `deploy.resources` ne doit être active qu'en environnement GPU. Prévoir soit deux fragments compose (override `docker-compose.gpu.yml`), soit un profil, plutôt qu'un `deploy` toujours présent qui échoue sur une machine sans GPU. À cadrer avec Q3.
 
-### 5.2 Variables d'environnement (`ollama/.env`)
+### 5.2 Variables d'environnement (`llamacpp/.env`)
 
 Suivre la convention existante (`LLAMACPP_MODEL_REPO`, etc.).
 
@@ -136,7 +140,7 @@ https://huggingface.co/gpustack/bge-m3-GGUF/resolve/main/bge-m3-Q8_0.gguf
 
 ### 5.4 Script de lancement
 
-Créer `ollama/scripts/start-llamacpp-embed.sh` en miroir de `start-llamacpp.sh`, avec les flags embedding. Ne pas réutiliser le script de génération (le flag `--embedding` change le mode du serveur).
+Créer `llamacpp/scripts/start-llamacpp-embed.sh` en miroir de `start-llamacpp.sh`, avec les flags embedding. Ne pas réutiliser le script de génération (le flag `--embedding` change le mode du serveur).
 
 ### 5.5 Critère de validation du service
 

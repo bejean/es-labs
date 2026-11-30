@@ -96,9 +96,9 @@ curl -sS -u elastic:$ES_PASSWORD -X PUT "$ES_HOST/_inference/text_embedding/e5-m
 # rerank-en / rerank-fr: external hugging_face → tei-rerank, see `make crawl-setup-rerank`
 
 # 5. External dense BGE-M3 endpoint — service "openai" pointing at the dedicated
-#    TEI embedding server tei-embed (ollama stack, :8090). No Eland import, no ML node.
+#    TEI embedding server tei-embed (llamacpp stack, :8090). No Eland import, no ML node.
 #    The embedding service must be up and healthy first:
-#      make -C ollama llamacpp-up && make -C ollama embed-check   # expects: dims = 1024
+#      make -C llamacpp llamacpp-up && make -C llamacpp embed-check   # expects: dims = 1024
 #    ES reaches it via host.docker.internal (extra_hosts on the elasticsearch
 #    service). Prefer `make crawl-setup-bge-m3`, which asserts 1024 dims, removes
 #    any old internal Eland backend, then PUTs the openai endpoint:
@@ -240,7 +240,7 @@ curl -s http://localhost:8090/v1/embeddings \
   -d '{"input":"contrat à durée déterminée","model":"bge-m3"}'
 ```
 
-3. **Assert dimension == 1024** (équivalent de `make embed-check` côté `ollama/`) :
+3. **Assert dimension == 1024** (équivalent de `make embed-check` côté `llamacpp/`) :
 
 ```bash
 curl -s http://localhost:8090/v1/embeddings \
@@ -264,7 +264,7 @@ curl -s http://localhost:8090/v1/embeddings \
   l'endpoint `bge-m3`) : `http://host.docker.internal:8090/v1/embeddings`.
 - `"model":"bge-m3"` = l'`--alias` (`EMBED_MODEL_ALIAS`) ; llama.cpp l'ignore
   pour le routage (un seul modèle chargé).
-- Raccourci équivalent : `cd ollama && make embed-check` (affiche `dims = 1024`).
+- Raccourci équivalent : `cd llamacpp && make embed-check` (affiche `dims = 1024`).
 
 ### Via le endpoint Elasticsearch (`_inference`)
 

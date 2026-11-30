@@ -21,8 +21,8 @@
             <input type="number" id="rag-size" min="1" value="5">
             <label for="rag-server" class="rag-opt-label">Serveur LLM</label>
             <select id="rag-server">
-                {% set kind_labels = {"ollama": "Ollama", "vllm": "vLLM (local)", "llamacpp": "llama.cpp (local)", "remote": "Distant"} %}
-                {% for kind in ["ollama", "vllm", "llamacpp", "remote"] %}
+                {% set kind_labels = {"llamacpp": "llama.cpp (local)", "remote": "Distant"} %}
+                {% for kind in ["llamacpp", "remote"] %}
                 {% set sgroup = rag_servers | selectattr("kind", "equalto", kind) | list %}
                 {% if sgroup %}
                 <optgroup label="{{ kind_labels[kind] }}">
@@ -36,13 +36,13 @@
             <label for="rag-model" class="rag-opt-label">Modèle LLM</label>
             <select id="rag-model">
                 <option value="">Défaut (env)</option>
-                {% set provider_labels = {"ollama": "Ollama (local)", "vllm": "vLLM (local)", "llamacpp": "llama.cpp (local)", "openai": "OpenAI", "gemini": "Gemini", "anthropic": "Anthropic"} %}
-                {% for provider in ["ollama", "vllm", "llamacpp", "openai", "gemini", "anthropic"] %}
+                {% set provider_labels = {"llamacpp": "llama.cpp (local)", "openai": "OpenAI", "gemini": "Gemini", "anthropic": "Anthropic"} %}
+                {% for provider in ["llamacpp", "openai", "gemini", "anthropic"] %}
                 {% set group = rag_models | selectattr("provider", "equalto", provider) | list %}
                 {% if group %}
                 <optgroup label="{{ provider_labels[provider] }}">
                     {% for m in group %}
-                    <option value="{{ m.id }}"{% if not m.available %} disabled{% endif %}>{{ m.label }}{% if not m.available %}{% if provider == "ollama" %} (non pull){% else %} (clé manquante){% endif %}{% endif %}</option>
+                    <option value="{{ m.id }}"{% if not m.available %} disabled{% endif %}>{{ m.label }}{% if not m.available %} (clé manquante){% endif %}</option>
                     {% endfor %}
                 </optgroup>
                 {% endif %}

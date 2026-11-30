@@ -1,5 +1,5 @@
 # GPU override for the TEI services. Layered on docker-compose.yml:
-#   - by the *-up-index targets, which only (re)create tei-embed (--no-deps) on the
+#   - by the llamacpp-up-index target, which only (re)create tei-embed (--no-deps) on the
 #     GPU for batch indexing (tei-rerank is left as is);
 #   - by `make llamacpp-up` when LLAMACPP_TEI_GPU=1 (one ≥ 16 GB card, e.g. laumou):
 #     tei-embed AND tei-rerank on the GPU, next to llama.cpp, no index/search switch.

@@ -51,7 +51,7 @@ class RemoteModel(BaseModel):
 
 
 class ModelProfile(BaseModel):
-    """Per-model behaviour override for ANY backend (local Ollama/llama.cpp/vLLM
+    """Per-model behaviour override for ANY backend (local llama.cpp
     **or** a remote API), matched by a glob on the resolved model name (e.g.
     ``*gemma*``, ``*claude-opus-4-8*``); first match wins.
 

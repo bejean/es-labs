@@ -2,8 +2,7 @@
 # Wrapper launching the llama.cpp OpenAI-compatible server (llama-server) from
 # the env vars set in docker-compose.yml. The GGUF model is **pre-downloaded** by
 # the `llamacpp-pull` init service into LLAMA_CACHE (mounted volume); this script
-# only serves the local file via `-m` — no download at boot. No cuda-compat fix
-# needed here (that was specific to the vLLM image).
+# only serves the local file via `-m` — no download at boot.
 
 log() {
   echo "[start-llamacpp] $*"

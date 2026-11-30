@@ -57,15 +57,14 @@ Prototypes retrieval over the same crawled corpus (bilingual EN/FR):
 
 Search does not use the extracted entities or keywords (yet).
 
-### Role of the Ollama stack — `ollama/`
+### Role of the llama.cpp stack — `llamacpp/`
 
 A **separate compose project** that hosts the model servers needed by the
 **search perimeter only**. The enrichment models run in-process or inside
 Elasticsearch. The stack runs on this machine or on a remote GPU host:
 
-- **Generation LLM** for RAG: Ollama (11434), vLLM (8000) or llama.cpp (8080).
-  One profile is active at a time, each with an Open WebUI chat front-end on
-  port 3000.
+- **Generation LLM** for RAG: llama.cpp (`llama-server`, 8080), with an Open
+  WebUI chat front-end on port 3000.
 - **`tei-embed`** (8090): BAAI/bge-m3 embeddings, used by:
   - the Elasticsearch `bge-m3` inference endpoint ;
   - the OpenSearch connector ;
@@ -73,17 +72,14 @@ Elasticsearch. The stack runs on this machine or on a remote GPU host:
 - **`tei-rerank`** (8091): BAAI/bge-reranker-v2-m3 cross-encoder, used by the
   ES `rerank-fr` / `rerank-en` endpoints (`hugging_face` service), the
   OpenSearch rerank processor and as Solr's fallback.
-- llama.cpp is the preferred engine. On a 16 GB GPU host (`laumou`),
-  `LLAMACPP_TEI_GPU=1` makes `make -C ollama llamacpp-up` run llama.cpp and
+- On a 16 GB GPU host (`laumou`),
+  `LLAMACPP_TEI_GPU=1` makes `make -C llamacpp llamacpp-up` run llama.cpp and
   both TEI services on the GPU at once (no index/search switch); see
-  [`ollama/README.md`](ollama/README.md).
+  [`llamacpp/README.md`](llamacpp/README.md).
 
 The main stack reaches it through the name **`infer-host`**. The `dns-infer`
 container resolves it either to the local Docker gateway or to the remote GPU
 host (`make infer-local` / `make infer-remote`).
-
-> Port 8000 is left to vLLM: the enrichment `rest_api` listens on 8002
-> (`REST_API_PORT`), so both stacks can run on the same machine.
 
 ### Services and relations
 
@@ -111,8 +107,8 @@ flowchart LR
     dns["dns-infer<br/>resolves infer-host"]
   end
 
-  subgraph AI["Ollama stack — ollama/docker-compose.yml (local or remote GPU host)"]
-    llm["LLM server<br/>ollama :11434 | vllm :8000 | llamacpp :8080"]
+  subgraph AI["llama.cpp stack — llamacpp/docker-compose.yml (local or remote GPU host)"]
+    llm["LLM server<br/>llamacpp :8080"]
     webui["open-webui :3000"]
     tei["tei-embed :8090<br/>bge-m3"]
     teir["tei-rerank :8091<br/>bge-reranker-v2-m3"]
@@ -144,8 +140,8 @@ flowchart LR
 Arrows labelled with model servers go through `infer-host`. OpenSearch and
 Solr are behind compose profiles: only `make up-dev-proxy` /
 `make up-prod-proxy` start them, and `make down` stops the whole main stack.
-The AI stack (`ollama/`) is separate: `up-*` and `down` only print a reminder
-(`make -C ollama llamacpp-up` / `make -C ollama down`).
+The AI stack (`llamacpp/`) is separate: `up-*` and `down` only print a reminder
+(`make -C llamacpp llamacpp-up` / `make -C llamacpp down`).
 
 ---
 
@@ -158,7 +154,7 @@ The AI stack (`ollama/`) is separate: `up-*` and `down` only print a reminder
 - **Semantic Search prototype** (`themes/semantic_search/`) — bilingual EN/FR blog search demo with 5 retrieval modes (`bm25`, `bm25_rerank`, `semantic`, `hybrid`, `hybrid_rerank`) + RAG. Search API on port 8001, comparison UI on port 5001.
 - **search_proxy** (`themes/search_proxy/`) — multi-engine test CLI (Elasticsearch, OpenSearch, Solr), native features of each engine
 - **Elasticsearch + Kibana** — included in the main `docker-compose.yml`; **OpenSearch + Solr** in the `docker-compose.search-proxy.yml` overlay
-- **Ollama stack** (`ollama/`) — separate compose project: LLM servers for RAG + TEI embedding / rerank servers (see Overview)
+- **llama.cpp stack** (`llamacpp/`) — separate compose project: LLM servers for RAG + TEI embedding / rerank servers (see Overview)
 
 ## Project structure
 
@@ -286,7 +282,7 @@ make shell-api                   # bash inside the rest_api container
 make ner-spacy INPUT=./data MODEL=fr_core_news_lg
 make index INPUT=./data INDEX=my_index ES_PASSWORD=changeme
 make up-dev-proxy                # up-dev-search + OpenSearch (9201) + Solr (8983) for search_proxy
-make down                        # stop the stack (OpenSearch + Solr included; NOT the AI stack → make -C ollama down)
+make down                        # stop the stack (OpenSearch + Solr included; NOT the AI stack → make -C llamacpp down)
 make stack-reset-elastic         # wipe ES + Kibana volumes only (keeps model caches)
 make stack-reset-all             # ⚠️ also drops model cache + ES data
 ```
@@ -363,7 +359,7 @@ freshly-created endpoints (and re-import the redacted `bge-m3` config), so it is
 skipped. Restore order is non-negotiable: trial license → inference endpoints →
 deployment-readiness gate → data indices → Kibana data views. The external
 `bge-m3` endpoint validates against `tei-embed` (`:8090`) at creation time, so
-that service must be up before restoring (`make -C ollama llamacpp-up`).
+that service must be up before restoring (`make -C llamacpp llamacpp-up`).
 
 `make stack-restore-elastic` is idempotent — re-running it deletes and restores
 the target indices again.
@@ -385,7 +381,7 @@ accessible en écriture par ES, et service d'embedding externe joignable :
 ```bash
 make up-dev
 docker exec -u 0 $(docker ps -qf name=elasticsearch) sh -c 'chown 1000:0 /backup && chmod 2775 /backup'
-make -C ollama llamacpp-up       # tei-embed sur :8090, requis par bge-m3 au restore
+make -C llamacpp llamacpp-up       # tei-embed sur :8090, requis par bge-m3 au restore
 ```
 
 **1. Backup** (non destructif, stack en marche + Kibana up) :
@@ -406,7 +402,7 @@ répond bien 1024 dims sur `:8090` (`crawl-setup-bge-m3` le vérifie et échoue
 sinon), et — en option, pour l'UI de recherche — démarrer la pile complète :
 
 ```bash
-make -C ollama llamacpp-up       # si pas déjà lancé à l'étape 0
+make -C llamacpp llamacpp-up       # si pas déjà lancé à l'étape 0
 make up-dev-search               # optionnel : search-api + search-ui
 ```
 
@@ -425,65 +421,27 @@ make crawl-diagnosis             # tous les endpoints d'inférence disponibles
 Puis contrôler `_count > 0` sur un index `crawl-semantic-*`, qu'une requête
 sémantique renvoie des hits, et que la data view apparaît dans Kibana.
 
-## Quick Start — Ollama (optional: local or remote LLM for RAG)
+## Quick Start — llama.cpp (optional: local or remote LLM for RAG)
 
 The RAG mode (`/api/rag`) needs an OpenAI-compatible LLM. A standalone, portable
-stack in [`ollama/`](ollama/README.md) provides one — runnable on this machine
-(basic GPU) or copied to a remote GPU host.
+stack in [`llamacpp/`](llamacpp/README.md) provides one (`llama-server`, one
+served GGUF model, no API key) — runnable on this machine (basic GPU) or copied
+to a remote GPU host.
 
 ```bash
-make -C ollama ollama-up         # start Ollama (GPU) + auto-pull llama3.2:3b
+make -C llamacpp llamacpp-up     # start llama.cpp (GPU), serves one model on :8080
 ```
 
 Then in `.env` point `search_api` at it and recreate it:
 
 ```dotenv
-LLM_BASE_URL=http://host.docker.internal:11434/v1   # remote host → http://<gpu-host-ip>:11434/v1
-LLM_API_KEY=ollama
-LLM_MODEL=llama3.2:3b            # must be one of OLLAMA_MODELS
-```
-
-```bash
-docker compose up -d search_api
-```
-
-Full prerequisites (NVIDIA Container Toolkit), CPU fallback and model choices:
-[`ollama/README.md`](ollama/README.md).
-
-### RAG avec vLLM
-
-The same stack also ships a vLLM backend (OpenAI-native, one served model, no
-API key). Start its profile and point the UI server selector at it:
-
-```bash
-make -C ollama vllm-up           # start vLLM (GPU), serves one model on :8000
-```
-
-```dotenv
-# In .env — root URL, NO /v1 (the model is auto-discovered via /v1/models):
-VLLM_SERVERS="vllm=http://host.docker.internal:8000"
-```
-
-```bash
-docker compose up -d search_api
-```
-
-A **"vLLM (local)"** server then appears in the RAG *Serveur LLM* dropdown; pick
-it and the served model is discovered automatically in *Modèle LLM*.
-
-### RAG avec llama.cpp
-
-The stack also ships a **llama.cpp** backend (`llama-server`, OpenAI-native, one
-served GGUF model, no API key) — a lightweight alternative to vLLM. Start its
-profile and point the UI server selector at it:
-
-```bash
-make -C ollama llamacpp-up       # start llama.cpp (GPU), serves one model on :8080
-```
-
-```dotenv
-# In .env — root URL, NO /v1 (the model is auto-discovered via /v1/models):
-LLAMACPP_SERVERS="llamacpp=http://host.docker.internal:8080"
+# Env default (host = infer-host alias, switched by make infer-local / infer-remote):
+LLM_BASE_URL=http://infer-host:8080/v1
+LLM_API_KEY=not-needed
+LLM_MODEL=gemma-3-4b-it-Q4_K_M   # the model it serves (LLAMACPP_ALIAS)
+# Optional — several servers in the UI selector; root URL, NO /v1 (the model is
+# auto-discovered via /v1/models). Unset → one "Défaut (env)" server from LLM_BASE_URL.
+LLAMACPP_SERVERS="llamacpp=http://infer-host:8080"
 ```
 
 ```bash
@@ -492,6 +450,9 @@ docker compose up -d search_api
 
 A **"llama.cpp (local)"** server then appears in the RAG *Serveur LLM* dropdown;
 pick it and the served model is discovered automatically in *Modèle LLM*.
+Remote APIs (OpenAI, Gemini, Anthropic) stay available through their keys.
+Full prerequisites (NVIDIA Container Toolkit), CPU fallback and model choices:
+[`llamacpp/README.md`](llamacpp/README.md).
 
 ## Quick Start (without Docker — advanced)
 
@@ -543,7 +504,6 @@ The base NER class (`themes/enrichment/ner/modules/nlp_ner/base_nlp_ner.py`) app
 - [`docs/specs-plan-prototype-blog-search.md`](docs/specs-plan-prototype-blog-search.md) — Semantic search prototype: specs + implementation plan + live status
 - [`docs/specs-search-multi-backend.md`](docs/specs-search-multi-backend.md) — Multi-engine (Elasticsearch / OpenSearch / Solr) vector search & RAG test tool `search_proxy`: study, native capability matrix, usage, POC and comparison results (lots 2 to 4 and 7 done)
 - [`docs/search-proxy-ecarts-moteurs.md`](docs/search-proxy-ecarts-moteurs.md) — Behaviour gaps between Elasticsearch, OpenSearch and Solr found by `search_proxy`: causes, workarounds tried, impossibilities (base for the final synthesis / blog post)
-- [`docs/plan-stack-ia-llamacpp.md`](docs/plan-stack-ia-llamacpp.md) — Planned (not started): AI stack reduced to llama.cpp, ollama and vLLM removed from the stack and the RAG code, `ollama/` renamed `llamacpp/`
 - [`docs/journal-etude-comparative.md`](docs/journal-etude-comparative.md) — Dated chronology of the comparative study: one line + link per engine gap (detailed in the gaps doc above), full entries for infra / tooling problems and their fix
 - [`REFERENCE_GUIDE.md`](REFERENCE_GUIDE.md) — Docker commands + functional description of pipelines
 - [`themes/enrichment/rest_api/API_DOCUMENTATION.md`](themes/enrichment/rest_api/API_DOCUMENTATION.md) — REST endpoint reference

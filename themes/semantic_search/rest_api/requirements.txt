@@ -8,7 +8,7 @@ httpx>=0.25.0
 # Elasticsearch client
 elasticsearch>=8.0.0
 
-# LLM client for RAG generation (OpenAI-compatible: OpenAI/Azure/vLLM/Ollama)
+# LLM client for RAG generation (OpenAI-compatible: OpenAI/Azure/llama.cpp)
 openai>=1.0.0
 
 # RAG config loader: YAML resource + env overrides, validated via Pydantic v2

@@ -58,7 +58,7 @@ function renderRagDebug(dbg) {
         </div>
     </details>`;
 }
-const PROVIDER_LABELS = { ollama: "Ollama (local)", vllm: "vLLM (local)", llamacpp: "llama.cpp (local)", openai: "OpenAI", gemini: "Gemini", anthropic: "Anthropic" };
+const PROVIDER_LABELS = { llamacpp: "llama.cpp (local)", openai: "OpenAI", gemini: "Gemini", anthropic: "Anthropic" };
 
 // Re-populate #rag-model with the models available on the chosen server (AJAX).
 async function populateModels(serverId, kind) {
@@ -74,12 +74,12 @@ async function populateModels(serverId, kind) {
         if (r.ok) models = (await r.json()).models || [];
     } catch (e) { /* unreachable API → empty list */ }
     let html = `<option value="">Défaut (env)</option>`;
-    for (const provider of ["ollama", "vllm", "llamacpp", "openai", "gemini", "anthropic"]) {
+    for (const provider of ["llamacpp", "openai", "gemini", "anthropic"]) {
         const group = models.filter(m => m.provider === provider);
         if (!group.length) continue;
         html += `<optgroup label="${escapeHtml(PROVIDER_LABELS[provider] || provider)}">`;
         for (const m of group) {
-            const suffix = m.available ? "" : (provider === "ollama" ? " (non pull)" : " (clé manquante)");
+            const suffix = m.available ? "" : " (clé manquante)";
             html += `<option value="${escapeHtml(m.id)}"${m.available ? "" : " disabled"}>${escapeHtml(m.label)}${suffix}</option>`;
         }
         html += `</optgroup>`;
