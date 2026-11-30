@@ -139,6 +139,26 @@ def fix_authors(data):
     authors = tmp
     return authors
 
+# Préfixes de langue en tête de chemin d'URL (sites multilingues : /en/africa/…).
+LANG_PREFIXES = {"en", "fr"}
+
+
+def strip_lang_prefix(data):
+    """Rubrique = url_path_dir1 (présélection de /compare, lot 7). Sur un site
+    multilingue (RFI : /en/africa/…), le 1er segment est la langue : on décale les
+    url_path_dirN d'un cran pour que url_path_dir1 porte la rubrique (africa)."""
+    if data.get("url_path_dir1") not in LANG_PREFIXES or not data.get("url_path_dir2"):
+        return
+    n = 1
+    while f"url_path_dir{n + 1}" in data:
+        data[f"url_path_dir{n}"] = data[f"url_path_dir{n + 1}"]
+        n += 1
+    data.pop(f"url_path_dir{n}")
+    # /en/<titre> sans rubrique : le seul segment restant est l'article, pas une rubrique
+    if n == 2:
+        data.pop("url_path_dir1")
+
+
 def fill_from_variants(data, base):
     """If `base` is empty, fall back to the first non-empty suffixed variant
     (base_2, base_3, ...). The crawler emits these when several extraction
@@ -202,6 +222,7 @@ def main(directory_input, directory_output, items_by_output_file, log_file=None)
 
                     data["publication_date"] = fix_publication_date (data)
                     data["author"] = fix_authors(data)
+                    strip_lang_prefix(data)
 
                     # article checked last so a skipped (empty body) page still
                     # records its other missing fields before the continue
@@ -245,7 +266,7 @@ def main(directory_input, directory_output, items_by_output_file, log_file=None)
                     print(f"Error processing {filename}: {e}")
 
     if len(output_list) > 0:
-        write_output_files(output_list, directory_output, output_count)
+        write_output_files(output_list, directory_output, output_count + 1)
 
     if log_file:
         with open(log_file, 'w', encoding='utf-8') as f:

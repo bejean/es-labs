@@ -215,6 +215,20 @@ class SolrBackend(SearchBackend):
         resp = self.http.request("GET", f"/{index}/get?{q}")
         return {d["id"]: d for d in resp["response"]["docs"]}
 
+    def ids(self, index: str, batch: int = 5000) -> set:
+        """Identifiants des documents parents (cursorMark trié par id) ; les chunks enfants
+        de `solr-chunks` partagent le core et sont exclus."""
+        self._ensure_core(index)
+        out, cursor = set(), "*"
+        while True:
+            q = urllib.parse.urlencode({"q": "*:*", "fq": PARENTS, "fl": "id", "sort": "id asc",
+                                        "rows": batch, "cursorMark": cursor, "wt": "json"})
+            resp = self.http.request("GET", f"/{index}/select?{q}")
+            out.update(d["id"] for d in resp["response"]["docs"])
+            if resp["nextCursorMark"] == cursor:
+                return out
+            cursor = resp["nextCursorMark"]
+
     def indices(self, pattern: str) -> List[str]:
         """Cores existants dont le nom correspond à `pattern` (un core = un index)."""
         status = self.http.request("GET", "/admin/cores?action=STATUS&indexInfo=false&wt=json")

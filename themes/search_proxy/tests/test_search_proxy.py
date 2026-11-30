@@ -138,3 +138,16 @@ def test_es_semantic_leg(task_type):
     else:                               # sparse (ELSER) : requête semantic, sans k
         assert leg == {"bool": {"must": [{"semantic": {"field": "body_semantic", "query": "q"}}],
                                 "filter": clauses}}
+
+
+# ---------- lot 6 : contrôle d'identité du corpus ----------
+
+from themes.search_proxy.check import diff_ids  # noqa: E402
+
+
+def test_diff_ids():
+    rows = diff_ids({"source": {"a", "b", "c"}, "es": {"a", "b", "c"}, "os": {"a", "b", "x"}})
+    assert [r["ok"] for r in rows] == [True, True, False]
+    assert rows[0]["reference"] and not rows[1]["reference"]
+    assert rows[2]["missing"] == ["c"] and rows[2]["extra"] == ["x"] and rows[2]["count"] == 3
+    assert diff_ids({}) == []

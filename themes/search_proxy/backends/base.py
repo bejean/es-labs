@@ -2,7 +2,7 @@
 import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Set
 
 # Modes communs, mêmes noms que le prototype themes/semantic_search.
 MODES = ("bm25", "semantic", "hybrid", "bm25_rerank", "semantic_rerank", "hybrid_rerank")
@@ -102,6 +102,23 @@ class SearchBackend(ABC):
     def facets(self, index: str) -> Dict[str, List[Dict[str, Any]]]:
         """Valeurs de présélection de tout l'index : {author, section: [{key, doc_count}],
         years: [{year, doc_count}]}."""
+
+    def ids(self, index: str, batch: int = 5000) -> Set[str]:
+        """Identifiants de tous les documents de l'index (scroll trié `_doc`, API commune à
+        ES et OpenSearch ; les chunks imbriqués des champs sémantiques ne sont pas des hits)."""
+        resp = self.http.request("POST", f"/{index}/_search?scroll=2m",
+                                 {"size": batch, "sort": ["_doc"], "_source": False})
+        out: Set[str] = set()
+        sid = resp.get("_scroll_id")
+        try:
+            while resp["hits"]["hits"]:
+                out.update(h["_id"] for h in resp["hits"]["hits"])
+                resp = self.http.request("POST", "/_search/scroll", {"scroll": "2m", "scroll_id": sid})
+                sid = resp.get("_scroll_id", sid)
+        finally:
+            if sid:
+                self.http.request("DELETE", "/_search/scroll", {"scroll_id": sid})
+        return out
 
     def indices(self, pattern: str) -> List[str]:
         """Index ouverts dont le nom correspond à `pattern` (API `_cat` commune à ES et OpenSearch)."""

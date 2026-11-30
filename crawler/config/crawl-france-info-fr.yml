@@ -4,10 +4,16 @@ domains:
     seed_urls:
       - https://www.franceinfo.fr/monde/
       - https://www.franceinfo.fr/politique/
+      - https://www.franceinfo.fr/economie/
       - https://www.franceinfo.fr/environnement/
       - https://www.franceinfo.fr/sports/
       - https://www.franceinfo.fr/culture/
       - https://www.franceinfo.fr/sciences/
+      - https://www.franceinfo.fr/societe/
+      - https://www.franceinfo.fr/faits-divers/
+      - https://www.franceinfo.fr/sante/
+      - https://www.franceinfo.fr/internet/
+      - https://www.franceinfo.fr/france/
     crawl_rules:
       - policy: allow
         type: begins
@@ -30,6 +36,21 @@ domains:
       - policy: allow
         type: begins
         pattern: /sciences
+      - policy: allow
+        type: begins
+        pattern: /societe
+      - policy: allow
+        type: begins
+        pattern: /faits-divers
+      - policy: allow
+        type: begins
+        pattern: /sante
+      - policy: allow
+        type: begins
+        pattern: /internet
+      - policy: allow
+        type: begins
+        pattern: /france
       - policy: deny
         type: regex
         pattern: .*
@@ -50,6 +71,16 @@ domains:
             pattern: /culture
           - type: begins
             pattern: /sciences
+          - type: begins
+            pattern: /societe
+          - type: begins
+            pattern: /faits-divers
+          - type: begins
+            pattern: /sante
+          - type: begins
+            pattern: /internet
+          - type: begins
+            pattern: /france
         rules:
           - action: extract
             field_name: publication_date
@@ -77,7 +108,9 @@ full_html_extraction_enabled: false
 ## Local directory to output crawl results. The defult value is ./crawled_docs
 ##   This will appear at the top level of your Open Crawler directory if running from source,
 ##   and under the home/app/ directory inside your container if running via Docker.
-output_dir: /output/franceinfo-fr
+# Corpus de référence daté (lot 6, docs/specs-search-multi-backend.md §4.4) :
+# dossier figé, ingéré à l'identique dans ES, OpenSearch et Solr.
+output_dir: /output/franceinfo-fr-2026-11
 
 # Crawl tuning
 max_crawl_depth: 3

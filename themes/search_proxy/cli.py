@@ -6,6 +6,7 @@
     python -m themes.search_proxy query   --engine os --mode hybrid --lang fr --index ... "requête"
     python -m themes.search_proxy compare --engine es,os,solr,solr-chunks --mode hybrid --lang fr --index ... \
                                           (--queries-file docs/tests/queries-test.txt | "requête")
+    python -m themes.search_proxy check   --engine es,os,solr --index ... [--input data/output-clean/...]
 
 Solr : `solr` (1 vecteur par document, natif) et `solr-chunks` (chunks vectorisés
 par l'application, fallback) lisent le même core ; une ingestion `--engine solr`
@@ -57,6 +58,31 @@ def _compare(results: List[SearchResult], size: int) -> None:
         print(f"  recouvrement top-{size} {results[0].engine}/{r.engine} : {common}/{size}")
 
 
+def _check(backends, index: str, source: str = None) -> int:
+    """Affiche le contrôle d'identité ; code de sortie 1 en cas d'écart."""
+    from .check import diff_ids
+    sets = {}
+    if source:
+        from shared.indexer.elasticsearch_indexer import iter_docs
+        sets[f"source {source}"] = {d.get("id") for d in iter_docs(source, 0)}
+    seen = set()
+    for b in backends:  # solr et solr-chunks lisent le même core : un seul contrôle
+        key = "solr" if b.name.startswith("solr") else b.name
+        if key not in seen:
+            seen.add(key)
+            sets[key] = b.ids(index)
+    rows = diff_ids(sets)
+    print(f"Contrôle d'identité de {index} (référence : {rows[0]['name']})")
+    for r in rows:
+        state = "référence" if r["reference"] else ("identique" if r["ok"] else
+                f"{len(r['missing'])} manquant(s), {len(r['extra'])} en trop")
+        print(f"  {r['name']:<45} {r['count']:>8} documents  {state}")
+        for label, ids in (("manquants", r["missing"]), ("en trop", r["extra"])):
+            if ids:
+                print(f"      {label} (10 premiers) : {', '.join(ids[:10])}")
+    return 0 if all(r["ok"] for r in rows) else 1
+
+
 def main(argv=None) -> None:
     p = argparse.ArgumentParser(prog="search-proxy", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -72,6 +98,11 @@ def main(argv=None) -> None:
     s.add_argument("--index", required=True, help="ex. crawl-semantic-m3-fr-elastic-blog-fr")
     s.add_argument("--max-docs", type=int, default=0)
     s.add_argument("--batch-size", type=int, default=20)
+
+    s = sub.add_parser("check", help="mêmes documents dans chaque moteur (et dans le dossier source) ?")
+    s.add_argument("--engine", type=_engines, required=True)
+    s.add_argument("--index", required=True)
+    s.add_argument("--input", help="dossier source (référence) ; sinon le 1er moteur")
 
     for name in ("query", "compare"):
         s = sub.add_parser(name)
@@ -98,6 +129,8 @@ def main(argv=None) -> None:
             print(f"[{b.name}] ingestion de {args.input} → {args.index}")
             n = b.ingest(iter_docs(args.input, args.max_docs), args.index, args.batch_size)
             print(f"[{b.name}] {n} documents")
+    elif args.cmd == "check":
+        sys.exit(_check(backends, args.index, args.input))
     elif args.cmd == "query":
         for b in backends:
             _print_result(b.search(args.mode, args.query, args.lang, args.index, args.size))

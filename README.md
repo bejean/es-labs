@@ -45,7 +45,10 @@ Prototypes retrieval over the same crawled corpus (bilingual EN/FR):
   **`/compare` page** of the search UI (approaches of one engine, or engines for
   one approach, optional rerank with a tunable window, author / section / year
   preselection, per-search debug, RAG on each result list) backed by the
-  `/api/proxy/*` routes of `search_api`. See
+  `/api/proxy/*` routes of `search_api`. Reference corpora, identical in the
+  four engines (checked by `search-proxy check`): `elastic-blog-fr`,
+  `franceinfo-fr-2026-11` (84,908 articles) and `rfi-en-2026-11` (RFI
+  English, 96,945 articles), indices `crawl-semantic-m3-{lang}-<corpus>`. See
   [`docs/specs-search-multi-backend.md`](docs/specs-search-multi-backend.md).
 
 **What the two perimeters share:**
@@ -222,7 +225,8 @@ ElasticStack_ia/labs/
 │   │
 │   └── search_proxy/                    # Family: multi-engine (ES / OpenSearch / Solr) test tool
 │       ├── backends/                    # SearchBackend interface + es / os / solr adapters (native features + declared fallbacks)
-│       ├── cli.py                       # python -m themes.search_proxy setup|ingest|query|compare
+│       ├── cli.py                       # python -m themes.search_proxy setup|ingest|query|compare|check
+│       ├── check.py                     # diff_ids: same document ids in every engine and in the source folder (check)
 │       ├── rag.py                       # build_passages: RAG passages read through backend.fetch
 │       ├── tests/                       # pytest without engines: python -m pytest themes/search_proxy/tests
 │       └── poc/                         # poc-solr.sh, poc-opensearch.sh (lot 1, PASS/FAIL), knn-recall-solr.py (rappel kNN vs exact)
@@ -505,7 +509,7 @@ The base NER class (`themes/enrichment/ner/modules/nlp_ner/base_nlp_ner.py`) app
 ## Documentation
 
 - [`docs/specs-plan-prototype-blog-search.md`](docs/specs-plan-prototype-blog-search.md) — Semantic search prototype: specs + implementation plan + live status
-- [`docs/specs-search-multi-backend.md`](docs/specs-search-multi-backend.md) — Multi-engine (Elasticsearch / OpenSearch / Solr) vector search & RAG test tool `search_proxy`: study, native capability matrix, usage, POC and comparison results (lots 2 to 4 and 7 done)
+- [`docs/specs-search-multi-backend.md`](docs/specs-search-multi-backend.md) — Multi-engine (Elasticsearch / OpenSearch / Solr) vector search & RAG test tool `search_proxy`: study, native capability matrix, usage, POC and comparison results (lots 2 to 4, 6 and 7 done)
 - [`docs/search-proxy-ecarts-moteurs.md`](docs/search-proxy-ecarts-moteurs.md) — Behaviour gaps between Elasticsearch, OpenSearch and Solr found by `search_proxy`: causes, workarounds tried, impossibilities (base for the final synthesis / blog post)
 - [`docs/journal-etude-comparative.md`](docs/journal-etude-comparative.md) — Dated chronology of the comparative study: one line + link per engine gap (detailed in the gaps doc above), full entries for infra / tooling problems and their fix
 - [`docs/archives/`](docs/archives/README.md) — Archived documents (no longer describing the project), each with the reason and its replacement

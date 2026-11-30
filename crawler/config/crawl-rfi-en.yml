@@ -1,0 +1,95 @@
+# RFI English — source anglaise du corpus de référence (lot 6,
+# docs/specs-search-multi-backend.md §4.4). Radio publique internationale
+# (France Médias Monde), ligne éditoriale proche de franceinfo ; robots.txt ouvert.
+# Podcasts, vidéos et contenus sponsorisés exclus (hors des rubriques autorisées).
+domains:
+  - url: https://www.rfi.fr
+    seed_urls:
+      - https://www.rfi.fr/en/international/
+      - https://www.rfi.fr/en/france/
+      - https://www.rfi.fr/en/africa/
+      - https://www.rfi.fr/en/culture/
+      - https://www.rfi.fr/en/sport/
+      - https://www.rfi.fr/en/environment/
+      - https://www.rfi.fr/en/science-technology/
+      - https://www.rfi.fr/en/business/
+    crawl_rules:
+      - policy: allow
+        type: begins
+        pattern: /en/international
+      - policy: allow
+        type: begins
+        pattern: /en/france
+      - policy: allow
+        type: begins
+        pattern: /en/africa
+      - policy: allow
+        type: begins
+        pattern: /en/culture
+      - policy: allow
+        type: begins
+        pattern: /en/sport
+      - policy: allow
+        type: begins
+        pattern: /en/environment
+      - policy: allow
+        type: begins
+        pattern: /en/science-technology
+      - policy: allow
+        type: begins
+        pattern: /en/business
+      - policy: deny
+        type: regex
+        pattern: .*
+
+    extraction_rulesets:
+      - url_filters:
+          - type: begins
+            pattern: /en/international
+          - type: begins
+            pattern: /en/france
+          - type: begins
+            pattern: /en/africa
+          - type: begins
+            pattern: /en/culture
+          - type: begins
+            pattern: /en/sport
+          - type: begins
+            pattern: /en/environment
+          - type: begins
+            pattern: /en/science-technology
+          - type: begins
+            pattern: /en/business
+        rules:
+          - action: extract
+            field_name: publication_date
+            selector: ".m-pub-dates__date time"
+            join_as: string
+            source: html
+          - action: extract
+            field_name: author
+            selector: ".t-content__authors a"
+            join_as: array
+            source: html
+          - action: extract
+            field_name: article
+            selector: ".t-content__chapo, .t-content__body"
+            join_as: string
+            source: html
+
+output_sink: file
+full_html_extraction_enabled: false
+
+# Corpus de référence daté : dossier figé, ingéré à l'identique dans ES, OpenSearch et Solr.
+output_dir: /output/rfi-en-2026-11
+
+max_crawl_depth: 3
+
+max_title_size: 500
+max_body_size: 5_242_880 # 5 megabytes
+max_keywords_size: 512
+max_description_size: 512
+max_indexed_links_count: 5
+max_headings_count: 5
+
+url_queue_size_limit: 1000000

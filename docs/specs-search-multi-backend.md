@@ -1,9 +1,11 @@
 # Outil de test recherche vectorielle / sémantique / RAG multi-moteurs (`search_proxy`)
 
-> Statut : **lot 7 fait**, 2026-11-30 (`/compare` enrichi : présélection,
-> fenêtre de rerank, debug, §4.5, §5.5) ; **lots 6, 5 et 8 planifiés**, dans
-> cet ordre (corpus de référence §4.4, évaluation §4.6, CLI `rag` §4.7),
-> non commencés. Lot 4 (2026-11-29) : page `/compare` de l'UI de recherche
+> Statut : **lot 6 fait**, 2026-11-30 (corpus de référence franceinfo et
+> RFI English identique dans les quatre moteurs, `search-proxy check`, §4.4,
+> §5.6 ; ancien index franceinfo supprimé) ; **lot 7
+> fait**, 2026-11-30 (`/compare` enrichi : présélection, fenêtre de rerank,
+> debug, §4.5, §5.5) ; **lots 5 et 8 planifiés**, dans cet ordre
+> (évaluation §4.6, CLI `rag` §4.7), non commencés. Lot 4 (2026-11-29) : page `/compare` de l'UI de recherche
 > (approches d'un moteur ou moteurs pour une approche, rerank en option, RAG
 > par colonne), API `/api/proxy/*`, mode `semantic_rerank` (§4.3, §5.4).
 > Lot 3 : adaptateur Solr 10.1 en deux variantes,
@@ -301,12 +303,12 @@ dans l'UI, pas un RAG multi-moteurs en CLI. Décisions : router monté dans le
   CLI `rag`, devenue le lot 8 (§4.7) ; correspondance sémantique : voir
   [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md).
 
-### 4.4 Lot 6 (planifié, non commencé) : corpus de référence
+### 4.4 Lot 6 (fait le 2026-11-30) : corpus de référence
 
 Objectif (demande du 2026-11-29) : disposer d'un corpus à jour, plus
 complet et **strictement identique** dans les trois moteurs, en français et
-en anglais. Le lancement est différé : seuls les choix et les étapes sont
-consignés ici.
+en anglais. Choix faits le 2026-11-29, réalisation le 2026-11-30 ;
+résultats au §5.6.
 
 **Choix faits (2026-11-29)**
 
@@ -342,7 +344,7 @@ consignés ici.
 - **Numérotation** : lot 6, le numéro 5 désignant déjà l'évaluation (hors
   périmètre).
 
-**Étapes à réaliser**
+**Étapes** (toutes réalisées)
 
 1. **Configurations de crawl** : mettre à jour
    `crawler/config/crawl-france-info-fr.yml` (URL de départ, règles de
@@ -502,16 +504,16 @@ son affichage ; `build_passages` est déjà prêt et testé.
 | 3 | Adaptateur Solr 10.1 (+ fallbacks déclarés) | **fait** (2026-11-27), §4.2 et §5.3 |
 | 4 | UI de comparaison multi-moteurs (`/compare`), mode `semantic_rerank`, RAG par liste de résultats | **fait** (2026-11-29), §4.3 et §5.4 ; la sous-commande CLI `rag` est devenue le lot 8 |
 | 7 | `/compare` enrichi : présélection auteur / rubrique / année, rerank paramétrable (fenêtre et top n), debug par recherche | **fait** (2026-11-30), §4.5 et §5.5 ; champ rubrique Solr rempli à la réingestion du lot 6 |
-| 6 | Corpus de référence identique dans les trois moteurs : franceinfo recrawlé et élargi, RFI English, contrôle `search-proxy check` | **planifié, prochain** (choix du 2026-11-29), §4.4 |
-| 5 | Évaluation quantitative (qrels, nDCG@10, rappel@k) | **planifié, 3ᵉ**, contenu à définir (réintégré le 2026-11-30), §4.6 |
+| 6 | Corpus de référence identique dans les trois moteurs : franceinfo recrawlé et élargi, RFI English, contrôle `search-proxy check` | **fait** (2026-11-30), §4.4 et §5.6 ; ancien index franceinfo supprimé |
+| 5 | Évaluation quantitative (qrels, nDCG@10, rappel@k) | **planifié, prochain**, contenu à définir (réintégré le 2026-11-30), §4.6 |
 | 8 | Sous-commande CLI `rag` : réponses RAG des moteurs comparées en lot | **planifié, 4ᵉ** (2026-11-30), §4.7 |
 
 Les lots restants sont listés dans leur **ordre de réalisation** (décidé le
 2026-11-30) : 7, 6, 5, 8. Les numéros sont conservés pour les références
 existantes.
 
-**Prochaine étape :** lot 6 (§4.4), puis 5 et 8 ; lancement différé à la
-demande de l'utilisateur. Les pistes encore en attente (phase
+**Prochaine étape :** lot 5 (§4.6), puis 8 ; lancement à la demande de
+l'utilisateur. Les pistes encore en attente (phase
 d'optimisation, rappel kNN) sont dans [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md).
 
 ### 5.1 Résultats du lot 1 (POC)
@@ -710,6 +712,61 @@ Index `crawl-semantic-m3-fr-franceinfo-fr` (74 356 articles), via
 - **Non-régression** : page `/` (6 modes, facettes, filtre année, debug),
   CLI `compare` (`hybrid_rerank`, top 5 ES/OS/Solr 5/5), tests pytest
   (13).
+
+### 5.6 Résultats du lot 6
+
+Crawl et post-traitement du 2026-11-30 (Elastic Open Crawler 1.0.0,
+limite de 100 000 URL par site atteinte pour les deux sites) :
+
+| | franceinfo (`franceinfo-fr-2026-11`) | RFI English (`rfi-en-2026-11`) |
+|---|---|---|
+| Durée du crawl | 3 h 22 | 2 h 56 |
+| Pages écrites | 96 238 (+ 161 perdues, nom de fichier trop long) | 96 953 |
+| Articles retenus (`data/output-clean/`) | **84 908** | **96 945** |
+| Écartées faute de corps | 11 330 (listes, pages vidéo sans `.c-body`) | 8 |
+| Sans auteur | 63 | 73 766 (76 %) |
+| Années | 2022 à 2026 : 99 % (2026 : 34 450) | 2021 à 2026 : 81 % ; 2010 à 2020 : 19 % |
+| Rubriques | 12, de monde (17 810) à sciences (710) | sports 42 304, international-news 23 889, france 10 888, africa 7 876, business-and-tech 6 354, international 2 840, culture 1 949, environment 553, sans rubrique 240 |
+
+Le corpus RFI est déséquilibré (44 % de sport) et peu signé ; la
+comparaison entre moteurs n'en souffre pas, les quatre recevant les mêmes
+documents. Problèmes rencontrés et corrections : journal de l'étude
+(`journal-etude-comparative.md`, entrées infra du 2026-11-30 : nom de
+fichier trop long, elastic/crawler#579 ; post-traitement).
+
+**Ingestion** (`search-proxy ingest`, lots de 5 pour l'ES et OpenSearch,
+10 pour Solr, TEI sur le GPU de laumou, trois moteurs en parallèle) :
+de 1 h 30 à 2 h pour l'ES et OpenSearch par corpus, de 4 à 5 h pour Solr
+(vectorisation des chunks en plus). Aucune erreur. Ordres de grandeur :
+les ingestions se partageaient le GPU de TEI.
+
+**Contrôle d'identité** (`check --engine es,os,solr,solr-chunks --input
+…`) : **identique** dans les quatre moteurs et avec la source, pour les
+deux index (84 908 et 96 945 id). Les facettes de `/compare` (50 auteurs,
+12 rubriques, 16 années pour franceinfo) sont identiques dans les trois
+moteurs ; la rubrique est désormais remplie dans Solr.
+
+**Index et segments** après ingestion, sans fusion forcée (1 shard) :
+
+| Index | Moteur | Documents Lucene (articles + chunks) | Segments | Taille |
+|---|---|---|---|---|
+| franceinfo | ES | 232 565 | 17 | 660 Mo |
+| franceinfo | OpenSearch | 230 590 | 24 | 1,6 Go |
+| franceinfo | Solr | 233 325 | 18 | 2,7 Go |
+| RFI | ES | 359 100 | 25 | 1 024 Mo |
+| RFI | OpenSearch | 352 640 | 24 | 2,8 Go |
+| RFI | Solr | 357 309 | 15 | 4,1 Go |
+
+Les écarts de taille et de nombre de chunks sont analysés dans les écarts
+§5 (découpage) et §6 (quantification). Le nombre de segments compte pour
+la recherche sémantique (écarts §7) : les mesures des lots suivants
+doivent relever l'état des segments au moment de la mesure.
+
+**Ancien corpus** : l'index `crawl-semantic-m3-fr-franceinfo-fr` (74 356
+articles de juin 2026), sur lequel portent les résultats des lots 4 et 7
+(§5.4, §5.5), a été supprimé des trois moteurs le 2026-11-30, après le
+contrôle et sur accord. Son corpus source `data/output-clean/franceinfo-fr`
+reste sur disque.
 
 ## 6. Vérification prévue
 
