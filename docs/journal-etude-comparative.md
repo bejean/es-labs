@@ -38,6 +38,19 @@ complète ci-dessous).
 
 | Date | Lot | Sujet | Type | Où |
 |---|---|---|---|---|
+| 2026-11-30 | — | Littérature citée pour chaque écart (§1 à §22) et chaque entrée infra ; corrections listées ci-dessous | écart | [écarts](search-proxy-ecarts-moteurs.md) |
+| 2026-11-30 | — | Facettes OpenSearch : cause établie (recherche concurrente, `shard_size` appliqué par slice, défaut depuis 3.0) | écart | [écarts §19](search-proxy-ecarts-moteurs.md#19-facettes--comptes-terms-approximatifs-dans-opensearch) |
+| 2026-11-30 | — | Licence ES : `rrf`, `text_similarity_reranker` et inférence tierce exigent Enterprise (grille officielle), pas Platinum | écart | [écarts §18](search-proxy-ecarts-moteurs.md#18-licence-elasticsearch) |
+| 2026-11-30 | — | Solr 10.1 a un paramètre de fenêtre RRF (`shards.rows`, SOLR-18290), non essayé | écart | [écarts §8](search-proxy-ecarts-moteurs.md#8-hybride--fenêtre-de-fusion-rrf) |
+| 2026-11-30 | — | Erreur 400 du reranker ES sans candidat corrigée en 9.4.5 (elastic/elasticsearch#155099) | écart | [écarts §21](search-proxy-ecarts-moteurs.md#21-filtres--pré-filtrage-de-la-recherche-vectorielle) |
+| 2026-11-30 | — | HNSW : fusion des graphes guidée depuis Lucene 10.2 (GITHUB#14331) ; `efSearchScaleFactor` dans Solr 10 ; aucune source sur la baisse de rappel après fusion | écart | [écarts §7](search-proxy-ecarts-moteurs.md#7-sémantique--hnsw-approximatif-et-segmentation-de-lindex-lucene) |
+| 2026-11-30 | — | Découpage : vecteurs multivalués dans Solr 10.1 (SOLR-18074), découpage par phrase partiel dans OpenSearch (`delimiter`) | écart | [écarts §5](search-proxy-ecarts-moteurs.md#5-sémantique--découpage-en-chunks) |
+| 2026-11-30 | — | Corrections factuelles : limite TEI de 32 entrées (64 = réglage local), `TEI_MAX_BATCH_TOKENS` déjà corrigé, échappement `\"` en Painless, cause du model store Solr en mémoire, EIS accessible en licence d'essai | écart | [écarts §13](search-proxy-ecarts-moteurs.md#13-ingestion--coût-des-appels-dinférence), [§15](search-proxy-ecarts-moteurs.md#15-configuration--connecteurs-opensearch), [§16](search-proxy-ecarts-moteurs.md#16-configuration--solr-et-le-module-language-models), [§12](search-proxy-ecarts-moteurs.md#12-rerank--latence-de-les) |
+| 2026-11-30 | — | Tests Python : cause corrigée (client absent, pas de masquage par le dossier du projet, PEP 420) ; date de la 1.1.0 d'Open Crawler corrigée | infra | [tests](#2026-11-30--tests-python-impossibles-sur-le-poste), [crawler](#2026-11-30--crawler--pages-perdues-sur-nom-de-fichier-trop-long) |
+| 2026-11-30 | 6 | Taille des index pour un même corpus : ES 660 Mo, OpenSearch 1,6 Go, Solr 2,7 Go (franceinfo) | écart | [écarts §6](search-proxy-ecarts-moteurs.md#6-sémantique--quantification-des-vecteurs) |
+| 2026-11-30 | 6 | Post-traitement du crawl : dernier lot partiel écrasant le dernier lot complet (10 documents perdus par corpus) ; articles RFI sans rubrique dans l'URL | infra | [ci-dessous](#2026-11-30--post-traitement--documents-perdus-et-rubriques-rfi-erronées) |
+| 2026-11-30 | 6 | Crawler : pages perdues quand le nom de fichier dépasse 255 octets (bug de troncature d'Open Crawler 1.0.0) ; correctif prévu pour les prochains crawls | infra | [ci-dessous](#2026-11-30--crawler--pages-perdues-sur-nom-de-fichier-trop-long) |
+| 2026-11-30 | — | Score RRF faux dans Solr : bug amont identifié (SOLR-18676, correctif non publié) | écart | [écarts §9](search-proxy-ecarts-moteurs.md#9-hybride--score-rrf-faux-dans-solr) |
 | 2026-11-30 | 7 | Pagination d'un classement kNN, hybride ou reranké : mécanismes natifs divergents ; liste figée paginée dans l'UI | écart | [écarts §22](search-proxy-ecarts-moteurs.md#22-pagination--paginer-un-classement-knn-hybride-ou-reranké) |
 | 2026-11-30 | 7 | ES : la requête `semantic` limite le kNN au `size` de la requête (rerank et RRF privés de candidats) ; passage à `knn` | écart | [écarts §20](search-proxy-ecarts-moteurs.md#20-sémantique--fenêtre-réelle-de-la-jambe-sémantique-dans-les) |
 | 2026-11-30 | 7 | Pré-filtrage de la recherche vectorielle : syntaxe et pièges par moteur ; défaut ES du reranker sans candidat | écart | [écarts §21](search-proxy-ecarts-moteurs.md#21-filtres--pré-filtrage-de-la-recherche-vectorielle) |
@@ -74,6 +87,82 @@ Modèle :
 - **Implémentation** : fichiers, cibles make, réglages.
 ```
 
+### 2026-11-30 — Post-traitement : documents perdus et rubriques RFI erronées
+- **Constat** : au post-traitement du lot 6, le nombre de documents relus
+  dans `data/output-clean/` était inférieur de 10 au nombre « Accepted »
+  annoncé, pour chacun des deux corpus. Par ailleurs, 241 documents RFI
+  avaient pour rubrique (`url_path_dir1`) le titre de l'article.
+- **Cause** (vérifiée) :
+  - le dernier lot partiel était écrit sous le numéro du dernier lot
+    complet (`output_count` non incrémenté) et l'écrasait. Bug ancien :
+    tous les corpus post-traités jusqu'ici ont perdu un lot complet ;
+  - RFI publie quelques articles directement sous `/en/<titre>`, sans
+    rubrique ; après retrait du préfixe de langue, le titre devenait la
+    rubrique.
+- **Résolution** : dernier lot écrit sous `output_count + 1` ; une URL
+  `/en/<titre>` n'a plus de rubrique (240 documents RFI sans
+  `url_path_dir1`). Les deux corpus du lot 6 ont été post-traités de
+  nouveau : 84 908 documents franceinfo et 96 945 RFI, tous relus, ids
+  uniques. Les anciens corpus (`elastic-blog`, `franceinfo` de 2025) ne
+  sont pas repris.
+- **Implémentation** : `shared/post_process/crawler_post_process.py`
+  (`main`, `strip_lang_prefix`).
+- **Sources** (recherche du 2026-11-30) : sans objet pour le lot écrasé
+  (bug du code du projet). Aucune littérature trouvée sur les URL RFI
+  `/en/<titre>` sans rubrique ; le site refuse les accès automatisés (403),
+  le constat repose sur les données du crawl.
+
+### 2026-11-30 — Crawler : pages perdues sur nom de fichier trop long
+- **Constat** : pendant le crawl franceinfo du lot 6, 161 pages sur
+  96 399 à écrire (0,17 %) n'ont pas été écrites : « Unexpected exception
+  while sending crawl results to the output sink: File name too long ».
+  Aucune perte côté RFI (URL plus courtes). Le crawl continue malgré
+  l'erreur.
+- **Cause** (vérifiée dans l'image `docker.elastic.co/integrations/crawler:1.0.0`,
+  `/home/app/lib/crawler/output_sink/file.rb`, `generate_filename_from_url`) :
+  le nom est dérivé de l'URL et tronqué au-delà de 255 caractères, mais
+  **avant** l'ajout de `.json`. Un nom de base de 251 à 255 caractères
+  n'est pas tronqué et dépasse la limite ext4 de 255 octets une fois
+  l'extension ajoutée (exemple : 259). Les noms plus longs sont tronqués
+  correctement.
+- **Résolution** : perte acceptée pour le corpus du lot 6 (décision du
+  2026-11-30) ; l'identité entre moteurs n'est pas touchée, le corpus de
+  référence étant l'ensemble des fichiers écrits. Les noms de fichiers perdus
+  sont extraits des logs dans `data/output/franceinfo-fr-2026-11.lost-files.txt`.
+- **Correctif prévu pour les prochains crawls** (non implémenté) :
+  - `crawler/patches/output_sink/file.rb` : copie du fichier de l'image
+    avec le seuil ramené à 250 caractères (nom de base, extension en sus),
+    montée en lecture seule par `crawler/crawl.sh`
+    (`-v …/file.rb:/home/app/lib/crawler/output_sink/file.rb:ro`) ;
+    à revérifier à chaque montée de version de l'image.
+  - Amont (vérifié le 2026-11-30) : le code fautif vient de la PR
+    [elastic/crawler#311](https://github.com/elastic/crawler/pull/311)
+    (« File sink generates human-readable filenames », fusionnée le
+    2025-06-09 ; « Implemented truncation if filenames are over 256
+    characters ») ; il est inchangé dans la version 1.1.0 (release GitHub
+    créée le 2026-09-21, publiée le 2026-11-26) et sur `main`
+    ([file.rb](https://github.com/elastic/crawler/blob/main/lib/crawler/output_sink/file.rb) :
+    `if filename.length > 255`, l'extension n'est réservée que dans la
+    branche tronquée). Aucune issue ni discussion sur discuss.elastic.co ne
+    le signalait : signalé le 2026-11-30 par
+    [elastic/crawler#579](https://github.com/elastic/crawler/issues/579)
+    (ouverte, label `bug`, « Backlog », sans réponse ni PR au 2026-11-30).
+    Limite ext4 : « file names cannot be longer than 255 bytes »
+    ([doc du noyau](https://www.kernel.org/doc/html/latest/filesystems/ext4/directory.html)).
+    PR de correction envisagée (fork, correctif et specs). Le passage à
+    1.1.0 ne corrige donc pas ce point ; s'il est fait, le patch monté
+    s'applique à l'identique.
+  - Dans le même lot : `crawl.sh` lance `docker run -it`, qui échoue sans
+    terminal (lancement par Claude ou en tâche de fond) ; passer `-it`
+    seulement si `[ -t 0 ]`. Pour le lot 6, contourné par un
+    `docker run -d` direct avec les mêmes montages. Le message « the input
+    device is not a TTY » n'est pas dans la
+    [doc de `docker run`](https://docs.docker.com/reference/cli/docker/container/run/)
+    (qui décrit `-i` et `-t`) mais est largement rapporté, avec le même
+    remède (retirer `-t` hors terminal) :
+    [Baeldung](https://www.baeldung.com/linux/docker-run-interactive-tty-options),
+    [forum Let's Encrypt](https://community.letsencrypt.org/t/fixed-crontab-renewal-with-docker-container/211014/1).
+
 ### 2026-11-30 — Réglages GPU choisis selon la carte de l'hôte
 - **Constat** : l'image TEI GPU, la taille de lot TEI et le mode tout-GPU
   dépendent de la carte (8 Go Turing sur le poste, 16 Go Blackwell sur
@@ -89,11 +178,20 @@ Modèle :
   `cc12.0-16g.env` ; `llamacpp/Makefile` (`GPU_DETECTED`, `GPU_PROFILE`,
   `--env-file <profil> --env-file .env`, cibles `gpu-info` et
   `gpu-profile-check`) ; `llamacpp/.env.example`, `llamacpp/README.md`.
+- **Sources** (2026-11-30) : TEI publie une image par architecture
+  ([Supported models](https://huggingface.co/docs/text-embeddings-inference/supported_models) :
+  `turing-*` et `120-*` « Blackwell 12.0 (GeForce RTX 50X0) », toutes deux
+  « experimental » ; version courante 1.10, le projet est en 1.9) ;
+  correspondance architecture → `runtime_compute_cap` (75, 120) dans
+  [Custom container](https://huggingface.co/docs/text-embeddings-inference/custom_container).
+  `nvidia-smi --query-gpu=name,compute_cap --format=csv` est l'exemple du
+  [CUDA Programming Guide](https://docs.nvidia.com/cuda/cuda-programming-guide/05-appendices/compute-capabilities.html).
 
 ### 2026-11-30 — Stack IA réduite à llama.cpp
 - **Constat** : la stack IA proposait trois moteurs de génération exclusifs
   (profils `ollama`, `vllm`, `llamacpp`). Seul llama.cpp servait le RAG
-  (gemma-3-4b) ; ollama n'est qu'une surcouche de llama.cpp ; vLLM ne tient
+  (gemma-3-4b) ; ollama s'appuie sur llama.cpp et ggml (source llama.cpp
+  épinglée et patchée, plus un moteur Go natif sur ggml) ; vLLM ne tient
   ni sur la carte de 8 Go du poste ni de façon utile sur les 16 Go de laumou.
 - **Résolution** : ollama et vLLM retirés de la stack et du code RAG
   (sélecteur de serveurs : llama.cpp + API distantes) ; dossier `ollama/`
@@ -109,12 +207,28 @@ Modèle :
   `Makefile`, `docker-compose.yml`, `.env.example` racine. Volumes
   `eslabs-ollama-models`, `eslabs-open-webui-{ollama,vllm}-data`,
   `eslabs-vllm-{models,hf-cache}` laissés en place, à supprimer à la main.
+- **Sources** (2026-11-30) : README d'ollama, section « Supported
+  backends », et `llama/README.md` (« `LLAMA_CPP_VERSION` pins Ollama's
+  llama.cpp source ») dans [ollama/ollama](https://github.com/ollama/ollama) ;
+  vLLM réserve par défaut 0,92 de la VRAM (`--gpu-memory-utilization`,
+  [engine args](https://docs.vllm.ai/en/latest/configuration/engine_args.html)).
+  Aucune mesure publiée trouvée pour vLLM sur 8 ou 16 Go.
 
 ### 2026-11-30 — Tests Python impossibles sur le poste
 - **Constat** : `python3 -m venv` échoue (`ensurepip` absent, paquet
   `python3.13-venv` non installé) ; lancé depuis la racine du dépôt,
   `import elasticsearch` trouve le dossier `elasticsearch/` du projet
-  (paquet d'espace de noms) au lieu du client Python.
+  (paquet d'espace de noms), et non un client Python.
+- **Cause** (corrigée le 2026-11-30 d'après PEP 420) : le client
+  `elasticsearch` n'est pas installé dans le Python du poste (ni venv, ni
+  `pip`). Un dossier sans `__init__.py` ne masque pas un paquet installé :
+  [PEP 420](https://peps.python.org/pep-0420/) poursuit le parcours de
+  `sys.path` et ne crée le paquet d'espace de noms que si rien d'autre
+  n'est trouvé. Le dossier du projet n'est donc retenu que faute de client
+  (depuis un autre dossier : `ModuleNotFoundError`). `ensurepip` est
+  désactivé par Debian pour le Python système
+  ([patch `ensurepip-disabled`](https://sources.debian.org/src/python3.13/3.13.7-1/debian/patches/ensurepip-disabled.diff)) ;
+  remède documenté : paquet `python3.X-venv`.
 - **Résolution** : tests pytest et appels Python lancés dans le conteneur
   `search_api` (dépôt monté dans `/app`, dépendances installées) ; `pytest`
   y est installé à la main (`pip install pytest`), perdu à la recréation du
@@ -134,6 +248,13 @@ Modèle :
   le push écraserait.
 - **Implémentation** : `llamacpp/Makefile` (`push-to-remote --exclude=.env`,
   cible `diff-remote` ; rsync marque un envoi par `<`).
+- **Sources** (2026-11-30) : aucune issue GitHub de
+  `huggingface/text-embeddings-inference` sur « compute cap 120 » ; même
+  message avec d'autres valeurs (« Runtime compute cap 89 is not compatible
+  with compile time compute cap 75 ») sur le
+  [forum Hugging Face](https://discuss.huggingface.co/t/thenlper-gte-large-model-not-initializing-on-hugging-face-endpoints/134920)
+  (2025-01-08, sans réponse). Cause conforme à la doc TEI (une image par
+  compute capability, voir l'entrée « Réglages GPU » du 2026-11-30).
 
 ### 2026-11-29 — Mode tout-GPU llama.cpp + TEI sur 16 Go
 - **Constat** : sur laumou, alterner mode indexation (TEI sur GPU) et mode
@@ -145,6 +266,16 @@ Modèle :
 - **Implémentation** : `llamacpp/Makefile`,
   `llamacpp/docker-compose.embed-gpu.yml` (bloc GPU `tei-rerank`),
   `llamacpp/.env.example`, `llamacpp/README.md`.
+- **Sources** (2026-11-30) : `--max-batch-tokens` vaut 16 384 par défaut,
+  et TEI « cannot infer this number automatically » : l'empreinte mémoire
+  dépend du modèle
+  ([CLI arguments](https://huggingface.co/docs/text-embeddings-inference/cli_arguments)).
+  [huggingface/text-embeddings-inference#760](https://github.com/huggingface/text-embeddings-inference/issues/760)
+  (fermée le 2026-11-05 par la PR #953, jalon v1.10.0) : en 1.9, la
+  mémoire est réservée au démarrage en proportion de `--max-batch-tokens`
+  (OOM rapportés sur T4 et CPU). Le plafond de 65 536 (4 × le défaut) reste
+  à vérifier en 1.9 à côté de llama.cpp. Aucune doc trouvée sur le partage
+  d'un GPU entre TEI et llama.cpp.
 
 ### 2026-11-29 — Modèle llama.cpp introuvable, téléchargement en faux succès
 - **Constat** : « model file not found » au démarrage de llama.cpp ;
@@ -156,6 +287,12 @@ Modèle :
   script.
 - **Implémentation** : `llamacpp/scripts/download-llamacpp.sh`
   (`set -euo pipefail`), `.env`.
+- **Sources** (2026-11-30) : [ggml-org/gemma-3-4b-it-GGUF](https://huggingface.co/ggml-org/gemma-3-4b-it-GGUF)
+  existe (Q4_K_M 2,49 Go) ; `Gemma3/gemma-3-4b-it-Q4_K_M` répond 401 à
+  l'API Hugging Face (réponse donnée pour un dépôt inexistant ou privé).
+  Options du shebang ignorées par `sh script` / `bash script` : « In this
+  case `-e` on the shebang is ignored »
+  ([Debian initramfs-tools !146](https://salsa.debian.org/kernel-team/initramfs-tools/-/merge_requests/146)).
 
 ### 2026-11-29 — Fallbacks Solr de `search_api` dirigés vers le TEI local
 - **Constat** : avec l'inférence basculée sur laumou, le rerank et
@@ -165,3 +302,4 @@ Modèle :
   et les connecteurs OpenSearch.
 - **Implémentation** : `docker-compose.yml`, service `search_api` :
   `TEI_EMBED_URL` / `TEI_RERANK_URL` = `http://infer-host:809x`.
+- **Sources** : sans objet (configuration propre au projet).

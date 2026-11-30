@@ -49,6 +49,12 @@ Chaque information n'est écrite qu'à un seul endroit, sans doublon :
 - **problème hors moteurs** (infra, outillage, environnement) : entrée
   complète uniquement dans le journal.
 
+Pour chaque point consigné, chercher la littérature existante
+(documentation officielle, blogs, forums, tickets JIRA et GitHub) et citer
+les sources dans l'entrée, avec leur état à la date de recherche (ticket
+ouvert, PR non fusionnée, version corrigée). Si rien n'est trouvé, le
+dire explicitement dans l'entrée.
+
 ## Accès aux services des stacks docker
 
 - Pour acceder à un service, tu dois passer par le host docker host.docker.internal
