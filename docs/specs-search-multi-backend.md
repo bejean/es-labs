@@ -457,7 +457,10 @@ réalisation, après les lots 7 et 6) ; il était hors périmètre depuis
 l'étude. Objectif : chiffrer la comparaison entre moteurs et entre
 approches (nDCG@10, rappel@k), qui reste qualitative sans jugements de
 pertinence. Il s'appuie sur le corpus figé du lot 6. Contenu à définir au
-lancement : jeu de requêtes (`docs/queries-test.txt` à étendre, FR et EN),
+lancement : jeu de requêtes (`docs/queries-test.txt` à étendre, FR et EN ;
+point de départ : [`tests/requetes-test-semantique.md`](tests/requetes-test-semantique.md),
+requêtes au vocabulaire disjoint des documents attendus, pensées pour un
+corpus de presse de 75 000 articles),
 mode de constitution des jugements (qrels), métriques, outil (sous-commande
 CLI ou script). Distinct de la mesure du rappel kNN face à une recherche
 exhaustive (fidélité de l'ANN, pas pertinence), toujours en attente dans

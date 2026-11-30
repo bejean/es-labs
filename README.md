@@ -242,7 +242,7 @@ ElasticStack_ia/labs/
 ├── solr/                                # search_proxy : configset search-proxy (Solr 10.1) + model store bge-m3
 ├── elastic-start-local/                 # Standalone ES/Kibana stack (kept for reference)
 ├── data/                                # Input / processed data (gitignored)
-├── docs/                                # Architecture references and illustrations
+├── docs/                                # Architecture references and illustrations (archives/ : obsolete documents)
 │
 ├── config.py                            # Centralized Python path wiring for themed modules
 ├── requirements-batch.txt               # Dependencies for batch scripts (NER + Keywords)
@@ -506,6 +506,7 @@ The base NER class (`themes/enrichment/ner/modules/nlp_ner/base_nlp_ner.py`) app
 - [`docs/specs-search-multi-backend.md`](docs/specs-search-multi-backend.md) — Multi-engine (Elasticsearch / OpenSearch / Solr) vector search & RAG test tool `search_proxy`: study, native capability matrix, usage, POC and comparison results (lots 2 to 4 and 7 done)
 - [`docs/search-proxy-ecarts-moteurs.md`](docs/search-proxy-ecarts-moteurs.md) — Behaviour gaps between Elasticsearch, OpenSearch and Solr found by `search_proxy`: causes, workarounds tried, impossibilities (base for the final synthesis / blog post)
 - [`docs/journal-etude-comparative.md`](docs/journal-etude-comparative.md) — Dated chronology of the comparative study: one line + link per engine gap (detailed in the gaps doc above), full entries for infra / tooling problems and their fix
+- [`docs/archives/`](docs/archives/README.md) — Archived documents (no longer describing the project), each with the reason and its replacement
 - [`REFERENCE_GUIDE.md`](REFERENCE_GUIDE.md) — Docker commands + functional description of pipelines
 - [`themes/enrichment/rest_api/API_DOCUMENTATION.md`](themes/enrichment/rest_api/API_DOCUMENTATION.md) — REST endpoint reference
 - [`themes/enrichment/rest_api/POSTMAN_SETUP.md`](themes/enrichment/rest_api/POSTMAN_SETUP.md) — Postman collection setup
