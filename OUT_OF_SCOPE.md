@@ -46,17 +46,8 @@ natives (cf. [`docs/specs-search-multi-backend.md`](docs/specs-search-multi-back
 - **Indexation vectorielle GPU (cuVS) sous Solr** — *écartée*.
   - Raison : cuVS ne fonctionne pas en Solr 10.1 (pas de build cuVS-lucene
     compatible Lucene 10.4) ; il faudrait rester en 10.0.x.
-- **Évaluation quantitative (qrels, nDCG@10, recall)** — *reste hors périmètre* (lot 5 de l'étude).
-  - Raison : déjà déclarée hors v1 pour le prototype ; non confirmée pour
-    `search_proxy`. Sans elle, la comparaison entre moteurs reste
-    qualitative. À réintégrer uniquement sur accord explicite.
-- **Sous-commande CLI `search-proxy rag`** (ancien lot 4 « RAG multi-moteurs ») — *repoussée* (2026-11-29).
-  - Objet : décrit dans [`docs/specs-search-multi-backend.md`](docs/specs-search-multi-backend.md) §4 (comparer en lot les réponses RAG des moteurs, version scriptable du bouton RAG de `/compare`).
-  - Contexte : plan du lot 4 abandonné au profit de la page `/compare`, qui
-    lance le RAG sur chaque liste de résultats (spec §4.3).
-  - Raison : « le RAG multimoteur n'est pas une priorité » (utilisateur).
-    `themes/search_proxy/rag.py` (`build_passages`) est réutilisable tel quel
-    pour une CLI (`--system-prompt-file docs/rag-test.txt`).
+- **Évaluation quantitative (qrels, nDCG@10, recall)** — *réintégrée* le 2026-11-30 comme lot 5, 3ᵉ dans l'ordre de réalisation ([`docs/specs-search-multi-backend.md`](docs/specs-search-multi-backend.md) §4.6).
+- **Sous-commande CLI `search-proxy rag`** — *réintégrée* le 2026-11-30 comme lot 8, 4ᵉ dans l'ordre de réalisation ([`docs/specs-search-multi-backend.md`](docs/specs-search-multi-backend.md) §4.7).
 - **Correspondance sémantique dans `/compare`** — *écartée* (2026-11-29).
   - Raison : la correspondance sémantique (`semantic_snippets`,
     `/api/mark-semantic`) est propre au prototype ES ; les autres moteurs
@@ -108,7 +99,7 @@ natives (cf. [`docs/specs-search-multi-backend.md`](docs/specs-search-multi-back
     script Solr) ou sous-commande `recall` du CLI ; résultats aux §5 et §7
     de la base des écarts.
   - Raison de l'attente : « on met cela en attente » (utilisateur). Distinct
-    de l'évaluation quantitative du lot 5 (pas de jugements de pertinence :
+    de l'évaluation quantitative du lot 5 (planifié ; pas de jugements de pertinence :
     on mesure la fidélité de l'ANN, pas la pertinence), mais à reconfirmer
     au moment de le lancer.
 
@@ -161,9 +152,9 @@ Configuration de référence : `docs/specs-plan-prototype-blog-search.md` §3
 - **Pas de mesure de pertinence** — *prérequis de la phase*.
   - Constat : sans jugements de pertinence, aucun de ces arbitrages ne peut
     être chiffré. L'évaluation quantitative (nDCG@10, rappel@k sur
-    `docs/queries-test.txt`) est hors v1 (spec §10) et hors périmètre de
-    `search_proxy` (lot 5, section précédente) : à réintégrer explicitement
-    en ouverture de la phase d'optimisation. La mesure du rappel kNN face à
+    `docs/queries-test.txt`) est hors v1 (spec §10) ; côté `search_proxy`,
+    elle est planifiée (lot 5, spec multi-moteurs §4.6) et sert de
+    prérequis à cette phase. La mesure du rappel kNN face à
     une recherche exhaustive (section précédente) ne la remplace pas : elle
     mesure la fidélité de l'ANN, pas la pertinence.
 - **Références** (relevé du 2026-11-28) — appuient `hybrid_rerank` comme

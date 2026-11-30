@@ -1,7 +1,8 @@
 # Outil de test recherche vectorielle / sémantique / RAG multi-moteurs (`search_proxy`)
 
-> Statut : **lot 4 fait**, 2026-11-29 ; **lots 6 et 7 planifiés** (corpus de
-> référence §4.4, `/compare` enrichi §4.5), non commencés — page `/compare` de l'UI de recherche
+> Statut : **lot 4 fait**, 2026-11-29 ; **lots 7, 6, 5 et 8 planifiés**, dans
+> cet ordre (`/compare` enrichi §4.5, corpus de référence §4.4, évaluation
+> §4.6, CLI `rag` §4.7), non commencés — page `/compare` de l'UI de recherche
 > (approches d'un moteur ou moteurs pour une approche, rerank en option, RAG
 > par colonne), API `/api/proxy/*`, mode `semantic_rerank` (§4.3, §5.4).
 > Lot 3 : adaptateur Solr 10.1 en deux variantes,
@@ -122,21 +123,7 @@ que des ajouts (router `/api/proxy/*`, retriever `semantic_rerank`, §4.3).
   le chargement des passages passe par `backend.fetch`
   (`themes/search_proxy/rag.py`, `build_passages`). Disponible dans la page
   `/compare` (§4.3), où chaque colonne de résultats a son bouton RAG.
-- **Sous-commande CLI `rag`** (repoussée, voir
-  [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)) : comparer les **réponses
-  générées**, pas seulement les classements, en lot et de façon
-  reproductible, sans passer par l'UI. Pour chaque question (argument ou
-  `--queries-file`) et chaque moteur de `--engine es,os,solr`, elle
-  enchaînerait : recherche dans le mode demandé (`--mode hybrid_rerank`…),
-  texte complet des N premiers résultats (`backend.fetch`), passages
-  numérotés (`build_passages`), génération par `generate_answer` avec le
-  prompt choisi (`--system-prompt-file docs/rag-test.txt`) ; puis afficherait
-  côte à côte, par moteur, la réponse, les sources citées et les latences.
-  C'est la version scriptable du bouton RAG de `/compare` : mêmes étapes,
-  même code, mais sur un jeu de questions entier, pour constituer un corpus
-  de réponses à comparer ou à évaluer. Reste à écrire : la sous-commande
-  dans `themes/search_proxy/cli.py` et son affichage ; `build_passages` est
-  déjà prêt et testé.
+- **Sous-commande CLI `rag`** : lot 8 (§4.7).
 - **CLI** : `search-proxy setup|ingest|query|compare --engine es,os,solr --mode …`,
   sortie côte à côte (top-k, scores, latences, marqueurs de fallback).
 - **Infra** : `make up-dev-proxy` / `up-prod-proxy` ; `make down`, `ps`,
@@ -310,7 +297,8 @@ dans l'UI, pas un RAG multi-moteurs en CLI. Décisions : router monté dans le
     `_rag_shared.js.html`).
 - **Hors lot 4** : filtres et debug de requête dans `/compare`, repris au
   lot 7 (§4.5) ; correspondance sémantique dans `/compare` et sous-commande
-  CLI `rag` (objet décrit au §4), voir [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md).
+  CLI `rag`, devenue le lot 8 (§4.7) ; correspondance sémantique : voir
+  [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md).
 
 ### 4.4 Lot 6 (planifié, non commencé) : corpus de référence
 
@@ -450,6 +438,44 @@ sont réintégrés ici à la demande de l'utilisateur.
 **Point à trancher au lancement** : origine des valeurs de présélection
 (un moteur de référence, ou les trois avec signalement des différences).
 
+### 4.6 Lot 5 (planifié, à définir) : évaluation quantitative
+
+Réintégré le 2026-11-30 (l'utilisateur le place dans l'ordre de
+réalisation, après les lots 7 et 6) ; il était hors périmètre depuis
+l'étude. Objectif : chiffrer la comparaison entre moteurs et entre
+approches (nDCG@10, rappel@k), qui reste qualitative sans jugements de
+pertinence. Il s'appuie sur le corpus figé du lot 6. Contenu à définir au
+lancement : jeu de requêtes (`docs/queries-test.txt` à étendre, FR et EN),
+mode de constitution des jugements (qrels), métriques, outil (sous-commande
+CLI ou script). Distinct de la mesure du rappel kNN face à une recherche
+exhaustive (fidélité de l'ANN, pas pertinence), toujours en attente dans
+[`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md).
+
+### 4.7 Lot 8 (planifié, non commencé) : sous-commande CLI `rag`
+
+Repoussée au lot 4, érigée en lot spécifique le 2026-11-30.
+
+**Objet** : comparer les **réponses générées**, pas seulement les
+classements, en lot et de façon reproductible, sans passer par l'UI. C'est
+la version scriptable du bouton RAG de `/compare` : mêmes étapes, même
+code, mais sur un jeu de questions entier, pour constituer un corpus de
+réponses à comparer ou à évaluer.
+
+**Fonctionnement prévu** : pour chaque question (argument ou
+`--queries-file`) et chaque moteur de `--engine es,os,solr`, la
+sous-commande enchaîne :
+
+1. recherche dans le mode demandé (`--mode hybrid_rerank`…) ;
+2. texte complet des N premiers résultats (`backend.fetch`) ;
+3. passages numérotés (`build_passages`, `themes/search_proxy/rag.py`) ;
+4. génération par `generate_answer` (`themes/semantic_search/rest_api/rag.py`)
+   avec le prompt choisi (`--system-prompt-file docs/rag-test.txt`) ;
+5. affichage côte à côte, par moteur, de la réponse, des sources citées et
+   des latences.
+
+**Reste à écrire** : la sous-commande dans `themes/search_proxy/cli.py` et
+son affichage ; `build_passages` est déjà prêt et testé.
+
 ## 5. Lots
 ## 5. Lots
 
@@ -459,13 +485,18 @@ sont réintégrés ici à la demande de l'utilisateur.
 | 1 | POC de faisabilité native, go/no-go par brique (§5.1) | **fait** (2026-11-27) |
 | 2 | Interface `SearchBackend` + adaptateurs ES et OpenSearch + CLI `query` / `compare` | **fait** (2026-11-27), §4.1 et §5.2 |
 | 3 | Adaptateur Solr 10.1 (+ fallbacks déclarés) | **fait** (2026-11-27), §4.2 et §5.3 |
-| 4 | UI de comparaison multi-moteurs (`/compare`), mode `semantic_rerank`, RAG par liste de résultats | **fait** (2026-11-29), §4.3 et §5.4 ; la sous-commande CLI `rag` (§4) est repoussée ([`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)) |
-| 5 | Évaluation quantitative (qrels, nDCG@10, recall) | **hors périmètre**, voir [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md) ; à réintégrer seulement sur accord explicite |
-| 6 | Corpus de référence identique dans les trois moteurs : franceinfo recrawlé et élargi, RFI English, contrôle `search-proxy check` | **planifié, non commencé** (choix du 2026-11-29), §4.4 |
-| 7 | `/compare` enrichi : présélection auteur / rubrique / année, rerank paramétrable (fenêtre et top n), debug par recherche | **planifié, non commencé** (2026-11-30), §4.5 ; champ rubrique Solr à ajouter avant l'ingestion du lot 6 |
+| 4 | UI de comparaison multi-moteurs (`/compare`), mode `semantic_rerank`, RAG par liste de résultats | **fait** (2026-11-29), §4.3 et §5.4 ; la sous-commande CLI `rag` est devenue le lot 8 |
+| 7 | `/compare` enrichi : présélection auteur / rubrique / année, rerank paramétrable (fenêtre et top n), debug par recherche | **planifié, 1ᵉʳ à réaliser** (2026-11-30), §4.5 ; inclut le champ rubrique Solr, à ajouter avant l'ingestion du lot 6 |
+| 6 | Corpus de référence identique dans les trois moteurs : franceinfo recrawlé et élargi, RFI English, contrôle `search-proxy check` | **planifié, 2ᵉ** (choix du 2026-11-29), §4.4 |
+| 5 | Évaluation quantitative (qrels, nDCG@10, rappel@k) | **planifié, 3ᵉ**, contenu à définir (réintégré le 2026-11-30), §4.6 |
+| 8 | Sous-commande CLI `rag` : réponses RAG des moteurs comparées en lot | **planifié, 4ᵉ** (2026-11-30), §4.7 |
 
-**Prochaine étape :** lots 6 (§4.4) et 7 (§4.5), lancement différé à la
-demande de l'utilisateur. Le lot 5 reste hors périmètre ; les pistes (phase
+Les lots restants sont listés dans leur **ordre de réalisation** (décidé le
+2026-11-30) : 7, 6, 5, 8. Les numéros sont conservés pour les références
+existantes.
+
+**Prochaine étape :** lot 7 (§4.5), puis 6, 5 et 8 ; lancement différé à
+la demande de l'utilisateur. Les pistes encore en attente (phase
 d'optimisation, rappel kNN) sont dans [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md).
 
 ### 5.1 Résultats du lot 1 (POC)
@@ -556,7 +587,7 @@ Constats (analyse détaillée des écarts : [`search-proxy-ecarts-moteurs.md`](s
     par phrase ;
   - la quantification `bbq_hnsw` côté ES, absente du mapping OpenSearch.
 
-  Les isoler est un candidat naturel pour l'évaluation (lot 5).
+  Les isoler est un candidat naturel pour l'évaluation (lot 5, §4.6).
 - **Le rerank réaligne** les deux moteurs (5/5 en `hybrid_rerank`) : même
   cross-encoder, même champ `rerank_text`.
 - **OpenSearch, ingestion :**

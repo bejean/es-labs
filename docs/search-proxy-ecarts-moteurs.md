@@ -27,8 +27,8 @@
   `rank_constant` repris du prototype `themes/semantic_search`.
 - **Mesure** : recouvrement du top 5 avec l'ES et latence côté client, sur la
   requête « comment améliorer la pertinence de la recherche sémantique ».
-  Une seule requête : les chiffres sont indicatifs (pas d'évaluation nDCG,
-  lot 5 hors périmètre).
+  Une seule requête : les chiffres sont indicatifs (pas encore d'évaluation
+  nDCG ; lot 5 planifié, spec §4.6).
 - **Contrôle** : à modèle égal, la similarité cosinus d'un même document vaut
   0,81 dans OpenSearch et dans Solr (POC, lot 1). Les écarts ci-dessous
   viennent donc des moteurs, pas des modèles.
