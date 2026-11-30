@@ -433,6 +433,9 @@ requête, écartés du lot 4, sont réintégrés).
     rendus, contrôlés (fenêtre ≥ résultats, ≤ 100) ;
   - case « debug de chaque recherche » : bloc repliable en tête de chaque
     colonne ;
+  - sous chaque résultat, son **rang dans les autres colonnes** (« ailleurs ·
+    os : 3 · solr : — », — = absent de la liste), en plus du surlignage au
+    survol (lot 4) ; libellé court : l'approche ou le moteur selon la vue ;
   - rendu des facettes et du debug partagé avec la page `/`
     (`_search_shared.js.html`, `_search_shared.css.html`).
 - **Tests** : `themes/search_proxy/tests/test_search_proxy.py` (bornes de

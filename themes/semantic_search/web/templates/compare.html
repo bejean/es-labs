@@ -69,6 +69,8 @@
         .hit .title a { color: #0a4a8f; text-decoration: none; }
         .hit .title a:hover { text-decoration: underline; }
         .hit .meta { font-size: .75rem; color: var(--muted); margin: .15rem 0; }
+        .hit .ranks { font-size: .72rem; color: #475569; margin: .1rem 0; }
+        .hit .ranks .absent { color: #b91c1c; }
         .hit .snippet { font-size: .82rem; color: #1f2937; line-height: 1.35; }
         .hit .snippet mark { background: #fff3a8; padding: 0 .15rem; }
         .empty, .error { padding: 1rem; color: var(--muted); font-size: .9rem; }
@@ -413,6 +415,32 @@ function renderHits(column, data) {
         </div>`).join("");
 }
 
+// Rang du même document dans les autres colonnes (« — » : absent de leur liste).
+// Libellé court : l'approche si toutes les colonnes ont le même moteur, le moteur si
+// elles ont la même approche.
+function renderCrossRanks(cols) {
+    const sameEngine = new Set(cols.map(c => c.engine)).size === 1;
+    const sameApproach = new Set(cols.map(c => c.approach)).size === 1;
+    const label = c => sameEngine ? c.approach : (sameApproach ? c.engine : `${c.engine}/${c.approach}`);
+    const ranks = new Map(cols.map(c => [colKey(c),
+        new Map((columnHits.get(colKey(c)) || []).map((h, i) => [h.id, i + 1]))]));
+    cols.forEach(c => {
+        const col = columnEl(colKey(c));
+        if (!col) return;
+        const others = cols.filter(o => o !== c && columnHits.has(colKey(o)));
+        col.querySelectorAll(".hit").forEach(hit => {
+            hit.querySelector(".ranks")?.remove();
+            if (!others.length) return;
+            const parts = others.map(o => {
+                const r = ranks.get(colKey(o)).get(hit.dataset.id);
+                return `${escapeHtml(label(o))} : ${r ? r : '<span class="absent">—</span>'}`;
+            });
+            hit.querySelector(".meta").insertAdjacentHTML("afterend",
+                `<div class="ranks" title="Rang de ce document dans les autres colonnes (— : absent)">ailleurs · ${parts.join(" · ")}</div>`);
+        });
+    });
+}
+
 // Recouvrement du top-k de chaque colonne avec la 1re colonne (même logique que la CLI compare).
 function renderOverlaps(cols) {
     const ref = columnHits.get(colKey(cols[0]));
@@ -548,6 +576,7 @@ form.addEventListener("submit", async (e) => {
         if (col) renderHits(col, data);
     }));
     renderOverlaps(cols);
+    renderCrossRanks(cols);
     updateRagButtons();
     goButton.disabled = false;
 });
