@@ -90,7 +90,7 @@ natives (cf. [`docs/specs-search-multi-backend.md`](docs/specs-search-multi-back
     - même vecteur de requête partout, calculé une fois par TEI et envoyé
       brut (pas de texte → vecteur côté moteur) ;
     - rappel@5 et rappel@10, sur les 10 requêtes de `knn-recall-solr.py` puis
-      sur `docs/queries-test.txt` ;
+      sur `docs/tests/queries-test.txt` ;
     - courbe du rappel selon la file de candidats (`num_candidates` ES,
       `ef_search` OpenSearch, `topK` Solr) à 1 × k, 3 × k, 10 × k et 100 ;
     - nombre de segments noté à chaque mesure ; mesure avant et après fusion
@@ -152,7 +152,7 @@ Configuration de référence : `docs/specs-plan-prototype-blog-search.md` §3
 - **Pas de mesure de pertinence** — *prérequis de la phase*.
   - Constat : sans jugements de pertinence, aucun de ces arbitrages ne peut
     être chiffré. L'évaluation quantitative (nDCG@10, rappel@k sur
-    `docs/queries-test.txt`) est hors v1 (spec §10) ; côté `search_proxy`,
+    `docs/tests/queries-test.txt`) est hors v1 (spec §10) ; côté `search_proxy`,
     elle est planifiée (lot 5, spec multi-moteurs §4.6) et sert de
     prérequis à cette phase. La mesure du rappel kNN face à
     une recherche exhaustive (section précédente) ne la remplace pas : elle

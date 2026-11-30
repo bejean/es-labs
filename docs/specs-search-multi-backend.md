@@ -178,7 +178,7 @@ Usage (depuis la racine du dépôt ; `ES_URL`, `ES_USER`, `ES_PASSWORD`,
 python -m themes.search_proxy setup   --engine os --lang fr
 python -m themes.search_proxy ingest  --engine es,os --input data/output-clean/elastic-blog-fr --index crawl-semantic-m3-fr-elastic-blog-fr --batch-size 2
 python -m themes.search_proxy query   --engine os --mode hybrid --lang fr --index crawl-semantic-m3-fr-elastic-blog-fr "requête"
-python -m themes.search_proxy compare --engine es,os --mode hybrid_rerank --lang fr --index crawl-semantic-m3-fr-elastic-blog-fr --queries-file docs/queries-test.txt
+python -m themes.search_proxy compare --engine es,os --mode hybrid_rerank --lang fr --index crawl-semantic-m3-fr-elastic-blog-fr --queries-file docs/tests/queries-test.txt
 ```
 
 ### 4.2 Implémentation (lot 3 : Solr)
@@ -457,7 +457,7 @@ réalisation, après les lots 7 et 6) ; il était hors périmètre depuis
 l'étude. Objectif : chiffrer la comparaison entre moteurs et entre
 approches (nDCG@10, rappel@k), qui reste qualitative sans jugements de
 pertinence. Il s'appuie sur le corpus figé du lot 6. Contenu à définir au
-lancement : jeu de requêtes (`docs/queries-test.txt` à étendre, FR et EN ;
+lancement : jeu de requêtes (`tests/queries-test.txt` à étendre, FR et EN ;
 point de départ : [`tests/requetes-test-semantique.md`](tests/requetes-test-semantique.md),
 requêtes au vocabulaire disjoint des documents attendus, pensées pour un
 corpus de presse de 75 000 articles),
@@ -484,7 +484,7 @@ sous-commande enchaîne :
 2. texte complet des N premiers résultats (`backend.fetch`) ;
 3. passages numérotés (`build_passages`, `themes/search_proxy/rag.py`) ;
 4. génération par `generate_answer` (`themes/semantic_search/rest_api/rag.py`)
-   avec le prompt choisi (`--system-prompt-file docs/rag-test.txt`) ;
+   avec le prompt choisi (`--system-prompt-file docs/tests/rag-test.txt`) ;
 5. affichage côte à côte, par moteur, de la réponse, des sources citées et
    des latences.
 

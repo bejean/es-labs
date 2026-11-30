@@ -5,7 +5,7 @@
                                           --index crawl-semantic-m3-fr-elastic-blog-fr
     python -m themes.search_proxy query   --engine os --mode hybrid --lang fr --index ... "requête"
     python -m themes.search_proxy compare --engine es,os,solr,solr-chunks --mode hybrid --lang fr --index ... \
-                                          (--queries-file docs/queries-test.txt | "requête")
+                                          (--queries-file docs/tests/queries-test.txt | "requête")
 
 Solr : `solr` (1 vecteur par document, natif) et `solr-chunks` (chunks vectorisés
 par l'application, fallback) lisent le même core ; une ingestion `--engine solr`
