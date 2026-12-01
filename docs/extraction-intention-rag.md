@@ -49,24 +49,24 @@ La chaîne complète comporte quatre étapes, mais **seulement deux appels LLM**
 
 1. **Extraction d'intention** (appel LLM n°1) : question → JSON structuré (filtres + requête sémantique + tri + intention).
 2. **Construction de la requête RAG** (transformation locale, gratuite) : réutilise la question d'origine et le champ `intent` extrait. Ce n'est pas un appel séparé.
-3. **Interrogation Elasticsearch** : le JSON est traduit en requête ES (filtres exacts en `bool/filter`, partie sémantique routée vers l'un des modes de recherche, tri et bornes de date appliqués).
+3. **Interrogation Elasticsearch** : le JSON est traduit en requête Elasticsearch (filtres exacts en `bool/filter`, partie sémantique routée vers l'un des modes de recherche, tri et bornes de date appliqués).
 4. **Génération RAG** (appel LLM n°2) : les top-N résultats sont fournis au modèle pour synthèse ou énumération.
 
 L'erreur à éviter est de traiter l'étape 2 comme un troisième appel LLM : ce serait de la latence et du coût pour rien.
 
 ### Deux artefacts distincts à ne pas confondre
 
-- **La requête ES** : filtres + requête sémantique nettoyée + tri. Optimisée pour ramener les bons documents. Elle ne ressemble pas à une phrase.
+- **La requête Elasticsearch** : filtres + requête sémantique nettoyée + tri. Optimisée pour ramener les bons documents. Elle ne ressemble pas à une phrase.
 - **La question au LLM de génération** : proche de la question d'origine, pour que le modèle présente, filtre et classe le corpus selon l'intention réelle.
 
-Si l'on passe la requête ES nettoyée au LLM de génération, on perd l'intention utilisateur. Les deux artefacts ont des rôles différents et coexistent.
+Si l'on passe la requête Elasticsearch nettoyée au LLM de génération, on perd l'intention utilisateur. Les deux artefacts ont des rôles différents et coexistent.
 
 ### Garde-fous indépendants du modèle
 
 Deux protections systématiques, quelle que soit la qualité du LLM d'extraction :
 
 - **Forcer le mode JSON** du runtime (`format: "json"` sous Ollama) pour éliminer tout bavardage autour du JSON.
-- **Valider la sortie** contre un schéma (Pydantic) et **résoudre les valeurs de champs fermés contre le référentiel réel** avant de bâtir le filtre ES. Ne jamais faire confiance aveuglément à la sortie : un LLM produit volontiers `genre: "polar"` quand l'index attend `"policier"`, et le filtre échoue alors silencieusement.
+- **Valider la sortie** contre un schéma (Pydantic) et **résoudre les valeurs de champs fermés contre le référentiel réel** avant de bâtir le filtre Elasticsearch. Ne jamais faire confiance aveuglément à la sortie : un LLM produit volontiers `genre: "polar"` quand l'index attend `"policier"`, et le filtre échoue alors silencieusement.
 
 Un bénéfice secondaire de cette sortie JSON structurée : elle devient un point de diagnostic net. Si le RAG rate, on voit immédiatement si c'est l'intention mal extraite (étape 1), le retrieval (étape 3) ou la génération (étape 4).
 

@@ -30,7 +30,7 @@ est entièrement couplé à Elasticsearch :
 - retrievers `rrf` et `text_similarity_reranker`, highlighter `semantic`,
   `_analyze`, `_ml/trained_models/.../_infer`, `mget`, agrégations ;
 - aucune couche d'abstraction par moteur (l'interface `BaseSemanticSearch`
-  est par *mode*, son constructeur prend un client ES).
+  est par *mode*, son constructeur prend un client Elasticsearch).
 
 Objectif : un outil de test qui exécute les mêmes scénarios (BM25,
 sémantique, hybride, rerank, RAG) sur trois moteurs, dans leur dernière
@@ -67,6 +67,90 @@ serveurs de modèles** :
   `/rerank`) dans `llamacpp/docker-compose.yml`.
 
 Les écarts mesurés viennent alors du moteur, pas du modèle.
+
+### 2.1 Où tourne l'inférence : jamais dans les moteurs
+
+Dans `search_proxy`, aucun nœud Elasticsearch, OpenSearch ou Solr n'exécute
+de modèle, ni à l'indexation, ni à la recherche, ni au rerank, ni pour le
+RAG. Les nœuds ML d'Elasticsearch ne servent pas. Le moteur ne fait qu'un **appel
+HTTP** vers le serveur de modèles :
+
+| Calcul | Serveur | Appelé par |
+|---|---|---|
+| Embeddings des documents, des chunks et des requêtes | TEI `tei-embed` (`bge-m3`, :8090) | Elasticsearch : endpoint `bge-m3`, service `openai` ; OpenSearch : modèle distant ml-commons (connecteur) ; Solr : `textToVector` et `knn_text_to_vector` (`OpenAiEmbeddingModel`) ; `solr-chunks` : l'application pour les chunks |
+| Rerank (cross-encoder) | TEI `tei-rerank` (`bge-reranker-v2-m3`, :8091) | Elasticsearch : endpoints `rerank-fr` / `rerank-en`, service `hugging_face` ; OpenSearch : processeur `rerank` (connecteur) ; Solr : l'application |
+| Génération RAG | llama.cpp (:8080) | `search_api` ; le moteur ne rend que le texte (`_mget`, `/get`) |
+
+Deux raisons motivent ce choix :
+
+1. **Équité** (règle ci-dessus) : un seul serveur et un seul modèle par
+   tâche pour les trois moteurs. Un écart mesuré vient du moteur, pas d'un
+   modèle différent ni d'une autre implémentation du même modèle.
+2. **GPU** : TEI tourne sur l'hôte GPU (`infer-host`). Les nœuds ML d'un
+   Elasticsearch auto-hébergé n'exécutent les modèles que sur CPU. Le rerank y prenait
+   environ 10 s, contre environ 100 ms par TEI sur GPU (écarts §10 et §12,
+   avec leurs sources).
+
+Nuances :
+
+- **Même modèle, pas forcément mêmes vecteurs.** Le texte envoyé à TEI
+  dépend du moteur : découpage par phrases de 250 mots (Elasticsearch, `solr-chunks`),
+  par tranches fixes de 250 tokens (OpenSearch), ou un seul vecteur par
+  article (`solr`). Elasticsearch quantifie en plus les vecteurs (`bbq_hnsw`), là où
+  OpenSearch les garde en float32 (écarts §5 et §6).
+- **Ce qui reste dans le moteur** n'est pas de l'inférence : découpage
+  (Elasticsearch, OpenSearch), BM25, recherche kNN (HNSW, faiss), fusion RRF.
+- **Nœud ML au sens strict.** Le cluster Elasticsearch de dev est mono-nœud et ce nœud porte
+  tous les rôles, dont `ml`. Il fait l'appel HTTP vers TEI, mais aucun
+  modèle n'y est déployé pour `search_proxy`. Dans OpenSearch,
+  `only_run_on_ml_node: false` laisse le nœud de données appeler le
+  connecteur ; « déployer » un modèle distant revient à enregistrer ce
+  connecteur, sans calcul local (écarts §15).
+- **Les autres endpoints d'Elasticsearch.** `e5-multi`, `elser-en` et `lang-ident`
+  (service `elasticsearch`, donc nœud ML) servent au prototype
+  `themes/semantic_search` : index `crawl-semantic-{lang}-*`, détection de
+  langue de `/api/search` quand `lang=auto`. `/api/proxy/*` exige une langue
+  explicite et n'accepte que les index `crawl-semantic-m3-{lang}-*`
+  (`themes/semantic_search/rest_api/proxy_router.py`). Ces index n'utilisent que `bge-m3`,
+  `rerank-fr` et `rerank-en` (templates `crawl-{fr,en}-semantic-m3-template.json`,
+  composants `crawler-mappings-semantic-m3-{fr,en}.json`, pipeline
+  `rerank-text` en Painless seul).
+
+Sources : la documentation Elastic n'écrit nulle part en toutes lettres
+qu'un endpoint externe (`openai`, `hugging_face`) se passe de nœud ML. Elle
+n'associe le nœud ML qu'aux endpoints du service `elasticsearch` (modèles
+intégrés ou importés par Eland : [Inference API](https://www.elastic.co/docs/api/doc/elasticsearch/group/endpoint-inference),
+[semantic_text setup](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/semantic-text-setup-configuration),
+« inference endpoint through your ML node », consultés le 2026-12-01).
+Les nœuds ML sur CPU seulement : écarts §12. OpenSearch : écarts §15.
+
+Vérification (2026-12-01, stacks en marche, TEI et llama.cpp sur le GPU
+d'`infer-host`) :
+
+- **Configuration** : dans le dépôt (endpoints
+  `elasticsearch/inference-endpoints/`, connecteurs `opensearch/connectors/`,
+  modèle `solr/models/bge-m3.json`, templates et mappings Elasticsearch) et sur les
+  moteurs (`_inference/_all`, mapping `body_semantic` des index
+  `crawl-semantic-m3-*` → `bge-m3`, `_plugins/_ml/models/_search` : quatre
+  modèles `REMOTE` seulement, model store Solr : `OpenAiEmbeddingModel` →
+  `infer-host:8090`).
+- **Scénario** : ingestion de 10 articles (`elastic-blog-fr`) dans un index
+  `crawl-semantic-m3-fr-verif-ml` sur les trois moteurs ; `compare` dans les
+  six modes sur `es`, `os`, `solr` et `solr-chunks` ; `/api/proxy/search`
+  puis `/api/proxy/rag` pour `es`, `os` et `solr`.
+- **Compteurs avant / après** : sur Elasticsearch, `inference_count` de tous les
+  modèles du nœud ML (`.elser_model_2`, `.multilingual-e5-small`,
+  `.rerank-v1`, `lang_ident_model_1`, `baai__bge-reranker-v2-m3`) reste à
+  0. Sur OpenSearch, `_plugins/_ml/stats` passe de 0 à 14 requêtes
+  `predict`, toutes dans la catégorie `remote` (connecteurs). Le rerank de
+  Elasticsearch prend environ 100 ms (contre environ 10 s sur le nœud ML, écarts §12)
+  et rend le même top 3 que les trois autres moteurs. Le RAG répond par
+  llama.cpp (`gemma-3-4b-it-Q4_K_M`).
+- **Non observé** : les compteurs de TEI, dont le port Prometheus (9000)
+  n'est pas publié sur l'hôte GPU. La preuve positive est indirecte : Elasticsearch
+  a reçu de TEI un 422 lors d'une première ingestion en lots de 20 (limite
+  par requête de TEI, écarts §13 ; repris en `--batch-size 1` pour Elasticsearch,
+  2 pour OpenSearch).
 
 **Règle des manques :** quand une brique native manque, l'adaptateur le
 déclare (`capability = none`). Un **fallback applicatif explicite** peut être
@@ -136,12 +220,12 @@ modèles) : [`schemas-search-multi-backend.md`](schemas-search-multi-backend.md)
   `docker-compose.search-proxy.yml` (profils `opensearch`,
   `solr`), rattaché à `labs-net` et à `dns-infer` pour résoudre `infer-host`,
   `extra_hosts: host.docker.internal:host-gateway`, aucun montage hors projet.
-- **Ressources** : ES + OpenSearch + Solr simultanés coûtent en RAM ; les
+- **Ressources** : Elasticsearch + OpenSearch + Solr simultanés coûtent en RAM ; les
   profils permettent de n'en lancer que deux.
 - **Conflit réseau (2026-11-27)** : `labs-net` (172.30.0.0/24) peut
   chevaucher un réseau d'un autre projet sur l'hôte (cas rencontré :
   `wp-platform_default`, 172.30.0.0/16) ; la création de `labs-net` échoue
-  alors, ce qui bloque aussi la stack ES. Contournement appliqué : supprimer
+  alors, ce qui bloque aussi la stack Elasticsearch. Contournement appliqué : supprimer
   le réseau de l'autre projet après l'avoir arrêté. Le conflit reviendra si
   cet autre projet redémarre avant la stack labs ; seul un changement de
   sous-réseau de l'un des deux le règle durablement.
@@ -154,7 +238,7 @@ Code : `themes/search_proxy/` — `backends/base.py` (interface, hit normalisé,
 
 - **Modes** : les 5 du prototype (`bm25`, `semantic`, `hybrid`, `bm25_rerank`,
   `hybrid_rerank`), mêmes noms.
-- **Adaptateur ES** : appelle tels quels les retrievers du prototype
+- **Adaptateur Elasticsearch** : appelle tels quels les retrievers du prototype
   (`NlpSemanticSearchFactory`) ; aucune requête dupliquée. `setup` renvoie vers
   les cibles make existantes. Seule dépendance Python : `elasticsearch`
   (`themes/search_proxy/requirements.txt`).
@@ -164,13 +248,13 @@ Code : `themes/search_proxy/` — `backends/base.py` (interface, hit normalisé,
     - les modèles distants `bge-m3` et `bge-reranker-v2-m3` (attente du
       déploiement) ;
     - le pipeline d'ingestion `search-proxy-ingest` : script `rerank-text`
-      de l'ES, plus la copie `body` → `body_semantic` ;
+      d'Elasticsearch, plus la copie `body` → `body_semantic` ;
     - le template `crawl-semantic-m3-{lang}-*`, dont le mapping est **dérivé
-      des composants ES** (mêmes champs, mêmes analyseurs) ;
+      des composants Elasticsearch** (mêmes champs, mêmes analyseurs) ;
     - trois search pipelines : RRF, rerank, et RRF + rerank.
   - Requête lexicale : `build_bm25_query` du prototype.
   - Fenêtres RRF et rerank, `rank_constant` : constantes du prototype.
-  - Le rerank porte sur `rerank_text`, comme côté ES.
+  - Le rerank porte sur `rerank_text`, comme côté Elasticsearch.
 - **Hit normalisé** : clés de `_format_hits` du prototype (`id`, `title`,
   `url`, `snippet`, `score`, `publication_date`, `author`) ; le résultat porte
   `engine`, `mode`, `took_ms` (mesuré côté client) et `fallback`.
@@ -202,7 +286,7 @@ qui lisent le **même core** :
   (convention `crawl-semantic-m3-{lang}-*`, comme le template OpenSearch) et
   passe en propriété de core `search.proxy.lang` : le schéma choisit alors
   `text_fr` ou `text_en`, équivalents des analyseurs `french` / `english` de
-  l'ES. Le configset est monté en lecture seule dans le `configSetBaseDir`
+  Elasticsearch. Le configset est monté en lecture seule dans le `configSetBaseDir`
   de Solr (`/var/solr/data/configsets/search-proxy`).
 - **Model store en mémoire.** Avec un configset partagé en lecture seule,
   Solr garde le model store en mémoire (« switching to use InMemory
@@ -211,10 +295,10 @@ qui lisent le **même core** :
   avant chaque ingestion ou recherche sur un core.
 - **Une ingestion alimente les deux variantes** (`--engine solr` suffit) :
   `body_vector` par la chaîne native, chunks enfants par l'application, et
-  `rerank_text` calculé comme le pipeline ES `rerank-text.json`. Les champs
+  `rerank_text` calculé comme le pipeline Elasticsearch `rerank-text.json`. Les champs
   envoyés sont filtrés (la chaîne `textToVector` ne crée pas de champs).
 - **Découpage du fallback** : par phrases, 250 mots au plus, une phrase de
-  recouvrement, pour imiter la stratégie `sentence` de l'ES.
+  recouvrement, pour imiter la stratégie `sentence` d'Elasticsearch.
 - **BM25** : équivalent exact du `multi_match best_fields` du prototype, par
   une disjonction `maxscore` (`tie: 0`) d'un `edismax` par champ (`title^3`,
   `meta_description^2`, `headings^2`, `body`). Un `edismax` multi-champs
@@ -225,12 +309,12 @@ qui lisent le **même core** :
   fenêtre : chaque sous-requête rend `limit` documents, donc `limit` sert de
   fenêtre RRF (`max(RRF_RANK_WINDOW, size)`) et la CLI tronque à `size`.
 - **File de candidats kNN** : `topK = 3 × k` puis troncature à `k`, pour
-  examiner autant de candidats que l'ES avec `bbq_hnsw` (`num_candidates`
+  examiner autant de candidats qu'Elasticsearch avec `bbq_hnsw` (`num_candidates`
   porté à `k × oversample`, oversample 3). Mesure et explication :
   [écarts §7](search-proxy-ecarts-moteurs.md).
 - **Rerank** : fallback applicatif, appel direct de TEI `/rerank` sur
   `rerank_text` des `rerank_window(size)` premiers documents (même champ et
-  même fenêtre que l'ES).
+  même fenêtre qu'Elasticsearch).
 - Variables surchargeables : `SOLR_URL`, `INFER_HOST`, `TEI_EMBED_URL`,
   `TEI_RERANK_URL`.
 
@@ -243,16 +327,16 @@ python -m themes.search_proxy compare --engine es,os,solr,solr-chunks --mode hyb
 
 Recadrage utilisateur (2026-11-29) : la priorité est de comparer les moteurs
 dans l'UI, pas un RAG multi-moteurs en CLI. Décisions : router monté dans le
-`search_api` (pas de nouveau service), nouvelle page `/compare` (la page ES
+`search_api` (pas de nouveau service), nouvelle page `/compare` (la page Elasticsearch
 `/` reste en l'état), moteurs cochables.
 
 - **Mode `semantic_rerank`** : le rerank est une option des trois approches
   (bm25, semantic, hybrid). Mode = approche + `_rerank`.
-  - ES : retriever `semantic_rerank.py` du prototype
+  - Elasticsearch : retriever `semantic_rerank.py` du prototype
     (`text_similarity_reranker` autour de la requête `semantic`, même champ
     `rerank_text` et même fenêtre `rerank_window(size)` que les autres modes
     rerank), enregistré dans `NlpSemanticSearchFactory`. Le `Mode` de
-    l'API ES (`/api/search`) ne l'expose pas.
+    l'API Elasticsearch (`/api/search`) ne l'expose pas.
   - OpenSearch : requête `neural` (`k = rerank_window(size)`) + search
     pipeline `search-proxy-rerank`.
   - Solr : `knn_text_to_vector` (`topK = 3 × rerank_window(size)`) puis
@@ -270,7 +354,7 @@ dans l'UI, pas un RAG multi-moteurs en CLI. Décisions : router monté dans le
 
   - **Le RAG part des hits affichés** dans la colonne (les N premiers, N =
     « passages utilisés »), sans relancer la recherche : la réponse
-    correspond à la liste visible et évite un second rerank. La page ES `/`
+    correspond à la liste visible et évite un second rerank. La page Elasticsearch `/`
     relance la recherche, comme avant.
   - **Index contrôlé** : il doit figurer dans `indices()` du moteur, sinon
     400 (Solr créerait un core pour un nom inconnu).
@@ -366,16 +450,16 @@ résultats au §5.6.
    compare, par moteur, le nombre de documents et l'ensemble des id, entre
    moteurs et avec le dossier source ; liste les id manquants ou en trop ;
    code de sortie 1 en cas d'écart. Nouvelle méthode `ids(index)` de
-   `SearchBackend` : scroll trié `_doc` (ES, OS), `cursorMark` trié par
+   `SearchBackend` : scroll trié `_doc` (Elasticsearch, OS), `cursorMark` trié par
    `id` (Solr), documents parents seuls pour `solr-chunks`. Tests pytest de
    la comparaison avec un faux backend.
 4. **Ingestion** : `setup --lang en` pour OpenSearch (les templates m3 EN de
-   l'ES existent ; le core Solr tire la langue du nom d'index), puis
+   Elasticsearch existent ; le core Solr tire la langue du nom d'index), puis
    `ingest` dans les quatre moteurs, TEI sur le GPU de laumou
    (`make -C llamacpp llamacpp-up`), tailles de lot des écarts §13. Repère :
    environ 2 h pour l'ancien franceinfo dans es/os/solr, `solr-chunks` en
    plus. Puis `check` sur chaque index, et relever l'état des segments de
-   chaque moteur (`_cat/segments` ES/OS, `/admin/segments` Solr) avec les
+   chaque moteur (`_cat/segments` Elasticsearch/OS, `/admin/segments` Solr) avec les
    premières mesures : la recherche sémantique en dépend (écarts §7).
    Le champ rubrique `url_path_dir1`
    est déjà dans le schéma Solr (lot 7) : la réingestion le remplit.
@@ -384,9 +468,9 @@ résultats au §5.6.
    journal (`journal-etude-comparative.md`), README (corpus disponibles,
    commande `check`).
 
-### 4.5 Implémentation (lot 7 : `/compare` enrichi depuis la page ES)
+### 4.5 Implémentation (lot 7 : `/compare` enrichi depuis la page Elasticsearch)
 
-Demande du 2026-11-30, faite le même jour. Trois éléments de la page ES `/`
+Demande du 2026-11-30, faite le même jour. Trois éléments de la page Elasticsearch `/`
 repris dans `/compare`, pour les trois moteurs (les filtres et le debug de
 requête, écartés du lot 4, sont réintégrés).
 
@@ -402,16 +486,16 @@ requête, écartés du lot 4, sont réintégrés).
     `tei-rerank`), sinon `ValueError` → 400.
   - `debug` : `SearchResult.debug`, liste d'étapes `{label, final, request,
     query, took_ms, total, hits}`, même forme que les `debug_steps` du
-    prototype ES.
+    prototype Elasticsearch.
 - **Filtres appliqués avant la recherche vectorielle** dans les quatre
   moteurs : tableau et pièges dans
   [écarts §21](search-proxy-ecarts-moteurs.md#21-filtres--pré-filtrage-de-la-recherche-vectorielle).
-- **ES** : réutilise le prototype ; clé de filtre `section` ajoutée,
+- **Elasticsearch** : réutilise le prototype ; clé de filtre `section` ajoutée,
   paramètre `window` des retrievers `bm25_rerank`, `semantic_rerank`,
   `hybrid_rerank`. Correctif découvert en route : la jambe sémantique des
   retrievers parents (rerank, RRF) passe de la requête `semantic` à `knn`
   avec `k` explicite, la requête `semantic` limitant le kNN au `size` de la
-  requête ([écarts §20](search-proxy-ecarts-moteurs.md#20-sémantique--fenêtre-réelle-de-la-jambe-sémantique-dans-les)).
+  requête ([écarts §20](search-proxy-ecarts-moteurs.md#20-sémantique--fenêtre-réelle-de-la-jambe-sémantique-dans-elasticsearch)).
   Effet aussi sur la page `/` (hybride et rerank), voulu.
 - **OpenSearch** : clauses de filtre du prototype dans le `bool` lexical et
   dans le `filter` de `neural` ; fenêtre dans `k` et `size` ; debug : la
@@ -422,7 +506,7 @@ requête, écartés du lot 4, sont réintégrés).
   `url_path_dir1` ajouté au schéma et à `FIELDS` : il ne sera rempli qu'à
   la réingestion du lot 6.
 - **Présélection** : `GET /api/proxy/facets?engine&lang&index` (auteurs et
-  rubriques : 50 premières valeurs ; années). ES et OpenSearch par
+  rubriques : 50 premières valeurs ; années). Elasticsearch et OpenSearch par
   agrégations (`agg_facets`, `shard_size` 1000, écarts §19), Solr par JSON
   facets sur les documents parents.
 - **API** : `POST /api/proxy/search` accepte `filters`, `rerank_window`,
@@ -430,7 +514,7 @@ requête, écartés du lot 4, sont réintégrés).
 - **UI `/compare`** :
   - panneau « Présélection » : auteur, rubrique, année (histogramme) ; les
     valeurs viennent des moteurs cochés qui ont l'index, comptes du premier
-    (ES de préférence) ; **⚠** sur une valeur dont le compte diffère d'un
+    (Elasticsearch de préférence) ; **⚠** sur une valeur dont le compte diffère d'un
     moteur à l'autre (une absence dans une liste tronquée à 50 n'en est
     pas une) ; note de synthèse sous le panneau ;
   - « Documents avant rerank » (vide = formule, affichée) et « Résultats »
@@ -452,7 +536,7 @@ requête, écartés du lot 4, sont réintégrés).
     (`_search_shared.js.html`, `_search_shared.css.html`).
 - **Tests** : `themes/search_proxy/tests/test_search_proxy.py` (bornes de
   la fenêtre, `fq` Solr, pré-filtre des chunks, requête OpenSearch avec
-  filtre et fenêtre, jambe sémantique ES dense et sparse) : 13 tests.
+  filtre et fenêtre, jambe sémantique Elasticsearch dense et sparse) : 13 tests.
 
 ### 4.6 Lot 5 (planifié, à définir) : évaluation quantitative
 
@@ -502,7 +586,7 @@ son affichage ; `build_passages` est déjà prêt et testé.
 |---|---|---|
 | 0 | Ce document d'étude | **fait** (2026-11-27) |
 | 1 | POC de faisabilité native, go/no-go par brique (§5.1) | **fait** (2026-11-27) |
-| 2 | Interface `SearchBackend` + adaptateurs ES et OpenSearch + CLI `query` / `compare` | **fait** (2026-11-27), §4.1 et §5.2 |
+| 2 | Interface `SearchBackend` + adaptateurs Elasticsearch et OpenSearch + CLI `query` / `compare` | **fait** (2026-11-27), §4.1 et §5.2 |
 | 3 | Adaptateur Solr 10.1 (+ fallbacks déclarés) | **fait** (2026-11-27), §4.2 et §5.3 |
 | 4 | UI de comparaison multi-moteurs (`/compare`), mode `semantic_rerank`, RAG par liste de résultats | **fait** (2026-11-29), §4.3 et §5.4 ; la sous-commande CLI `rag` est devenue le lot 8 |
 | 7 | `/compare` enrichi : présélection auteur / rubrique / année, rerank paramétrable (fenêtre et top n), debug par recherche | **fait** (2026-11-30), §4.5 et §5.5 ; champ rubrique Solr rempli à la réingestion du lot 6 |
@@ -543,7 +627,7 @@ Constats à reporter dans les lots suivants :
     caractères de contrôle passent par `Character.toString((char) N)` ;
   - le processeur `rerank` assemble lui-même les `document_fields`. L'ordre
     est le bon, mais les scores diffèrent d'un appel TEI direct sur
-    `title + body`. Pour aligner les scores avec ES, reranker sur un champ
+    `title + body`. Pour aligner les scores avec Elasticsearch, reranker sur un champ
     unique (équivalent de `rerank_text`).
 - **Solr** :
   - CombinedQuery fait toujours une recherche distribuée. En standalone,
@@ -583,7 +667,7 @@ deux moteurs sous `crawl-semantic-m3-fr-elastic-blog-fr` via `ingest`. TEI
 Requête « comment améliorer la pertinence de la recherche sémantique »,
 top 5 :
 
-| Mode | ES (ms) | OpenSearch (ms) | Recouvrement top 5 |
+| Mode | Elasticsearch (ms) | OpenSearch (ms) | Recouvrement top 5 |
 |---|---|---|---|
 | bm25 | 83 | 38 | 4/5 |
 | semantic | 32 | 58 | **1/5** |
@@ -593,7 +677,7 @@ top 5 :
 
 Les latences sont mesurées côté client, sur une seule requête : elles sont
 indicatives. Au moment de cette mesure, les deux rerankers tournaient sur CPU
-(Eland dans l'ES, TEI pour OpenSearch). Depuis le 2026-11-29, l'ES appelle aussi
+(Eland dans Elasticsearch, TEI pour OpenSearch). Depuis le 2026-11-29, Elasticsearch appelle aussi
 TEI (voir [`search-proxy-ecarts-moteurs.md`](search-proxy-ecarts-moteurs.md) §10).
 
 Constats (analyse détaillée des écarts : [`search-proxy-ecarts-moteurs.md`](search-proxy-ecarts-moteurs.md)) :
@@ -602,10 +686,10 @@ Constats (analyse détaillée des écarts : [`search-proxy-ecarts-moteurs.md`](s
   de `k` : le classement OpenSearch est identique de k=5 à k=200. Les scores
   sont très serrés (0,79 à 0,81 dans les deux moteurs), et deux différences
   de configuration suffisent à les réordonner :
-  - le découpage : `sentence` / 250 mots / 1 phrase de recouvrement côté ES,
+  - le découpage : `sentence` / 250 mots / 1 phrase de recouvrement côté Elasticsearch,
     `fixed_token_length` 250 / 10 % côté OpenSearch, qui n'a pas de découpage
     par phrase ;
-  - la quantification `bbq_hnsw` côté ES, absente du mapping OpenSearch.
+  - la quantification `bbq_hnsw` côté Elasticsearch, absente du mapping OpenSearch.
 
   Les isoler est un candidat naturel pour l'évaluation (lot 5, §4.6).
 - **Le rerank réaligne** les deux moteurs (5/5 en `hybrid_rerank`) : même
@@ -620,8 +704,8 @@ Constats (analyse détaillée des écarts : [`search-proxy-ecarts-moteurs.md`](s
     chunks dépasse le délai par défaut de 30 s.
 - **TEI GPU, mémoire :** avec `TEI_MAX_BATCH_TOKENS=262144` (`llamacpp/.env`),
   TEI regroupe trop de tokens pour une carte de 8 Go. Il plante en CUDA OOM
-  dès que les lots `_bulk` sont gros, que l'appelant soit OpenSearch ou ES.
-  Contournement : `--batch-size 2` pour OpenSearch, `1` pour ES. Correctif
+  dès que les lots `_bulk` sont gros, que l'appelant soit OpenSearch ou Elasticsearch.
+  Contournement : `--batch-size 2` pour OpenSearch, `1` pour Elasticsearch. Correctif
   durable : baisser cette valeur pour un GPU local de 8 Go. Elle n'a pas été
   modifiée, car elle relève de la configuration de l'utilisateur.
 - **Ingestion sur CPU :** TEI met plusieurs minutes pour 10 articles. Sur CPU,
@@ -633,11 +717,11 @@ Constats (analyse détaillée des écarts : [`search-proxy-ecarts-moteurs.md`](s
 Même corpus (490 articles) et même requête qu'au §5.2, top 5. Le core Solr
 `crawl-semantic-m3-fr-elastic-blog-fr` contient 490 documents et 3 645 chunks
 enfants. Mesure faite après l'alignement de la requête BM25 de Solr et la
-purge des documents supprimés de l'index ES
+purge des documents supprimés de l'index Elasticsearch
 (`_forcemerge?only_expunge_deletes=true`). TEI `bge-m3` sur GPU pendant
 l'ingestion, sur CPU pendant la mesure ; rerankers sur CPU.
 
-| Mode | ES (ms) | OS (ms) | `solr` (ms) | `solr-chunks` (ms) | Recouvrement avec ES : OS / `solr` / `solr-chunks` |
+| Mode | Elasticsearch (ms) | OS (ms) | `solr` (ms) | `solr-chunks` (ms) | Recouvrement avec Elasticsearch : OS / `solr` / `solr-chunks` |
 |---|---|---|---|---|---|
 | bm25 | 9 | 21 | 8 | 8 | 5/5 · 5/5 · 5/5 |
 | semantic | 114 | 151 | 254 | 123 | 1/5 · 3/5 · 1/5 |
@@ -646,7 +730,7 @@ l'ingestion, sur CPU pendant la mesure ; rerankers sur CPU.
 | hybrid_rerank | 637 | 5 562 | 5 365 | 5 536 | 5/5 · 4/5 · 5/5 |
 
 Une seule requête, latences côté client : résultats indicatifs. Les latences
-ES de rerank, très basses, sont celles d'une requête rejouée (7,9 s au
+Elasticsearch de rerank, très basses, sont celles d'une requête rejouée (7,9 s au
 premier passage) et restent à vérifier.
 
 Les causes de chaque écart, les solutions essayées et ce qui reste
@@ -663,13 +747,13 @@ moteurs × 6 modes répondent (24 combinaisons). Le RAG par colonne fonctionne
 pour `es`, `os` et `solr` (llama.cpp `gemma-3-4b-it`, 3 passages, 6 à 10 s).
 
 Nouveau mode `semantic_rerank`, top 5 (CLI `compare`) : recouvrement avec
-l'ES de 2/5 (OS) et 1/5 (Solr), contre 5/5 en `hybrid_rerank`. Le reranker
+Elasticsearch de 2/5 (OS) et 1/5 (Solr), contre 5/5 en `hybrid_rerank`. Le reranker
 est le même ; l'écart vient du pool de candidats sémantique, qui ne se
-recouvre qu'à 12/20 (OS) et 8/20 (Solr) avec l'ES. Analyse :
+recouvre qu'à 12/20 (OS) et 8/20 (Solr) avec Elasticsearch. Analyse :
 [écarts §10](search-proxy-ecarts-moteurs.md#10-rerank--pas-de-cross-encoder-dans-solr).
-Biais découvert au lot 7 : le reranker ES ne recevait alors que `size`
-candidats, et la jambe sémantique de l'hybride ES `size` documents
-([écarts §20](search-proxy-ecarts-moteurs.md#20-sémantique--fenêtre-réelle-de-la-jambe-sémantique-dans-les)) ;
+Biais découvert au lot 7 : le reranker Elasticsearch ne recevait alors que `size`
+candidats, et la jambe sémantique de l'hybride Elasticsearch `size` documents
+([écarts §20](search-proxy-ecarts-moteurs.md#20-sémantique--fenêtre-réelle-de-la-jambe-sémantique-dans-elasticsearch)) ;
 ces recouvrements sont à remesurer.
 
 Latence observée dans la page : trois colonnes Solr rerankées en parallèle
@@ -680,7 +764,7 @@ prennent 7 à 20 s, car les appels TEI `/rerank` (CPU) se sérialisent.
 `crawl-semantic-m3-fr-franceinfo-fr`, TEI `bge-m3` sur le GPU distant
 (`make infer-remote`, mode indexation), les deux ingestions en parallèle :
 OpenSearch en 24 min (`--batch-size 5`), Solr en 58 min (`--batch-size 10`,
-74 356 parents et 99 992 chunks enfants). L'index ES du même nom, plus
+74 356 parents et 99 992 chunks enfants). L'index Elasticsearch du même nom, plus
 ancien (73 756 documents), a été réingéré depuis le même dossier
 (`ingest --engine es --batch-size 5`, environ 33 min) : 74 356 documents
 dans les trois moteurs, mêmes totaux BM25 (9 347 sur « réforme des
@@ -697,14 +781,14 @@ Index `crawl-semantic-m3-fr-franceinfo-fr` (74 356 articles), via
   25 articles admis, preuve du pré-filtrage. Les rubriques donnent 0 dans
   Solr tant que le core n'est pas réingéré (lot 6).
 - **Présélection, valeurs** : auteurs (50) et années (8) identiques dans
-  l'ES, OpenSearch et Solr après le correctif `shard_size` (écarts §19) ;
+  Elasticsearch, OpenSearch et Solr après le correctif `shard_size` (écarts §19) ;
   rubriques ⚠ (Solr à 0) dans l'UI.
 - **Fenêtre de rerank** (« grève dans les transports », 10 résultats) :
   fenêtre 10 → 60, top 10 commun de 1/10 à 3/10 selon le moteur et le mode,
-  dans les trois moteurs (avant correctif ES : 10/10 en `semantic_rerank`,
-  le reranker ES ne recevant que 10 candidats). Latences 40 à 300 ms ;
+  dans les trois moteurs (avant correctif Elasticsearch : 10/10 en `semantic_rerank`,
+  le reranker Elasticsearch ne recevant que 10 candidats). Latences 40 à 300 ms ;
   fenêtre < résultats → 400, > 100 → 422.
-- **Debug** : ES 1 à 3 étapes (étapes isolées du prototype), OpenSearch 1
+- **Debug** : Elasticsearch 1 à 3 étapes (étapes isolées du prototype), OpenSearch 1
   étape (requête + pipeline), Solr 1 ou 2 étapes (requête, puis rerank TEI
   applicatif chronométré).
 - **Pagination** (`hybrid` + rerank, profondeur 30, 10 par page, es/os/solr) :
@@ -712,7 +796,7 @@ Index `crawl-semantic-m3-fr-franceinfo-fr` (74 356 articles), via
   appel direct de 30 documents, sans doublon ; rangs « ailleurs » au-delà
   de 10 affichés.
 - **Non-régression** : page `/` (6 modes, facettes, filtre année, debug),
-  CLI `compare` (`hybrid_rerank`, top 5 ES/OS/Solr 5/5), tests pytest
+  CLI `compare` (`hybrid_rerank`, top 5 Elasticsearch/OS/Solr 5/5), tests pytest
   (13).
 
 ### 5.6 Résultats du lot 6
@@ -736,9 +820,9 @@ documents. Problèmes rencontrés et corrections : journal de l'étude
 (`journal-etude-comparative.md`, entrées infra du 2026-11-30 : nom de
 fichier trop long, elastic/crawler#579 ; post-traitement).
 
-**Ingestion** (`search-proxy ingest`, lots de 5 pour l'ES et OpenSearch,
+**Ingestion** (`search-proxy ingest`, lots de 5 pour Elasticsearch et OpenSearch,
 10 pour Solr, TEI sur le GPU de laumou, trois moteurs en parallèle) :
-de 1 h 30 à 2 h pour l'ES et OpenSearch par corpus, de 4 à 5 h pour Solr
+de 1 h 30 à 2 h pour Elasticsearch et OpenSearch par corpus, de 4 à 5 h pour Solr
 (vectorisation des chunks en plus). Aucune erreur. Ordres de grandeur :
 les ingestions se partageaient le GPU de TEI.
 
@@ -752,10 +836,10 @@ moteurs ; la rubrique est désormais remplie dans Solr.
 
 | Index | Moteur | Documents Lucene (articles + chunks) | Segments | Taille |
 |---|---|---|---|---|
-| franceinfo | ES | 232 565 | 17 | 660 Mo |
+| franceinfo | Elasticsearch | 232 565 | 17 | 660 Mo |
 | franceinfo | OpenSearch | 230 590 | 24 | 1,6 Go |
 | franceinfo | Solr | 233 325 | 18 | 2,7 Go |
-| RFI | ES | 359 100 | 25 | 1 024 Mo |
+| RFI | Elasticsearch | 359 100 | 25 | 1 024 Mo |
 | RFI | OpenSearch | 352 640 | 24 | 2,8 Go |
 | RFI | Solr | 357 309 | 15 | 4,1 Go |
 

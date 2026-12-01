@@ -73,7 +73,7 @@ Elasticsearch. The stack runs on this machine or on a remote GPU host:
   - the OpenSearch connector ;
   - Solr text-to-vector.
 - **`tei-rerank`** (8091): BAAI/bge-reranker-v2-m3 cross-encoder, used by the
-  ES `rerank-fr` / `rerank-en` endpoints (`hugging_face` service), the
+  Elasticsearch `rerank-fr` / `rerank-en` endpoints (`hugging_face` service), the
   OpenSearch rerank processor and as Solr's fallback.
 - GPU-dependent settings (TEI GPU image, batch size, all-GPU mode) come from a
   profile in `llamacpp/gpu-profiles/`, picked from the host's GPU (`nvidia-smi`).
@@ -219,11 +219,11 @@ ElasticStack_ia/labs/
 │   │   ├── sample_web_app/app.py        # Flask shell that registers search_bp
 │   │   ├── web/search_bp.py             # Blueprint + comparison page + /api/search-proxy
 │   │   ├── web/templates/index.html     # Side-by-side comparison UI (port 5001)
-│   │   ├── web/templates/compare.html   # Multi-engine comparison page /compare (ES / OpenSearch / Solr)
+│   │   ├── web/templates/compare.html   # Multi-engine comparison page /compare (Elasticsearch / OpenSearch / Solr)
 │   │   ├── web/templates/_rag_*.html    # RAG options / rendering partials shared by both pages
 │   │   └── scripts/normalize_blog_input.py  # Quick sanity check of crawler output
 │   │
-│   └── search_proxy/                    # Family: multi-engine (ES / OpenSearch / Solr) test tool
+│   └── search_proxy/                    # Family: multi-engine (Elasticsearch / OpenSearch / Solr) test tool
 │       ├── backends/                    # SearchBackend interface + es / os / solr adapters (native features + declared fallbacks)
 │       ├── cli.py                       # python -m themes.search_proxy setup|ingest|query|compare|check
 │       ├── check.py                     # diff_ids: same document ids in every engine and in the source folder (check)
@@ -233,11 +233,11 @@ ElasticStack_ia/labs/
 │
 ├── shared/                              # Generic infrastructure shared across families
 │   ├── post_process/crawler_post_process.py   # Generic crawler post-processing
-│   ├── indexer/elasticsearch_indexer.py       # Generic ES bulk indexer
+│   ├── indexer/elasticsearch_indexer.py       # Generic Elasticsearch bulk indexer
 │   └── helpers/                               # Common helpers
 │
 ├── crawler/                             # Elastic Open Crawler config + launcher (image built by make crawler-image)
-├── elasticsearch/                       # Composable ES templates + ingest pipelines + inference
+├── elasticsearch/                       # Composable Elasticsearch templates + ingest pipelines + inference
 │   ├── components/                      # Reusable component templates (crawler-settings, crawler-mappings-{en,fr,ner,semantic-en,semantic-fr})
 │   ├── index-templates/                 # crawl-{en,fr}[-ner|-semantic]-template (6 patterns crawl-…-*)
 │   ├── inference-endpoints/             # elser-en, e5-multi, rerank-en, rerank-fr, lang-ident
@@ -246,7 +246,7 @@ ElasticStack_ia/labs/
 │   └── README.md                        # Install order + curl commands
 ├── opensearch/                          # search_proxy : ml-commons connectors (TEI bge-m3, TEI reranker)
 ├── solr/                                # search_proxy : configset search-proxy (Solr 10.1) + model store bge-m3
-├── elastic-start-local/                 # Standalone ES/Kibana stack (kept for reference)
+├── elastic-start-local/                 # Standalone Elasticsearch/Kibana stack (kept for reference)
 ├── data/                                # Input / processed data (gitignored)
 ├── docs/                                # Architecture references and illustrations (archives/ : obsolete documents)
 │
@@ -254,7 +254,7 @@ ElasticStack_ia/labs/
 ├── requirements-batch.txt               # Dependencies for batch scripts (NER + Keywords)
 │
 ├── Dockerfile                           # Multi-stage image (base → deps → dev / prod)
-├── docker-compose.yml                   # Base services (ES, Kibana, rest_api, web_app, runner)
+├── docker-compose.yml                   # Base services (Elasticsearch, Kibana, rest_api, web_app, runner)
 ├── docker-compose.dev.yml               # Dev overrides (hot-reload, code mounted)
 ├── docker-compose.prod.yml              # Prod overrides (healthchecks, restart policy)
 ├── Makefile                             # Stack lifecycle + scripted batch commands
@@ -271,7 +271,7 @@ ElasticStack_ia/labs/
 ```bash
 cp .env.example .env             # set ES_PASSWORD, KIBANA_PASSWORD, etc.
 make build-dev                   # build the dev image
-make up-dev                      # start ES + Kibana + REST API + Web App
+make up-dev                      # start Elasticsearch + Kibana + REST API + Web App
 ```
 
 Then open:
@@ -290,8 +290,8 @@ make ner-spacy INPUT=./data MODEL=fr_core_news_lg
 make index INPUT=./data INDEX=my_index ES_PASSWORD=changeme
 make up-dev-proxy                # up-dev-search + OpenSearch (9201, Dashboards 5602) + Solr (8983) for search_proxy
 make down                        # stop the stack (OpenSearch + Solr included; NOT the AI stack → make -C llamacpp down)
-make stack-reset-elastic         # wipe ES + Kibana volumes only (keeps model caches)
-make stack-reset-all             # ⚠️ also drops model cache + ES data
+make stack-reset-elastic         # wipe Elasticsearch + Kibana volumes only (keeps model caches)
+make stack-reset-all             # ⚠️ also drops model cache + Elasticsearch data
 ```
 
 See [`REFERENCE_GUIDE.md`](REFERENCE_GUIDE.md) for the full list of commands and pipeline details.
@@ -331,7 +331,7 @@ make stack-restore-elastic       # rebuild a fresh cluster in dependency order
 ```
 
 **Prerequisite** — the snapshot repository lives on a filesystem path shared with
-the ES container. The `path.repo=/backup` env var and the `es-backup:/backup`
+the Elasticsearch container. The `path.repo=/backup` env var and the `es-backup:/backup`
 volume must be present in `docker-compose.yml` (already wired; apply with
 `make up-dev` after pulling) before either target works. The named volume is
 created `root:root` by Docker, but Elasticsearch runs as uid 1000 / gid 0 and
@@ -349,7 +349,7 @@ Overridable variables (defaults match the repo, TLS off):
 | `ES_URL` | `http://localhost:9200` | Elasticsearch base URL |
 | `KBN_URL` | `http://localhost:5601` | Kibana base URL (data-view export/import) |
 | `SNAPSHOT_REPO` | `backup` | fs snapshot repository name |
-| `REPO_PATH` | `/backup` | `path.repo` location inside the ES container |
+| `REPO_PATH` | `/backup` | `path.repo` location inside the Elasticsearch container |
 | `INDICES` | `crawl-*` | index pattern to snapshot |
 | `ARTIFACTS_DIR` | `./backup-artifacts` | output bundle (git-ignored) |
 
@@ -383,7 +383,7 @@ fix de permissions `/backup` — et rend donc la restauration impossible.
 
 **0. Prérequis (une fois).** Wiring compose appliqué (`path.repo=/backup` +
 volume `es-backup:/backup`, déjà dans `docker-compose.yml`) puis `/backup`
-accessible en écriture par ES, et service d'embedding externe joignable :
+accessible en écriture par Elasticsearch, et service d'embedding externe joignable :
 
 ```bash
 make up-dev
@@ -400,10 +400,10 @@ make stack-backup-elastic        # → snapshot snap-<ts> + bundle ./backup-arti
 **2. Reset** (wipe → nouveau cluster, trial 30 j renouvelé) :
 
 ```bash
-make stack-reset-elastic         # taper "yes" ; supprime UNIQUEMENT es-data + kibana-data, relance ES+Kibana
+make stack-reset-elastic         # taper "yes" ; supprime UNIQUEMENT es-data + kibana-data, relance Elasticsearch+Kibana
 ```
 
-**3. Start / prérequis avant restore.** ES + Kibana sont déjà relancés par le
+**3. Start / prérequis avant restore.** Elasticsearch + Kibana sont déjà relancés par le
 reset (qui attend le health 200). S'assurer que l'embedding externe pour `bge-m3`
 répond bien 1024 dims sur `:8090` (`crawl-setup-bge-m3` le vérifie et échoue
 sinon), et — en option, pour l'UI de recherche — démarrer la pile complète :
@@ -488,7 +488,7 @@ python themes/enrichment/ner/scripts/crawler_post_process_ner.py \
 | SpaCy | `fr_core_news_sm` / `md` / `lg` |
 | Transformers | `Jean-Baptiste/camembert-ner` |
 | Flair | `flair/ner-french`, `flair/ner-english`, `flair/ner-english-large`, `flair/ner-english-fast`, `flair/ner-multi`, `flair/ner-multi-fast` |
-| Elasticsearch | Any NER model deployed in an ES cluster |
+| Elasticsearch | Any NER model deployed in an Elasticsearch cluster |
 | SpaCy-LLM | LLM-backed extraction via a SpaCy config |
 
 The base NER class (`themes/enrichment/ner/modules/nlp_ner/base_nlp_ner.py`) applies a consistent filter:
@@ -510,7 +510,7 @@ The base NER class (`themes/enrichment/ner/modules/nlp_ner/base_nlp_ner.py`) app
 
 - [`docs/specs-plan-prototype-blog-search.md`](docs/specs-plan-prototype-blog-search.md) — Semantic search prototype: specs + implementation plan + live status
 - [`docs/specs-search-multi-backend.md`](docs/specs-search-multi-backend.md) — Multi-engine (Elasticsearch / OpenSearch / Solr) vector search & RAG test tool `search_proxy`: study, native capability matrix, usage, POC and comparison results (lots 2 to 4, 6 and 7 done)
-- [`docs/schemas-search-multi-backend.md`](docs/schemas-search-multi-backend.md) — Mermaid diagrams of `search_proxy`, one per engine: indexing, search, reranking and RAG phases, with services, models and flows
+- [`docs/schemas-search-multi-backend.md`](docs/schemas-search-multi-backend.md) — Mermaid diagrams of `search_proxy`, one per engine: indexing, search, reranking and RAG phases, with services, models and flows (shown as PNG rendered by `make docs-schemas`; the Mermaid source in the document is authoritative)
 - [`docs/search-proxy-ecarts-moteurs.md`](docs/search-proxy-ecarts-moteurs.md) — Behaviour gaps between Elasticsearch, OpenSearch and Solr found by `search_proxy`: causes, workarounds tried, impossibilities (base for the final synthesis / blog post)
 - [`docs/journal-etude-comparative.md`](docs/journal-etude-comparative.md) — Dated chronology of the comparative study: one line + link per engine gap (detailed in the gaps doc above), full entries for infra / tooling problems and their fix
 - [`docs/archives/`](docs/archives/README.md) — Archived documents (no longer describing the project), each with the reason and its replacement

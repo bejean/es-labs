@@ -13,7 +13,7 @@
 > [`specs-search-multi-backend.md`](specs-search-multi-backend.md).
 > Dernière mise à jour : 2026-11-30 (sources citées pour chaque section, et
 > corrections qui en découlent : §4, §5, §7, §8, §12, §13, §15, §16, §18,
-> §19, §21 ; lot 7 : facettes OpenSearch §19, fenêtre sémantique ES §20, pré-filtrage vectoriel §21, pagination §22 ; avant : lots 1 à 4, HNSW et segments, rerank ES sur TEI).
+> §19, §21 ; lot 7 : facettes OpenSearch §19, fenêtre sémantique Elasticsearch §20, pré-filtrage vectoriel §21, pagination §22 ; avant : lots 1 à 4, HNSW et segments, rerank Elasticsearch sur TEI).
 
 ## Conditions de comparaison
 
@@ -22,12 +22,14 @@
   `crawl-semantic-m3-fr-elastic-blog-fr` dans les trois moteurs.
 - **Modèles communs** (règle d'équité) : les trois moteurs appellent les
   mêmes serveurs TEI, `BAAI/bge-m3` (embeddings, 1024 dims) et
-  `BAAI/bge-reranker-v2-m3` (cross-encoder). Le rerank de l'ES passe lui aussi
+  `BAAI/bge-reranker-v2-m3` (cross-encoder). Le rerank d'Elasticsearch passe lui aussi
   par TEI depuis le 2026-11-29 (endpoints `rerank-fr` / `rerank-en`, service
-  `hugging_face`) ; il tournait avant sur le nœud ML de l'ES (voir §10).
+  `hugging_face`) ; il tournait avant sur le nœud ML d'Elasticsearch (voir §10).
+  Aucun moteur n'exécute donc de modèle : motivations et nuances dans
+  [`specs-search-multi-backend.md`](specs-search-multi-backend.md#21-où-tourne-linférence--jamais-dans-les-moteurs) §2.1.
 - **Mêmes réglages applicatifs** : requête lexicale, fenêtres RRF et rerank,
   `rank_constant` repris du prototype `themes/semantic_search`.
-- **Mesure** : recouvrement du top 5 avec l'ES et latence côté client, sur la
+- **Mesure** : recouvrement du top 5 avec Elasticsearch et latence côté client, sur la
   requête « comment améliorer la pertinence de la recherche sémantique ».
   Une seule requête : les chiffres sont indicatifs (pas encore d'évaluation
   nDCG ; lot 5 planifié, spec §4.6).
@@ -39,33 +41,33 @@
 
 | # | Domaine | Écart | Alignable ? | État |
 |---|---|---|---|---|
-| 1 | BM25 | Requête multi-champs centrée termes (Solr) vs centrée champs (ES/OS) | oui | **aligné** (5/5) |
-| 2 | BM25 | Formule ES « legacy » : scores ×2,2 | sans objet (constante) | accepté |
-| 3 | BM25 | Documents supprimés comptés dans l'IDF de l'ES | oui | **aligné** par purge |
+| 1 | BM25 | Requête multi-champs centrée termes (Solr) vs centrée champs (Elasticsearch/OS) | oui | **aligné** (5/5) |
+| 2 | BM25 | Formule Elasticsearch « legacy » : scores ×2,2 | sans objet (constante) | accepté |
+| 3 | BM25 | Documents supprimés comptés dans l'IDF d'Elasticsearch | oui | **aligné** par purge |
 | 4 | Analyse | Analyseurs français | déjà identiques | vérifié |
 | 5 | Sémantique | Découpage en chunks différent (ou absent dans Solr) | partiellement | 0,44 sans découpage, 0,72 avec (10 requêtes) |
-| 6 | Sémantique | Quantification `bbq_hnsw` dans l'ES seulement ; index 2,5 à 4 fois plus petit que dans OpenSearch et Solr | non testé | ouvert (stockage mesuré) |
-| 7 | Sémantique | HNSW approximatif : résultats qui bougent avec le cycle de vie des segments Lucene (ES, Solr) ; faiss (OS) à `ef_search` fixe | en partie (file de candidats, segments relevés) | file Solr alignée sur l'ES ; ES/OS non mesurés |
+| 6 | Sémantique | Quantification `bbq_hnsw` dans Elasticsearch seulement ; index 2,5 à 4 fois plus petit que dans OpenSearch et Solr | non testé | ouvert (stockage mesuré) |
+| 7 | Sémantique | HNSW approximatif : résultats qui bougent avec le cycle de vie des segments Lucene (Elasticsearch, Solr) ; faiss (OS) à `ef_search` fixe | en partie (file de candidats, segments relevés) | file Solr alignée sur Elasticsearch ; Elasticsearch/OS non mesurés |
 | 8 | Hybride | Fenêtre RRF exprimée différemment ; dans Solr, `shards.rows` (non essayé) ou `limit` | oui | aligné par `limit` |
 | 9 | Hybride | Score RRF faux dans Solr avec `fields: ["id","score"]` | oui | contourné |
 | 10 | Rerank | Pas de cross-encoder natif dans Solr | non | fallback applicatif, même ordre |
 | 11 | Rerank | Texte soumis au reranker assemblé par OpenSearch | oui | aligné (`rerank_text`) |
-| 12 | Rerank | Rerank ES sur le CPU du nœud ML (≈100× plus lent) | oui | **aligné** : ES appelle TEI |
+| 12 | Rerank | Rerank Elasticsearch sur le CPU du nœud ML (≈100× plus lent) | oui | **aligné** : Elasticsearch appelle TEI |
 | 13 | Ingestion | Coût et limites des appels d'inférence à l'indexation | oui | contourné |
 | 14 | Ingestion | OpenSearch : création implicite d'index impossible avec `semantic` | oui | contourné |
 | 15 | Configuration | Particularités des connecteurs OpenSearch | oui | contourné |
 | 16 | Configuration | Particularités du module language-models de Solr | oui | contourné |
 | 17 | Fonctions | Sparse, highlight sémantique, GPU : absents dans Solr | non | hors axe commun |
-| 18 | Licence | Fonctions ES utilisées soumises à licence | non | constat |
+| 18 | Licence | Fonctions Elasticsearch utilisées soumises à licence | non | constat |
 | 19 | Facettes | Comptes `terms` d'OpenSearch approximatifs sur un seul shard (recherche concurrente par slices) | oui | **aligné** (`shard_size` 1000) |
-| 20 | Sémantique | ES : la requête `semantic` limite le kNN au `size` de la requête, pas à la fenêtre du rerank ou du RRF | oui | **corrigé** (requête `knn`, `k` explicite) |
+| 20 | Sémantique | Elasticsearch : la requête `semantic` limite le kNN au `size` de la requête, pas à la fenêtre du rerank ou du RRF | oui | **corrigé** (requête `knn`, `k` explicite) |
 | 21 | Filtres | Pré-filtrage de la recherche vectorielle : syntaxe et pièges propres à chaque moteur | oui | **aligné** (pré-filtre dans les 4 moteurs) |
 | 22 | Pagination | Paginer un classement kNN, hybride ou reranké : mécanisme différent dans chaque moteur | oui | **aligné** : liste figée une fois, paginée dans l'UI |
 
 ## 1. BM25 : requête centrée sur les termes ou sur les champs
 
 - **Constat** : avec les mêmes champs (`title^3 meta_description^2
-  headings^2 body`), Solr ne recoupait l'ES que sur 3/5 en `bm25`, alors
+  headings^2 body`), Solr ne recoupait Elasticsearch que sur 3/5 en `bm25`, alors
   qu'OpenSearch était à 4/5.
 - **Cause** : le prototype utilise `multi_match` de type `best_fields`.
   Cette requête est **centrée sur les champs** : chaque champ score tous les
@@ -74,7 +76,7 @@
   meilleur champ, puis on additionne les termes. Un article qui a un terme
   dans le titre et un autre dans le corps est donc favorisé par Solr.
   Requêtes parsées :
-  - ES : `max( 2×meta(t1…t5), 2×headings(t1…t5), body(t1…t5), 3×title(t1…t5) )` ;
+  - Elasticsearch : `max( 2×meta(t1…t5), 2×headings(t1…t5), body(t1…t5), 3×title(t1…t5) )` ;
   - Solr `edismax` : `Σ sur ti de max( 2×meta:ti, 2×headings:ti, 3×title:ti, body:ti )`.
 - **Solutions essayées** :
   - `edismax` avec `tie=0` : reste centré sur les termes. Avec `sow=false`
@@ -93,7 +95,7 @@
   (15,4542 ; 8,3380 ; 7,2453…) et, après la purge du §3, les trois moteurs
   ont le même top 5 (5/5).
 - **Documentation** (recherche du 2026-11-30) :
-  - ES, [multi_match](https://www.elastic.co/docs/reference/query-languages/query-dsl/query-dsl-multi-match-query) :
+  - Elasticsearch, [multi_match](https://www.elastic.co/docs/reference/query-languages/query-dsl/query-dsl-multi-match-query) :
     `best_fields` = un `match` par champ dans un `dis_max` ; `best_fields`
     et `most_fields` sont « field-centric », `cross_fields` et
     `combined_fields` « term-centric ». Blogs OpenSource Connections :
@@ -117,13 +119,13 @@
   (stratégie term-centric d'edismax) est ouvert depuis 2022, sans version
   cible au 2026-11-30.
 
-## 2. BM25 : scores de l'ES multipliés par 2,2
+## 2. BM25 : scores d'Elasticsearch multipliés par 2,2
 
-- **Constat** : pour le même document, l'ES donne 33,99 et
+- **Constat** : pour le même document, Elasticsearch donne 33,99 et
   OpenSearch / Solr 15,45.
-- **Cause** : l'ES calcule le BM25 avec l'ancienne formule de Lucene, qui
+- **Cause** : Elasticsearch calcule le BM25 avec l'ancienne formule de Lucene, qui
   multiplie par `k1 + 1` (= 2,2). L'explication du score le montre : le poids
-  du champ `title` vaut `6,6 × idf × tf` dans l'ES contre `3 × idf × tf` dans
+  du champ `title` vaut `6,6 × idf × tf` dans Elasticsearch contre `3 × idf × tf` dans
   OpenSearch (boost 3 × 2,2).
 - **Impact** : aucun sur le classement d'une requête BM25 seule (facteur
   constant). Les scores bruts ne sont simplement pas comparables d'un moteur
@@ -142,36 +144,36 @@
     LegacyBM25Similarity to Lucene's native BM25Similarity », scores
     « lower… typically by a factor of about 2.2 » ; type `LegacyBM25`
     pour revenir en arrière.
-  - L'ES garde `LegacyBM25Similarity` (`SimilarityProviders`, v9.4.1). La
+  - Elasticsearch garde `LegacyBM25Similarity` (`SimilarityProviders`, v9.4.1). La
     PR de retour au BM25 de Lucene,
     [elastic/elasticsearch#36431](https://github.com/elastic/elasticsearch/pull/36431),
     a été fermée sans fusion le 2026-01-22 (rétrocompatibilité). La
     [doc de similarité](https://www.elastic.co/docs/reference/elasticsearch/index-settings/similarity)
     ne mentionne pas ce facteur.
 
-## 3. BM25 : documents supprimés dans les statistiques de l'ES
+## 3. BM25 : documents supprimés dans les statistiques d'Elasticsearch
 
-- **Constat** : même après l'alignement du §1, l'ES gardait un 4ᵉ résultat
+- **Constat** : même après l'alignement du §1, Elasticsearch gardait un 4ᵉ résultat
   différent ; ses IDF différaient légèrement (`title:pertinenc` : 5,873
   contre 5,791).
-- **Cause** : l'index ES contenait 381 documents supprimés, restes des
+- **Cause** : l'index Elasticsearch contenait 381 documents supprimés, restes des
   réingestions. Lucene les compte dans `N` et `n` de l'IDF tant que les
   segments ne sont pas fusionnés. OpenSearch et Solr n'en avaient aucun.
 - **Solution testée** : `POST <index>/_forcemerge?only_expunge_deletes=true`
   (sans perte de données). Résultat : 0 document supprimé, top 5 identique
-  dans les trois moteurs (5/5), scores ES = scores OpenSearch × 2,2.
+  dans les trois moteurs (5/5), scores Elasticsearch = scores OpenSearch × 2,2.
 - **À retenir** : pour comparer des moteurs, partir d'index fraîchement créés
   ou purger les suppressions avant de mesurer. Dans un index vivant, ce biais
   existe dans les trois moteurs.
 - **Effet de bord** : la fusion a changé les segments, donc les graphes HNSW
-  de l'ES (§7).
+  d'Elasticsearch (§7).
 - **Documentation** (2026-11-30) : javadoc Lucene
   [`CollectionStatistics`](https://lucene.apache.org/core/10_3_0/core/org/apache/lucene/search/CollectionStatistics.html)
   (« Values may include statistics on deleted documents that have not yet
   been merged away ») ; M. McCandless,
   [Lucene's Handling of Deleted Documents](https://www.elastic.co/blog/lucenes-handling-of-deleted-documents)
   (2015 : après une fusion, les statistiques « jump closer to their true
-  values, changing hit scores ») ; ES,
+  values, changing hit scores ») ; Elasticsearch,
   [consistent scoring](https://www.elastic.co/docs/solutions/search/full-text/search-relevance/consistent-scoring)
   (« deleted documents are taken into account for index statistics » ;
   `dfs_query_then_fetch` agrège les statistiques des shards, suppressions
@@ -189,7 +191,7 @@
 
 | Étape | Elasticsearch 9.4 | OpenSearch 3.10 | Solr 10.1 |
 |---|---|---|---|
-| Déclaration | analyseur intégré `french` | analyseur intégré `french` (mapping dérivé des composants ES) | `text_fr` du configset, choisi par `text_${search.proxy.lang}` |
+| Déclaration | analyseur intégré `french` | analyseur intégré `french` (mapping dérivé des composants Elasticsearch) | `text_fr` du configset, choisi par `text_${search.proxy.lang}` |
 | Tokenizer | `standard` | `standard` | `StandardTokenizer` |
 | Élision | articles `l m t qu n s j d c jusqu quoiqu lorsqu puisqu`, casse ignorée | idem | `ElisionFilter`, `lang/contractions_fr.txt` (mêmes 13 articles) |
 | Minuscules | `lowercase` | `lowercase` | `LowerCaseFilter` |
@@ -202,10 +204,10 @@
 - **Piège évité** : le schéma Solr d'origine utilisait `text_general` (sans
   racinisation française). Le champ doit être typé selon la langue de
   l'index ; Solr accepte une propriété de core dans l'attribut `type`.
-- **Documentation** (2026-11-30) : ES,
+- **Documentation** (2026-11-30) : Elasticsearch,
   [analyseur `french`](https://www.elastic.co/docs/reference/text-analysis/analysis-lang-analyzer#french-analyzer) ;
   OpenSearch, [French analyzer](https://docs.opensearch.org/latest/analyzers/language-analyzers/french/).
-  Dans le code (ES v9.4.1, OpenSearch 3.10.0), `FrenchAnalyzerProvider`
+  Dans le code (Elasticsearch v9.4.1, OpenSearch 3.10.0), `FrenchAnalyzerProvider`
   instancie le `FrenchAnalyzer` de Lucene. Solr 10.1 : `text_fr` du
   configset `_default`. Les listes `stopwords_fr.txt` (Solr) et
   `snowball/french_stop.txt` (Lucene 10.4) contiennent les mêmes 154 mots.
@@ -216,7 +218,7 @@
 ## 5. Sémantique : découpage en chunks
 
 - **Constat** : même modèle, mêmes données, mais le top 5 sémantique ne
-  recoupe l'ES qu'à 1/5 (OpenSearch) et 1/5 à 3/5 (Solr).
+  recoupe Elasticsearch qu'à 1/5 (OpenSearch) et 1/5 à 3/5 (Solr).
 - **Cause** : chaque moteur découpe différemment, et les scores cosinus sont
   très serrés (0,79 à 0,81) : un léger changement de découpage suffit à
   réordonner.
@@ -231,23 +233,23 @@
   - OpenSearch : `fixed_token_length` 250 / 10 %, le plus proche disponible ;
   - Solr natif (`solr`) : un vecteur par article, TEI tronque au-delà de
     8 192 tokens (articles de 1 300 mots en médiane, 6 100 au plus) ;
-  - Solr fallback (`solr-chunks`) : découpage calqué sur l'ES. La chaîne
+  - Solr fallback (`solr-chunks`) : découpage calqué sur Elasticsearch. La chaîne
     native `TextToVectorUpdateProcessorFactory` ne vectorise ni les
     documents enfants ni un champ multivalué : le calcul des vecteurs doit
     sortir du moteur.
 - **Résultat sur une requête** : peu concluant (2/5 puis 1/5 selon l'état
-  des segments ES, contre 2/5 puis 3/5 pour un vecteur par article).
-- **Résultat sur 10 requêtes** (recouvrement moyen du top 5 avec l'ES, après
+  des segments Elasticsearch, contre 2/5 puis 3/5 pour un vecteur par article).
+- **Résultat sur 10 requêtes** (recouvrement moyen du top 5 avec Elasticsearch, après
   l'alignement de la file de candidats du §7) :
 
   | | `semantic` | `hybrid` |
   |---|---|---|
   | OpenSearch (découpage natif `fixed_token_length`) | 0,72 | 0,80 |
   | `solr` (un vecteur par article) | 0,44 | 0,64 |
-  | `solr-chunks` (découpage applicatif calqué sur l'ES) | 0,72 | 0,88 |
+  | `solr-chunks` (découpage applicatif calqué sur Elasticsearch) | 0,72 | 0,88 |
 
   Le découpage est donc le premier facteur d'écart en sémantique : sans lui,
-  Solr ne retrouve qu'un peu moins de la moitié des documents de l'ES ; avec
+  Solr ne retrouve qu'un peu moins de la moitié des documents d'Elasticsearch ; avec
   un découpage proche, il rejoint OpenSearch. Le reste de l'écart tient au
   découpage pas tout à fait identique, à la quantification (§6) et à la
   recherche approchée (§7). Une seule requête ne suffit pas à conclure.
@@ -260,7 +262,7 @@
   `childrenOf`).
 - **Sources** (recherche du 2026-11-30 ; deux nuances apportées au tableau
   ce jour-là) :
-  - ES : Search Labs, [chunking des endpoints d'inférence](https://www.elastic.co/search-labs/blog/elasticsearch-chunking-inference-api-endpoints)
+  - Elasticsearch : Search Labs, [chunking des endpoints d'inférence](https://www.elastic.co/search-labs/blog/elasticsearch-chunking-inference-api-endpoints)
     (`sentence` 250 / 1 par défaut pour les endpoints créés après 8.16) et
     [chunking au niveau du champ](https://www.elastic.co/search-labs/blog/semantic-text-chunking-index-options)
     (`chunking_settings` du `semantic_text`, GA 9.1, appliqué après
@@ -289,26 +291,26 @@
 
 ## 6. Sémantique : quantification des vecteurs
 
-- **Constat** : l'ES indexe les vecteurs `semantic_text` en `bbq_hnsw`
+- **Constat** : Elasticsearch indexe les vecteurs `semantic_text` en `bbq_hnsw`
   (quantification binaire, `crawler-mappings-semantic-m3-fr.json`).
   OpenSearch et Solr gardent des vecteurs float.
 - **Impact supposé** : un rappel et un ordre légèrement différents à scores
-  serrés. **Non isolé** : il faudrait un index ES en `hnsw` float (ou une
+  serrés. **Non isolé** : il faudrait un index Elasticsearch en `hnsw` float (ou une
   quantification équivalente ailleurs) et une mesure sur plusieurs requêtes.
   Candidat pour le lot 5 (évaluation).
 - **Mesure de stockage** (lot 6, 2026-11-30, mêmes articles dans les trois
   moteurs, 1 shard, sans fusion forcée ; spec §5.6) : franceinfo (84 908
-  articles) occupe **660 Mo** dans l'ES, **1,6 Go** dans OpenSearch et
+  articles) occupe **660 Mo** dans Elasticsearch, **1,6 Go** dans OpenSearch et
   **2,7 Go** dans Solr ; RFI (96 945 articles) 1 024 Mo, 2,8 Go et 4,1 Go.
   Le nombre de vecteurs de chunks est voisin (145 682 à 148 417 pour
   franceinfo, §5). Cause supposée, non isolée : vecteurs quantifiés `bbq`
-  dans l'ES (le float d'origine est en principe conservé pour le
+  dans Elasticsearch (le float d'origine est en principe conservé pour le
   rescoring, à vérifier avec `_disk_usage`), float 32 bits dans faiss
   (OpenSearch) ; le core Solr porte deux jeux de vecteurs, un par article
   (`solr`) et un par chunk (`solr-chunks`). À ventiler par champ avant
-  toute conclusion (`_disk_usage` ES et OpenSearch, `/admin/segments`
+  toute conclusion (`_disk_usage` Elasticsearch et OpenSearch, `/admin/segments`
   détaillé Solr).
-- **Documentation** (recherche du 2026-11-30) : ES,
+- **Documentation** (recherche du 2026-11-30) : Elasticsearch,
   [semantic_text](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/semantic-text)
   (index créés avec un `semantic_text` dense « quantized to `bbq_hnsw`
   automatically » dès **64** dimensions, GA 9.1 ; `element_type` `bfloat16`
@@ -316,8 +318,8 @@
   défauts ([dense_vector](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/dense-vector) :
   `bbq_hnsw` dès 384 dimensions en 9.1+, `bbq_disk` en 9.4 « when
   available under the current license »). Sur-échantillonnage par défaut
-  3× (page BBQ, `bbq.md` de la doc ES : « if you request k:10,
-  Elasticsearch retrieves 30 candidates » ; voir [ES-knn] au §7).
+  3× (page BBQ, `bbq.md` de la doc Elasticsearch : « if you request k:10,
+  Elasticsearch retrieves 30 candidates » ; voir [Elasticsearch-knn] au §7).
   Seule mesure publiée trouvée : Search Labs,
   [BBQ et Jina v5](https://www.elastic.co/search-labs/en/blog/bbq-quantization-jina-embeddings-v5)
   (rappel@10 de 0,989 à 0,994, modèle entraîné pour la quantification,
@@ -328,8 +330,8 @@
 
 ### Constat
 
-- Après la fusion des segments de l'index ES (§3), sans aucun autre
-  changement, les recouvrements sémantiques avec l'ES ont bougé : `solr`
+- Après la fusion des segments de l'index Elasticsearch (§3), sans aucun autre
+  changement, les recouvrements sémantiques avec Elasticsearch ont bougé : `solr`
   2/5 → 3/5, `solr-chunks` 2/5 → 1/5.
 - Mesure dédiée sur Solr (ci-dessous) : fusionner l'index en un seul segment
   fait chuter le rappel de la recherche par chunks de 0,90 à 0,76, avec un
@@ -337,7 +339,7 @@
 
 ### Le phénomène
 
-L'ES et Solr utilisent le HNSW de Lucene. OpenSearch, dans cette
+Elasticsearch et Solr utilisent le HNSW de Lucene. OpenSearch, dans cette
 configuration, utilise le moteur **faiss** (le champ `semantic` crée un
 `knn_vector` `engine: faiss`, `hnsw`), mais garde le même principe d'un index
 vectoriel par segment Lucene. Trois propriétés en découlent :
@@ -345,18 +347,18 @@ vectoriel par segment Lucene. Trois propriétés en découlent :
 1. **Un graphe HNSW par segment.** Un index Lucene est une suite de
    segments immuables. Le format vectoriel HNSW (`Lucene99HnswVectorsFormat`
    et ses variantes quantifiées) construit un graphe **dans chaque segment**.
-   La documentation ES le montre indirectement : changer le type d'index d'un
+   La documentation Elasticsearch le montre indirectement : changer le type d'index d'un
    `dense_vector` ne s'applique qu'aux nouveaux segments, et il faut
-   réindexer ou fusionner pour tout convertir [ES-dense-vector].
+   réindexer ou fusionner pour tout convertir [Elasticsearch-dense-vector].
 2. **Une recherche par segment, puis une fusion.** Une requête kNN
    (`KnnFloatVectorQuery`, ou `DiversifyingChildrenFloatKnnVectorQuery`
    pour le `childrenOf` de Solr) parcourt le graphe de chaque segment, puis
    garde les `k` meilleurs de l'ensemble. Depuis Lucene 10.3, la file de
    chaque segment n'est **pas** `k` mais une part de `k` proportionnelle à la
    taille du segment, plus une marge (stratégie « optimiste », détail
-   ci-dessous) [Lucene-changes] [Lucene-src]. L'ES ajoute un niveau : `k` et
+   ci-dessous) [Lucene-changes] [Lucene-src]. Elasticsearch ajoute un niveau : `k` et
    `num_candidates` s'entendent **par shard**, et le shard parcourt chacun
-   de ses segments [ES-knn].
+   de ses segments [Elasticsearch-knn].
 3. **Une recherche gloutonne.** HNSW part d'un point d'entrée et se déplace
    vers les voisins les plus proches de la requête, en gardant une file de
    candidats de taille `ef` [HNSW]. Plus la file est petite, plus la
@@ -369,7 +371,7 @@ vectoriel par segment Lucene. Trois propriétés en découlent :
    |---|---|---|---|
    | Implémentation | HNSW Lucene, `bbq_hnsw` (bfloat16 + quantification binaire) | faiss HNSW, vecteurs float | HNSW Lucene, vecteurs float |
    | Construction | `m: 16`, `ef_construction: 100` | défauts faiss (non relevés) | défauts Solr : 16 connexions, largeur 100 |
-   | File à la recherche | `num_candidates` = 1,5 × `k`, porté à `k × oversample` = **3 × `k`** par le rescoring `bbq` [ES-knn] | `index.knn.algo_param.ef_search` = **100**, quel que soit `k` | **`topK`** : la file vaut le nombre de résultats demandés |
+   | File à la recherche | `num_candidates` = 1,5 × `k`, porté à `k × oversample` = **3 × `k`** par le rescoring `bbq` [Elasticsearch-knn] | `index.knn.algo_param.ef_search` = **100**, quel que soit `k` | **`topK`** : la file vaut le nombre de résultats demandés |
 
 Conséquence : **le nombre et la taille des segments changent la quantité
 d'exploration.** Lucene 10.4 (celui de Solr 10.1) calcule la file de chaque
@@ -414,7 +416,7 @@ La segmentation, elle, n'est pas maîtrisée :
   commits), des réingestions, des suppressions et de la politique de fusion
   de chaque moteur ;
 - deux moteurs qui reçoivent les mêmes documents n'ont donc pas les mêmes
-  segments (au moment de la mesure : 5 dans l'ES, 9 dans OpenSearch, 7 puis 1
+  segments (au moment de la mesure : 5 dans Elasticsearch, 9 dans OpenSearch, 7 puis 1
   dans Solr), ni les mêmes graphes ;
 - un même index change de comportement au fil des fusions automatiques, sans
   rien changer aux données.
@@ -525,7 +527,7 @@ rappel@5 moyen par rapport au top 5 exact :
 | vecteur de l'article, `topK=5` (490 vecteurs) | 1,00 | 1,00 |
 | vecteur de l'article, `topK=50` | 1,00 | 1,00 |
 | meilleur chunk, `topK=5` (3 645 vecteurs) | **0,90** | **0,76** |
-| meilleur chunk, `topK=15` (file de l'ES pour `k=5`) | — | 0,88 |
+| meilleur chunk, `topK=15` (file d'Elasticsearch pour `k=5`) | — | 0,88 |
 | meilleur chunk, `topK=50` | 1,00 | 1,00 |
 
 Détail de la requête « recherche vectorielle et embeddings », un seul
@@ -552,10 +554,10 @@ chunks forment un graphe sept fois plus grand.
 ### Ce qui est alignable, et comment
 
 - **Élargir la file de candidats**, indépendamment du nombre de résultats :
-  - ES : `num_candidates` (par défaut 1,5 × `k`). Pour les vecteurs
+  - Elasticsearch : `num_candidates` (par défaut 1,5 × `k`). Pour les vecteurs
     quantifiés `bbq_hnsw`, la relecture des vecteurs complets
     (`rescore_vector`) porte `num_candidates` à au moins `k × oversample`
-    [ES-knn] ;
+    [Elasticsearch-knn] ;
   - Solr : seul `topK` a été utilisé ici. Demander `topK` plus grand que le
     nombre de résultats voulus et ne garder que les premiers revient au même
     (`topK=50` : rappel 1,00). Alternative native non essayée, relevée le
@@ -564,15 +566,15 @@ chunks forment un graphe sept fois plus grand.
     « The effective `efSearch` value is calculated internally as
     `efSearchScaleFactor * topK` », défaut 1,0) ;
   - OpenSearch : `ef_search` (100 par défaut) donne déjà une file bien plus
-    large que celle de l'ES pour un top 5 ou un top 10. Non modifié.
+    large que celle d'Elasticsearch pour un top 5 ou un top 10. Non modifié.
 - **Solution appliquée à l'adaptateur Solr** (2026-11-27) : il demandait
-  `topK = k`. Il demande maintenant `topK = 3 × k`, la file effective de l'ES
+  `topK = k`. Il demande maintenant `topK = 3 × k`, la file effective d'Elasticsearch
   avec `bbq_hnsw`, et ne garde que les `k` premiers (constante
   `KNN_CANDIDATES_FACTOR`, en `semantic` comme dans la jambe vectorielle de
   l'hybride). Résultats :
   - rappel@5 de la recherche par chunks, index en un segment : 0,76 → 0,88
     (`topK=15`) ;
-  - recouvrement moyen de `solr-chunks` avec l'ES sur 10 requêtes : 0,66 →
+  - recouvrement moyen de `solr-chunks` avec Elasticsearch sur 10 requêtes : 0,66 →
     0,72 en `semantic`, 0,86 → 0,88 en `hybrid` ;
   - variante `solr` (vecteur par article) : inchangée (0,44 et 0,64), son
     graphe de 490 vecteurs était déjà parcouru exactement.
@@ -590,7 +592,7 @@ chunks forment un graphe sept fois plus grand.
   (exhaustive) donne un résultat indépendant des segments, au prix de la
   latence.
 
-Mesure en attente : le rappel de l'ES et d'OpenSearch face à leur propre
+Mesure en attente : le rappel d'Elasticsearch et d'OpenSearch face à leur propre
 recherche exhaustive, pour séparer l'effet du découpage de celui de
 l'approximation. Objectif et méthode : [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)
 (« Rappel kNN des trois moteurs face à une recherche exhaustive »).
@@ -601,12 +603,12 @@ l'approximation. Objectif et méthode : [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)
   nearest neighbor search using Hierarchical Navigable Small World graphs*,
   [arXiv:1603.09320](https://arxiv.org/abs/1603.09320) : recherche
   gloutonne, file de candidats `ef`, minima locaux.
-- [ES-knn] Elasticsearch, *knn query* : `k` et `num_candidates` par shard,
+- [Elasticsearch-knn] Elasticsearch, *knn query* : `k` et `num_candidates` par shard,
   `num_candidates` par défaut à 1,5 × `k`, effet de `rescore_vector`
   ([doc](https://www.elastic.co/docs/reference/query-languages/query-dsl/query-dsl-knn-query),
   source `docs/reference/query-languages/query-dsl/query-dsl-knn-query.md`
   du dépôt `elastic/elasticsearch`).
-- [ES-dense-vector] Elasticsearch, *dense_vector*, section « Updatable field
+- [Elasticsearch-dense-vector] Elasticsearch, *dense_vector*, section « Updatable field
   type » : le type d'index vectoriel s'applique par segment, réindexer ou
   fusionner pour convertir l'existant
   ([doc](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/dense-vector)).
@@ -630,7 +632,7 @@ l'approximation. Objectif et méthode : [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)
   `/update?optimize=true&maxSegments=1` sur `crawl-semantic-m3-fr-elastic-blog-fr`.
   Files par segment du tableau calculées le 2026-11-28 avec la formule de
   [Lucene-src] sur les tailles de segments relevées pendant la mesure.
-- [ES-dense-vector] également pour `flat_index_threshold` (9.4) ;
+- [Elasticsearch-dense-vector] également pour `flat_index_threshold` (9.4) ;
   Elasticsearch, *Distributed Architecture Guide*, « Segment Merges »
   (`docs/internal/DistributedArchitectureGuide.md`).
 - [OS-knn] OpenSearch, *Vector search settings* (`approximate_threshold`,
@@ -650,8 +652,8 @@ l'approximation. Objectif et méthode : [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)
     `k > ef_search`, faiss n'explorait que `ef_search` candidats ; sans effet
     pour `k ≤ 100`. [k-NN#2407](https://github.com/opensearch-project/k-NN/issues/2407)
     (ouverte) : rappel différent entre Lucene et faiss à `ef_search` égal.
-    OpenSearch 3.10.0 embarque Lucene 10.6.0 (ES 9.4.1 : 10.4.0).
-  - ES, [elastic/elasticsearch#119180](https://github.com/elastic/elasticsearch/issues/119180)
+    OpenSearch 3.10.0 embarque Lucene 10.6.0 (Elasticsearch 9.4.1 : 10.4.0).
+  - Elasticsearch, [elastic/elasticsearch#119180](https://github.com/elastic/elasticsearch/issues/119180)
     (« Recurring searches with the same request for dense_vector exhibit
     consistency issues », fermée le 2025-09-29) : résultats instables,
     stabilisés par un force merge en un segment ; cause reliée par Elastic
@@ -688,11 +690,11 @@ l'approximation. Objectif et méthode : [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)
 - **Résultat** : la fusion se comporte de façon comparable. Les écarts en
   `hybrid` (2/5 à 4/5) viennent surtout de la jambe sémantique (§5 à §7).
 - **Biais découvert le 2026-11-30** (§20) : jusque-là, la jambe sémantique
-  de l'ES n'apportait que `size` documents à la fusion (10), contre la
+  d'Elasticsearch n'apportait que `size` documents à la fusion (10), contre la
   fenêtre RRF (50) pour OpenSearch et Solr. Les recouvrements `hybrid` et
   `hybrid_rerank` mesurés aux lots 2 à 4 portent ce biais ; corrigé depuis.
 - **Documentation** (recherche du 2026-11-30) :
-  - ES, [RRF retriever](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/retrievers/rrf-retriever) :
+  - Elasticsearch, [RRF retriever](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/retrievers/rrf-retriever) :
     `rank_window_size` « determines the size of the individual result sets
     per query » (défaut 10, ≥ `size`), `rank_constant` 60 par défaut.
   - OpenSearch, [Hybrid search pagination](https://docs.opensearch.org/latest/vector-search/ai-search/hybrid-search/pagination/)
@@ -760,24 +762,24 @@ l'approximation. Objectif et méthode : [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)
   rerank natif. En `hybrid_rerank`, l'écart restant vient du pool de
   candidats de la fusion, pas du reranker.
 - **`semantic_rerank`** (lot 4, 2026-11-29) : le rerank ne réaligne pas les
-  moteurs (top 5 : 2/5 OS, 1/5 Solr par rapport à l'ES). Le pool soumis au
+  moteurs (top 5 : 2/5 OS, 1/5 Solr par rapport à Elasticsearch). Le pool soumis au
   reranker est le top 20 sémantique de chaque moteur, qui ne se recouvre
-  qu'à 12/20 (OS) et 8/20 (Solr) avec l'ES : l'écart sémantique (§5 à §7)
+  qu'à 12/20 (OS) et 8/20 (Solr) avec Elasticsearch : l'écart sémantique (§5 à §7)
   passe tel quel au reranker. En `bm25_rerank` et `hybrid_rerank`, la part
   lexicale du pool, identique, compense. Une seule requête : indicatif.
-  Mesure biaisée côté ES (pool limité à `size`, §20) : à refaire.
+  Mesure biaisée côté Elasticsearch (pool limité à `size`, §20) : à refaire.
 - **Impossible** : rerank cross-encoder exécuté par Solr lui-même.
 - **Implémentation** : rerank applicatif `_rerank` de
   `themes/search_proxy/backends/solr.py` (signalé `fallback=True`) ;
   `semantic_rerank` : `themes/semantic_search/modules/nlp_semantic_search/semantic_rerank.py`
-  (ES), branches `semantic_rerank` des adaptateurs OpenSearch et Solr.
+  (Elasticsearch), branches `semantic_rerank` des adaptateurs OpenSearch et Solr.
 - **Documentation** (recherche du 2026-11-30) : Solr,
   [Query Re-Ranking](https://solr.apache.org/guide/solr/latest/query-guide/query-re-ranking.html)
   (« Three rank queries are currently included » : `rerank`, `xport`,
   `ltr`) et [Text to Vector](https://solr.apache.org/guide/solr/latest/query-guide/text-to-vector.html)
   (le module language-models ne fait que de l'embedding) ; late
   interaction : [SOLR-17975](https://issues.apache.org/jira/browse/SOLR-17975)
-  (fermé, 10.1). ES, service
+  (fermé, 10.1). Elasticsearch, service
   [`hugging_face`](https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-inference-put-hugging-face)
   (tâche `rerank`). OpenSearch,
   [Rerank processor](https://docs.opensearch.org/latest/search-plugins/search-pipelines/rerank-processor/)
@@ -807,17 +809,17 @@ l'approximation. Objectif et méthode : [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)
   (rerank de chunks nested).
 - **Solution** : reranker sur un champ unique `rerank_text`
   (titre + `. ` + meta description), calculé à l'ingestion par le même script
-  que l'ES (`elasticsearch/pipelines/rerank-text.json`), et en Python pour
+  qu'Elasticsearch (`elasticsearch/pipelines/rerank-text.json`), et en Python pour
   Solr. Les trois moteurs soumettent alors exactement le même texte.
 
-## 12. Rerank : latence de l'ES
+## 12. Rerank : latence d'Elasticsearch
 
-- **Constat initial** : `bm25_rerank` ES à 7,9 s puis 30 ms sur la même
+- **Constat initial** : `bm25_rerank` Elasticsearch à 7,9 s puis 30 ms sur la même
   requête rejouée ; OpenSearch et Solr vers 4,5 à 5 s (rerank TEI sur CPU).
-  Puis, TEI sur le GPU de laumou (2026-11-29) : ES 8,8 à 10 s sur une requête
+  Puis, TEI sur le GPU de laumou (2026-11-29) : Elasticsearch 8,8 à 10 s sur une requête
   neuve (10 résultats, fenêtre de 30), OpenSearch et Solr 80 à 160 ms.
-- **Cause vérifiée** (2026-11-29) : le modèle de rerank de l'ES tournait sur
-  le **nœud ML de l'ES**, CPU seulement (import Eland en FR, `.rerank-v1` en
+- **Cause vérifiée** (2026-11-29) : le modèle de rerank d'Elasticsearch tournait sur
+  le **nœud ML d'Elasticsearch**, CPU seulement (import Eland en FR, `.rerank-v1` en
   EN, `num_threads=2`), environ 200 ms par paire requête-document. Les
   nœuds ML d'un cluster auto-hébergé n'utilisent pas de GPU (libtorch CPU) ;
   le GPU n'existe que dans le service managé EIS (Elastic Cloud, ou Cloud
@@ -828,7 +830,7 @@ l'approximation. Objectif et méthode : [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)
   répétée.
 - **Solution retenue** : `rerank-fr` et `rerank-en` deviennent des endpoints
   externes, service `hugging_face`, qui appellent le même `tei-rerank` que
-  OpenSearch et Solr (`make crawl-setup-rerank`). Même requête ES : 10 s →
+  OpenSearch et Solr (`make crawl-setup-rerank`). Même requête Elasticsearch : 10 s →
   70 à 110 ms, top 10 identique (10/10, deux requêtes). Les trois moteurs
   utilisent désormais le même modèle sur le même GPU, en FR comme en EN
   (l'EN utilisait `.rerank-v1`, autre modèle). L'erreur 408 à froid
@@ -853,11 +855,11 @@ l'approximation. Objectif et méthode : [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)
     (2025-10-09 : « from self-managed, CPU-based workflows to the
     GPU-optimized … Elastic Inference Service ») ; build de libtorch de
     `elastic/ml-cpp` (`build-setup/linux.md`, MKL / MKLDNN « for PyTorch CPU
-    inference », sans CUDA). Le GPU de l'ES sert à l'indexation vectorielle
+    inference », sans CUDA). Le GPU d'Elasticsearch sert à l'indexation vectorielle
     (cuVS, [GPU vector indexing](https://www.elastic.co/docs/solutions/search/vector/gpu-vector-indexing)),
     pas à l'inférence.
   - [Connect self-managed cluster to EIS](https://www.elastic.co/docs/explore-analyze/elastic-inference/connect-self-managed-cluster-to-eis) :
-    ES ≥ 9.3, « Enterprise self-managed license or an active self-managed
+    Elasticsearch ≥ 9.3, « Enterprise self-managed license or an active self-managed
     trial license », compte Elastic Cloud.
   - Cache d'inférence : `cache_size` de
     [start trained model deployment](https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-ml-start-trained-model-deployment)
@@ -880,7 +882,7 @@ l'approximation. Objectif et méthode : [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)
   indexation, génération LLM arrêtée).
 - **Constat GPU** : avec `TEI_MAX_BATCH_TOKENS=262144`, TEI sature une carte
   de 8 Go (CUDA OOM) dès que les lots sont gros. Contournement : petits lots
-  (`--batch-size 2` OpenSearch, `1` ES, 10 Solr). Correctif durable
+  (`--batch-size 2` OpenSearch, `1` Elasticsearch, 10 Solr). Correctif durable
   appliqué depuis (profils GPU du 2026-11-30, journal) :
   `TEI_MAX_BATCH_TOKENS=65536` dans `llamacpp/gpu-profiles/*.env`.
 - **Limite TEI par requête** (corrigée le 2026-11-30) : le défaut de TEI
@@ -895,7 +897,7 @@ l'approximation. Objectif et méthode : [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)
     infer this number automatically ») ; OOM :
     [text-embeddings-inference#760](https://github.com/huggingface/text-embeddings-inference/issues/760)
     (images `turing-`, fermée par la PR #953, jalon 1.10.0).
-  - ES, code v9.4.1 : `OpenAiServiceFields.EMBEDDING_MAX_BATCH_SIZE = 2048`
+  - Elasticsearch, code v9.4.1 : `OpenAiServiceFields.EMBEDDING_MAX_BATCH_SIZE = 2048`
     (repris de la limite d'OpenAI), passé à `EmbeddingRequestChunker` ;
     réglage de cluster `indices.inference.batch_size`
     (`ShardBulkInferenceActionFilter`, absent de la doc publique). Le
@@ -1038,7 +1040,7 @@ l'approximation. Objectif et méthode : [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)
     SPLADE ; seul voisin, `RankField` / FeatureField
     ([SOLR-14590](https://issues.apache.org/jira/browse/SOLR-14590), 8.6),
     sans littérature sur un usage SPLADE.
-  - Highlight sémantique : ES,
+  - Highlight sémantique : Elasticsearch,
     [highlighting](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/highlighting)
     (« By default, semantic and semantic_text fields use the semantic
     highlighter ») ; OpenSearch, highlighter `semantic` introduit en 3.0,
@@ -1048,7 +1050,7 @@ l'approximation. Objectif et méthode : [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)
 
 ## 18. Licence Elasticsearch
 
-- **Constat** : le laboratoire fonctionne avec une licence d'essai ES. À son
+- **Constat** : le laboratoire fonctionne avec une licence d'essai Elasticsearch. À son
   expiration, la stack a dû être renouvelée par sauvegarde → réinitialisation
   → restauration (2026-11-27), et Kibana était indisponible entre-temps.
   OpenSearch et Solr n'ont pas de licence à gérer. Cette procédure n'est
@@ -1056,7 +1058,7 @@ l'approximation. Objectif et méthode : [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)
   version majeure (voir « Sources »).
 - **Licence en cours** (2026-11-29) : essai, expiration le 2026-12-27.
 - **Niveau exigé** (tranché le 2026-11-30 sur la grille officielle, qui
-  remplace le « à confirmer » précédent) : toutes les fonctions ES
+  remplace le « à confirmer » précédent) : toutes les fonctions Elasticsearch
   utilisées ici exigent **Enterprise**. C'est le cas du retriever `rrf`, du
   `text_similarity_reranker` et de l'API d'inférence avec des services
   tiers (`openai`, `hugging_face`). EIS (GPU) et l'indexation vectorielle
@@ -1091,7 +1093,7 @@ l'approximation. Objectif et méthode : [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)
 ## 19. Facettes : comptes `terms` approximatifs dans OpenSearch
 
 - **Constat** (lot 7, 2026-11-30) : sur le corpus franceinfo identique, les
-  comptes d'auteurs de l'ES et de Solr sont égaux ; ceux d'OpenSearch sont
+  comptes d'auteurs d'Elasticsearch et de Solr sont égaux ; ceux d'OpenSearch sont
   plus bas en fin de liste (ex. 30 au lieu de 34) et un auteur sort du top
   50. `doc_count_error_upper_bound` vaut 13.
 - **Cause** (établie le 2026-11-30 par la documentation et le code ; elle
@@ -1122,8 +1124,8 @@ l'approximation. Objectif et méthode : [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)
     articles) n'a aucun appui : l'erreur ne dépend que du nombre de
     résultats partiels réduits.
 - **Solution** : `shard_size: 1000` dans les agrégations de présélection
-  (`agg_facets`, `themes/search_proxy/backends/base.py`, commun à l'ES et
-  à OpenSearch ; sans effet sur l'ES). Auteurs et années sont alors
+  (`agg_facets`, `themes/search_proxy/backends/base.py`, commun à Elasticsearch et
+  à OpenSearch ; sans effet sur Elasticsearch). Auteurs et années sont alors
   identiques dans les trois moteurs.
 - **Pour l'article** : une agrégation `terms` n'est exacte que si sa marge
   d'erreur est nulle ; la demander (`show_term_doc_count_error`) avant de
@@ -1148,10 +1150,10 @@ l'approximation. Objectif et méthode : [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)
   décrit exactement nos symptômes : comptes plus bas, erreur plus haute.
   C'est un comportement documenté, pas un bug ouvert.
 
-## 20. Sémantique : fenêtre réelle de la jambe sémantique dans l'ES
+## 20. Sémantique : fenêtre réelle de la jambe sémantique dans Elasticsearch
 
 - **Constat** (lot 7, 2026-11-30) : avec une fenêtre de rerank de 60, le
-  top 10 ES `semantic_rerank` était identique à celui d'une fenêtre de 10
+  top 10 Elasticsearch `semantic_rerank` était identique à celui d'une fenêtre de 10
   (10/10), alors qu'OpenSearch et Solr changent (1/10) ; le debug montrait
   10 candidats seulement.
 - **Cause** (vérifiée) : sur un `semantic_text` **dense**, la requête
@@ -1163,7 +1165,7 @@ l'approximation. Objectif et méthode : [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)
   `semantic_rerank` ne voyait que `size` candidats, et la jambe sémantique
   de `hybrid` / `hybrid_rerank` n'apportait que `size` documents à la
   fusion (§8).
-- **Lecture du code** (2026-11-30, ES v9.4.1) : `SemanticTextFieldMapper.semanticQuery`
+- **Lecture du code** (2026-11-30, Elasticsearch v9.4.1) : `SemanticTextFieldMapper.semanticQuery`
   construit un `KnnVectorQueryBuilder` avec `k = max(size, 10)` et
   `num_candidates` nul, `size` étant celui du contexte de recherche du
   shard. Donc `k` = 10 pour tout `size` de 0 à 10. Mais
@@ -1184,7 +1186,7 @@ l'approximation. Objectif et méthode : [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)
   (`themes/semantic_search/modules/nlp_semantic_search/`) ; la page `/`
   en bénéficie aussi. Le mode `semantic` seul garde la requête `semantic`.
 - **Pour l'article** : la même intention (« fournir N candidats
-  sémantiques à l'étape suivante ») s'écrit `k` dans `knn` (ES),
+  sémantiques à l'étape suivante ») s'écrit `k` dans `knn` (Elasticsearch),
   `k` dans `neural` (OpenSearch), `topK` dans `knn_text_to_vector` (Solr) ;
   la requête `semantic`, plus simple, le masque.
 - **Sources** (2026-11-30) : la doc de la
@@ -1213,13 +1215,13 @@ un auteur de 25 articles.
 | Vectoriel | `knn.filter` (avec `knn`) ; `bool.filter` autour de `semantic` | `filter` de la requête `neural` (faiss) | `preFilter` du kNN | `preFilter` sur les **enfants** : `{!child of=…}` des parents retenus |
 | Piège | `bool.filter` autour d'un **`knn`** filtre *après* : 0 résultat mesuré | — | `fq` seul n'est un pré-filtre que si le kNN est la requête principale (pas dans l'hybride) | les filtres portent sur les parents, le kNN sur les chunks |
 
-- **Implémentation** : clauses de filtre communes à l'ES et à OpenSearch
+- **Implémentation** : clauses de filtre communes à Elasticsearch et à OpenSearch
   (`BaseSemanticSearch._filter_clauses_by_facet`, clé `section` ajoutée) ;
   `filter_queries` et `_chunk_params` de
   `themes/search_proxy/backends/solr.py`. Champ rubrique
   `url_path_dir1` ajouté au schéma Solr : vide tant que le core n'est pas
   réingéré (lot 6).
-- **Défaut ES rencontré** : un `text_similarity_reranker` posé sur un
+- **Défaut Elasticsearch rencontré** : un `text_similarity_reranker` posé sur un
   `rrf` sans aucun candidat (filtre qui n'admet aucun document) répond 400
   « [rank] requires [size] greater than [0] » au lieu d'une liste vide
   (vérifié aussi avec l'ancienne requête `semantic`). Contournement :
@@ -1232,7 +1234,7 @@ un auteur de 25 articles.
   contournement reste nécessaire en 9.4.1 et devient inutile à partir de
   9.4.5.
 - **Sources** (recherche du 2026-11-30) :
-  - ES, [knn query](https://www.elastic.co/docs/reference/query-languages/query-dsl/query-dsl-knn-query),
+  - Elasticsearch, [knn query](https://www.elastic.co/docs/reference/query-languages/query-dsl/query-dsl-knn-query),
     « Pre-filters and post-filters » (« All other filters found in the
     Query DSL tree are applied as post-filters ») ;
     [semantic_text](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/semantic-text),
@@ -1262,7 +1264,7 @@ un auteur de 25 articles.
 
 ### Le problème
 
-Une recherche lexicale se pagine par `from` / `size` (ES, OpenSearch) ou
+Une recherche lexicale se pagine par `from` / `size` (Elasticsearch, OpenSearch) ou
 `start` / `rows` (Solr) : chaque page relance la requête et le classement
 reste le même tant que l'index ne change pas. Ce n'est plus vrai dès qu'une
 étape ne classe qu'une **fenêtre** de candidats :
@@ -1286,7 +1288,7 @@ reste le même tant que l'index ne change pas. Ce n'est plus vrai dès qu'une
 | kNN | `k` vaut par défaut le `size` de la requête (pas `from + size`) et borne les résultats (doc) | `k` | `topK` |
 | Pagination profonde | `search_after` + PIT : stable pour le lexical, ne lève pas la borne `k` | idem | `cursorMark` (non supporté par `/hybrid`) |
 
-Deux familles s'opposent : **fenêtre fixe** (ES, OpenSearch : cohérent,
+Deux familles s'opposent : **fenêtre fixe** (Elasticsearch, OpenSearch : cohérent,
 mais rien au-delà de la fenêtre) et **fenêtre élargie à la demande** (Solr
 ReRank : jamais vide, mais le classement peut bouger entre pages). Vespa
 reclasse globalement un nombre fixe de documents (`rerank-count`, 100 par
@@ -1296,7 +1298,7 @@ défaut) ; pas d'énoncé trouvé sur la cohérence au-delà.
 
 **Récupérer une fois, paginer dans l'application** — la solution suggérée
 sur le forum Elastic pour le rescore, et cohérente avec la règle « fenêtre
-constante » d'ES et d'OpenSearch :
+constante » d'Elasticsearch et d'OpenSearch :
 
 - une seule requête par colonne et par recherche, qui rend W documents
   classés (« profondeur », 100 au plus = limite de `tei-rerank`) ; avec
@@ -1374,7 +1376,7 @@ sens qu'en BM25 seul.
   quantification, nature approximative de HNSW. C'est là que se jouent les
   vraies différences « produit ».
 - **Point d'attention : la recherche sémantique dépend du cycle de vie des
-  segments Lucene** (§7). Dans les moteurs à HNSW Lucene (ES, Solr), la
+  segments Lucene** (§7). Dans les moteurs à HNSW Lucene (Elasticsearch, Solr), la
   file de candidats de chaque segment est une part de `k` proportionnelle à
   sa taille (Lucene ≥ 10.3) : le nombre et la taille des segments, donc le
   rythme d'ingestion, les commits et les fusions automatiques, changent le
@@ -1383,10 +1385,10 @@ sens qu'en BM25 seul.
   (OpenSearch), chaque segment garde un `ef_search` fixe (100), quelle que
   soit sa taille : effet attendu plus faible, non mesuré. Traitement :
   élargir la file indépendamment du nombre de résultats (Solr
-  `topK = 3 × k`, aligné sur la file effective de l'ES), relever l'état des
+  `topK = 3 × k`, aligné sur la file effective d'Elasticsearch), relever l'état des
   segments avec chaque série de mesures ; une recherche exacte est le seul
-  résultat indépendant des segments. Reste à mesurer : rappel de l'ES et
+  résultat indépendant des segments. Reste à mesurer : rappel d'Elasticsearch et
   d'OpenSearch face à leur recherche exhaustive.
 - **Ce que l'on paie en contournements** : Solr exige du code applicatif
   pour le découpage et le rerank ; OpenSearch demande des connecteurs et du
-  Painless ; l'ES demande une licence.
+  Painless ; Elasticsearch demande une licence.

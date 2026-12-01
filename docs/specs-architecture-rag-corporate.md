@@ -99,7 +99,7 @@ flowchart LR
         CHK[Chunking stratifie]
         ENR[NER + Keywords + doc_type]
     end
-    subgraph X["3. Stockage / Index ES"]
+    subgraph X["3. Stockage / Index Elasticsearch"]
         IDX[(alias corpus-all)]
         DT[(docs-tech)]
         PC[(projects-client)]
@@ -133,7 +133,7 @@ flowchart LR
 |-------------------|------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------|
 | 1. Sources        | Inventaire des systèmes amont, droits d'accès, fréquence de mise à jour.                                   | Connecteurs (Elastic Connectors Framework + maison).                                  |
 | 2. Ingestion/ETL  | Extraction texte, normalisation, langue, chunking, enrichissement NER/keywords.                            | Pipeline Python s'appuyant sur `shared/post_process/` + `themes/enrichment/`.        |
-| 3. Stockage/Index | Modèle d'index ES (un index par famille + alias commun), ACL, `semantic_text`, `rerank_text`.              | ES 9.4.x, mappings ré-utilisés du blog.                                              |
+| 3. Stockage/Index | Modèle d'index Elasticsearch (un index par famille + alias commun), ACL, `semantic_text`, `rerank_text`.              | Elasticsearch 9.4.x, mappings ré-utilisés du blog.                                              |
 | 4. Retrieval      | 5 modes existants + parent/child + multi-query + multi-vector + pre-filter ACL.                            | `themes/semantic_search/modules/nlp_semantic_search/` + extensions.                  |
 | 5. Génération RAG | Routage, compression, prompt templates, LLM local, garde-fous citations.                                   | Évolution de `themes/semantic_search/rest_api/rag.py` + `rag_config.yaml`.           |
 | 6. Présentation   | UI chat + upload pièce jointe, citations cliquables, filtres, mode comparateur conservé pour diagnostic.    | `themes/semantic_search/web/`.                                                       |
@@ -201,7 +201,7 @@ flowchart TD
     E --> F[Chunking stratifie par doc_type]
     F --> G[Enrichissement: NER + Keywords + doc_type ML]
     G --> H[Calcul ACL: principals utilisateur/groupe]
-    H --> I[Indexation bulk ES + semantic_text inline]
+    H --> I[Indexation bulk Elasticsearch + semantic_text inline]
     I --> J[(blog-* / docs-tech / projects-client / mail-archive)]
 ```
 
@@ -230,7 +230,7 @@ littérales — leçon retenue du prototype blog, cf. plan, §"Avancement").
 ### 5.4 Détection de langue
 
 Détection **par chunk** (utile pour les fils mixtes FR/EN typiques en
-contexte multi-pays) via l'Inference API moderne ES
+contexte multi-pays) via l'Inference API moderne Elasticsearch
 `POST /_inference/text_classification/lang-ident` — déjà identifié
 comme dette dans `[[followups-out-of-scope]]` du prototype. La langue
 détectée :
@@ -250,14 +250,14 @@ détectée :
 | Tableur (ligne)| 1 chunk = N lignes (1–10) avec en-têtes répétés.                                                                   | adaptatif    | 0 |
 | Page wiki      | Recursive splitter par titres + paragraphes.                                                                       | 500–1000 tokens | 50 |
 
-Le chunking est implémenté **en Python** (pas en ingest pipeline ES,
+Le chunking est implémenté **en Python** (pas en ingest pipeline Elasticsearch,
 trop limité côté logique). Chaque chunk est indexé comme document
 enfant rattaché à un `parent_id` correspondant au document source —
 voir §6 (relation parent/child).
 
 ### 5.6 Enrichissement
 
-| Tâche                | Source du composant                                              | Champ ES cible                       |
+| Tâche                | Source du composant                                              | Champ Elasticsearch cible                       |
 |----------------------|------------------------------------------------------------------|--------------------------------------|
 | NER (PER/ORG/LOC)    | [`themes/enrichment/ner/`](../themes/enrichment/ner/)            | `entities.persons`, `.orgs`, `.locs` |
 | Keywords             | [`themes/enrichment/keywords/`](../themes/enrichment/keywords/)  | `keywords`                           |
@@ -396,7 +396,7 @@ Au moment de la requête, on **pre-filter** systématiquement par :
 
 Avantages :
 - **simple** (RBAC document-level, pas de row-level) ;
-- compatible avec le `terms` filter d'ES, indexé sur `keyword` ;
+- compatible avec le `terms` filter d'Elasticsearch, indexé sur `keyword` ;
 - s'appuie sur les **connecteurs Elastic** qui poussent déjà
   `_allow_access_control` au moment de la sync.
 
@@ -423,7 +423,7 @@ est conservé et étendu (ajout des modes ci-dessous via le même
 
 | Mode                       | Description                                                                                                                              | Implémentation candidate                                  |
 |----------------------------|------------------------------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------|
-| **Parent/Child retrieval** | Chercher sur les chunks (granularité fine pour le recall), retourner les documents parents (granularité utile pour la synthèse).         | ES `collapse: { field: "parent_id" }` + `inner_hits`.     |
+| **Parent/Child retrieval** | Chercher sur les chunks (granularité fine pour le recall), retourner les documents parents (granularité utile pour la synthèse).         | Elasticsearch `collapse: { field: "parent_id" }` + `inner_hits`.     |
 | **Multi-query expansion**  | LLM reformule la requête en N variations → union dédupliquée. Utile pour briefs longs ou jargon métier.                                  | Étape pré-retrieval dans `rag.py`. Cache LRU par requête. |
 | **Multi-vector query**     | Pour un brief avec K sections (besoin, contraintes, livrables, …) → K embeddings → K retrievals parallèles → fusion par RRF.             | Boucle async sur les sections, fusion via `retriever.rrf`.|
 | **Filtrage ACL**           | Pre-filter `terms` sur `acl_principals`, **systématique** (jamais une option utilisateur).                                               | Injection dans `_build_filters` de tous les retrievers.   |
@@ -447,7 +447,7 @@ flowchart TD
 ```
 
 > Note : le **pre-filter ACL** est en fait appliqué **dans** chaque
-> retrieval ES (via `bool.filter`), pas en post-fusion — illustré ici
+> retrieval Elasticsearch (via `bool.filter`), pas en post-fusion — illustré ici
 > pour la lisibilité.
 
 ---
@@ -571,7 +571,7 @@ Inspirés des bonnes pratiques RAG :
 
 - v1 : history en **RAM par session** (clé = cookie session ID),
   condensation par LLM tous les 6 tours.
-- v2 : persistance optionnelle dans Redis ou un index ES
+- v2 : persistance optionnelle dans Redis ou un index Elasticsearch
   `rag-sessions`, **opt-in** utilisateur (toggle dans l'UI).
 - Pas de mémoire inter-conversations en v1 (évite les fuites
   cross-utilisateur tant que l'ACL session n'est pas formalisée).
@@ -715,7 +715,7 @@ flowchart LR
     U[Utilisateur] -->|OIDC| KC[Keycloak]
     KC -->|JWT: sub, groups| API[search_api]
     API -->|principals = user:alice + groupes| RET[Retriever]
-    RET -->|terms acl_principals| ES[(ES)]
+    RET -->|terms acl_principals| ES[(Elasticsearch)]
 ```
 
 Le retriever construit la liste des principals à filtrer à partir du
@@ -723,19 +723,19 @@ JWT à **chaque** requête (pas de cache : les groupes peuvent changer).
 
 ### 11.3 Chiffrement
 
-- **TLS** entre client/Keycloak/API/ES (certifs internes ou Let's
+- **TLS** entre client/Keycloak/API/Elasticsearch (certifs internes ou Let's
   Encrypt si DNS interne avec ACME).
-- **Volumes ES** chiffrés (LUKS au niveau host, ou ES Stack Encryption
+- **Volumes Elasticsearch** chiffrés (LUKS au niveau host, ou Elasticsearch Stack Encryption
   pour clusters licenciés).
 - **LLM local strict** : le service LLM (Ollama/vLLM) tourne sur un
   réseau **isolé** sans route sortante (`iptables -P OUTPUT DROP` sauf
-  vers ES et `search_api`). Le catalogue distant
+  vers Elasticsearch et `search_api`). Le catalogue distant
   (OpenAI/Gemini/Anthropic) est désactivable en production via flag
   `rag_config.yaml` (`remote_models: []`).
 
 ### 11.4 Audit & rétention
 
-- Index ES dédié `rag-audit` : qui a posé quelle requête, sur quels
+- Index Elasticsearch dédié `rag-audit` : qui a posé quelle requête, sur quels
   documents (ids retournés, pas contenus en clair), quel modèle, quels
   prompts (§8.6). Rétention 90 j en v1, alignée RGPD.
 - Index `rag-sessions` (v2) : mémoire conversation persistée
@@ -755,7 +755,7 @@ JWT à **chaque** requête (pas de cache : les groupes peuvent changer).
 
 ### 12.1 Tableau de sizing
 
-| Palier docs  | Chunks ~       | RAM ES         | Modèle dense                         | LLM                                          | Hardware                              | Coût indicatif (CapEx) |
+| Palier docs  | Chunks ~       | RAM Elasticsearch         | Modèle dense                         | LLM                                          | Hardware                              | Coût indicatif (CapEx) |
 |--------------|----------------|----------------|--------------------------------------|----------------------------------------------|---------------------------------------|------------------------|
 | < 1 000      | 5 k – 20 k     | 8 Go           | E5-small / ELSER                     | 3–8B GGUF Ollama **CPU**                     | 1 machine 32 Go RAM, 8 cores          | ~1 500 €               |
 | 1 k – 10 k   | 50 k – 200 k   | 16 Go          | E5-base + reranker Elastic           | 8B Ollama **GPU** 8–12 Go (RTX 3060/4060)    | 1 GPU consumer + 64 Go RAM            | ~3 500 €               |
@@ -809,7 +809,7 @@ JWT à **chaque** requête (pas de cache : les groupes peuvent changer).
 
 - **Build justifié** par les contraintes cumulées : (1) on-prem strict
   élimine 5 solutions sur 7 ; (2) brief-as-query natif élimine Onyx ;
-  (3) la stack ES + Elastic Connectors + LLM local couvre déjà 80 % du
+  (3) la stack Elasticsearch + Elastic Connectors + LLM local couvre déjà 80 % du
   besoin sans coût de licence.
 - **Buy à reconsidérer** si la contrainte on-prem se relâche (alors
   Onyx ou Cohere North deviennent crédibles) ou si le besoin
@@ -833,7 +833,7 @@ JWT à **chaque** requête (pas de cache : les groupes peuvent changer).
 | Sélecteur de modèle LLM (Ollama auto-découverts ∪ catalogue distant)                                                               | Réutilisable   | `rag_config.yaml` + `rag.py` (`list_models`/`resolve_model`)                                              |
 | Mode debug (steps + JSON `_search` + prompts envoyés)                                                                              | Réutilisable   | `search_router.py` + `index.html`                                                                          |
 | NER + Keywords                                                                                                                     | Réutilisable   | [`themes/enrichment/ner/`](../themes/enrichment/ner/), [`themes/enrichment/keywords/`](../themes/enrichment/keywords/) |
-| Mapping ES (`semantic_text` + `rerank_text` + pipeline `rerank-text` `default_pipeline`)                                           | À étendre      | + `acl_principals`, `parent_id`/`chunk_id`, champs spécifiques par famille (mail/CRM/projet)              |
+| Mapping Elasticsearch (`semantic_text` + `rerank_text` + pipeline `rerank-text` `default_pipeline`)                                           | À étendre      | + `acl_principals`, `parent_id`/`chunk_id`, champs spécifiques par famille (mail/CRM/projet)              |
 | Endpoint `/api/rag`                                                                                                                | À étendre      | + routeur cas d'usage, + endpoint `/api/rag/with-attachment`, + JSON structuré pour brief                  |
 | UI                                                                                                                                 | À étendre      | + mode chat plein écran, + upload PJ glisser-déposer, + panneau citations latéral                          |
 | Connecteurs sources                                                                                                                | À ajouter      | Elastic Connectors Framework (Confluence, Drive, CRM, Notion) + harness fichiers/mail/Zoho maison         |
@@ -851,7 +851,7 @@ JWT à **chaque** requête (pas de cache : les groupes peuvent changer).
 > structurants (factory retrieval, modes, indexer, RAG, UI citations,
 > config YAML, sélecteur de modèle) sont **conservés tels quels** ; le
 > reste est soit une **extension** des points d'entrée existants
-> (`/api/rag`, UI, mapping ES), soit du **net add** clairement
+> (`/api/rag`, UI, mapping Elasticsearch), soit du **net add** clairement
 > identifié (connecteurs, ACL, compression).
 
 ---
@@ -865,11 +865,11 @@ d'usage pour la lisibilité :
 |----------------------------------------------------|---------|
 | Architecture globale (flowchart)                   | §3.1    |
 | Pipeline d'ingestion détaillé (flowchart)          | §5.1    |
-| Modèle d'index ES (erDiagram)                      | §6.1    |
+| Modèle d'index Elasticsearch (erDiagram)                      | §6.1    |
 | Flux **brief-as-query** (sequenceDiagram)          | §9.1    |
 | (bonus) Flux retrieval enrichi (flowchart)         | §7.3    |
 | (bonus) Pipeline RAG étendu (flowchart)            | §8.1    |
-| (bonus) Propagation ACL OIDC → ES (flowchart)      | §11.2   |
+| (bonus) Propagation ACL OIDC → Elasticsearch (flowchart)      | §11.2   |
 
 > Vérification de rendu suggérée : `mmdc -i <fichier>.md -o
 > <fichier>.png` (`@mermaid-js/mermaid-cli`) ou aperçu Markdown
@@ -925,10 +925,10 @@ plan amont si :
 
 | Terme              | Définition                                                                                                                |
 |--------------------|---------------------------------------------------------------------------------------------------------------------------|
-| RAG                | Retrieval-Augmented Generation : retrieval ES + génération LLM contrainte par le contexte récupéré.                       |
+| RAG                | Retrieval-Augmented Generation : retrieval Elasticsearch + génération LLM contrainte par le contexte récupéré.                       |
 | ELSER              | Elastic Learned Sparse EncodeR — embeddings sparses anglais natifs Elastic.                                              |
 | E5                 | `multilingual-e5-*` — embeddings denses multilingues (Hugging Face), couvre 100+ langues.                                |
-| `semantic_text`    | Champ ES qui gère inline embedding + chunking automatique via un `inference_id` mappé.                                   |
+| `semantic_text`    | Champ Elasticsearch qui gère inline embedding + chunking automatique via un `inference_id` mappé.                                   |
 | ACL document-level | Liste de principals (`user:`, `group:`) attachée au document, filtrée à la requête.                                       |
 | Brief-as-query     | Cas d'usage : la requête utilisateur **est** un document complet (PDF brief client), pas une phrase courte.               |
 

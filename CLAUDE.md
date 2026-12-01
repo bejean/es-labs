@@ -10,7 +10,7 @@ under `themes/`:
    (multiple backends, batch + REST API + Flask UI).
 2. **`semantic_search`** — bilingual EN/FR blog search prototype with
    4 retrieval modes (`bm25`, `bm25_rerank`, `semantic`, `hybrid`).
-3. **`search_proxy`** (lots 2-4 and 7: ES, OpenSearch and Solr adapters, CLI
+3. **`search_proxy`** (lots 2-4 and 7: Elasticsearch, OpenSearch and Solr adapters, CLI
    `python -m themes.search_proxy`, UI page `/compare` with RAG per result
    list, preselection, rerank window and debug via `/api/proxy/*`) — multi-engine
    (Elasticsearch / OpenSearch / Solr 10.1) vector search & RAG test
@@ -34,10 +34,10 @@ implémentation, consigner dans le même lot de modifications que le code :
 - les problèmes rencontrés et comment ils ont été résolus ;
 - les différences de comportement entre les trois moteurs ;
 - les contournements et la façon dont ils sont implémentés (fichiers,
-  cibles make, réglages). Exemples : nœuds ML de l'ES sur CPU seulement,
+  cibles make, réglages). Exemples : nœuds ML d'Elasticsearch sur CPU seulement,
   d'où l'appel à un service d'inférence externe (TEI) ; limites de Solr qui
   imposent la variante `solr-chunks` ; sensibilité de la recherche
-  sémantique au cycle de vie des segments Lucene (ES, Solr), à la
+  sémantique au cycle de vie des segments Lucene (Elasticsearch, Solr), à la
   différence de faiss (OpenSearch).
 
 Chaque information n'est écrite qu'à un seul endroit, sans doublon :

@@ -64,7 +64,7 @@ make crawl-setup-rerank      # rerank-fr / rerank-en — (re)creates the hugging
 make crawl-setup-bge-m3      # external dense BGE-M3 — (re)creates the openai endpoint → tei-embed:8090, then installs the m3 templates (powers crawl-semantic-m3-{en,fr}-*). Requires the embedding service up.
 ```
 
-Equivalent shell for the semantic stack (what the target runs against ES):
+Equivalent shell for the semantic stack (what the target runs against Elasticsearch):
 
 ```bash
 # 1. Base + semantic component templates (e5/ELSER)
@@ -99,7 +99,7 @@ curl -sS -u elastic:$ES_PASSWORD -X PUT "$ES_HOST/_inference/text_embedding/e5-m
 #    TEI embedding server tei-embed (llamacpp stack, :8090). No Eland import, no ML node.
 #    The embedding service must be up and healthy first:
 #      make -C llamacpp llamacpp-up && make -C llamacpp embed-check   # expects: dims = 1024
-#    ES reaches it via host.docker.internal (extra_hosts on the elasticsearch
+#    Elasticsearch reaches it via host.docker.internal (extra_hosts on the elasticsearch
 #    service). Prefer `make crawl-setup-bge-m3`, which asserts 1024 dims, removes
 #    any old internal Eland backend, then PUTs the openai endpoint:
 curl -sS -u elastic:$ES_PASSWORD -X PUT "$ES_HOST/_inference/text_embedding/bge-m3" \
@@ -260,7 +260,7 @@ curl -s http://localhost:8090/v1/embeddings \
 
 **Notes :**
 
-- Depuis **l'hôte** : `localhost:8090`. Depuis le **conteneur ES** (ce que fait
+- Depuis **l'hôte** : `localhost:8090`. Depuis le **conteneur Elasticsearch** (ce que fait
   l'endpoint `bge-m3`) : `http://host.docker.internal:8090/v1/embeddings`.
 - `"model":"bge-m3"` = l'`--alias` (`EMBED_MODEL_ALIAS`) ; llama.cpp l'ignore
   pour le routage (un seul modèle chargé).
@@ -278,7 +278,7 @@ via son endpoint d'inférence `bge-m3` (`text_embedding`, service `openai` →
 curl -sS -u elastic:$ES_PASSWORD "$ES_HOST/_inference/bge-m3?pretty"
 ```
 
-2. **Calculer un embedding via ES** (ES relaie vers le service externe) :
+2. **Calculer un embedding via Elasticsearch** (Elasticsearch relaie vers le service externe) :
 
 ```bash
 curl -sS -u elastic:$ES_PASSWORD -X POST \
@@ -314,8 +314,8 @@ curl -sS -u elastic:$ES_PASSWORD -X POST \
   `ES_PASSWORD=…` (cf. `.env`). En Dev Tools Kibana, équivalent :
   `POST _inference/text_embedding/bge-m3` + `{ "input": "..." }`.
 - Différence de chemin JSON : service direct → `data[i].embedding` ;
-  endpoint ES → `text_embedding[i].embedding`.
+  endpoint Elasticsearch → `text_embedding[i].embedding`.
 - Si ce test échoue alors que le volet « service direct » passe, le problème est
-  côté wiring ES (url `host.docker.internal:8090`, endpoint absent) et non côté
+  côté wiring Elasticsearch (url `host.docker.internal:8090`, endpoint absent) et non côté
   llama.cpp. Endpoint (re)créé par `make crawl-setup-bge-m3`
   (`elasticsearch/inference-endpoints/bge-m3.json`).

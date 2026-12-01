@@ -40,7 +40,7 @@ SHELL := /bin/bash
         crawl-setup-minimal crawl-setup-ner crawl-setup-semantic crawl-setup-rerank crawl-setup-bge-m3 \
         crawl-status crawl-diagnosis crawl-backfill-rerank-text crawl-reset crawl-reset-inference \
         index crawl crawl-test-url crawl-post-process crawler-image stack-reset-elastic stack-reset-all \
-        stack-backup-elastic stack-restore-elastic
+        stack-backup-elastic stack-restore-elastic docs-schemas
 
 # === General ===================================================================
 help:              ## List available targets, grouped by theme
@@ -372,6 +372,10 @@ crawl-reset-inference: ## DELETE the 5 inference endpoints (force=true) — used
 	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/rerank/rerank-fr?force=true"
 	-curl -sS -X DELETE -u elastic:$(ES_PASSWORD) "http://localhost:9200/_inference/text_embedding/bge-m3?force=true"
 	@echo "Now run: make crawl-setup-semantic && make crawl-setup-rerank && make crawl-setup-bge-m3"
+
+# === Documentation ==============================================================
+docs-schemas:      ## Render the Mermaid diagrams of docs/schemas-search-multi-backend.md to PNG (needs mmdc + Chromium)
+	python3 docs/tools/render_mermaid.py docs/schemas-search-multi-backend.md
 
 # === Cleanup ====================================================================
 stack-reset-elastic: ## Wipe ONLY es-data + kibana-data volumes (preserves model caches) and restart ES + Kibana to renew the 30-day trial license

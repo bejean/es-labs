@@ -23,13 +23,13 @@ sujet ; l'analyse est dans le document indiqué.
 
 | Point d'attention | Où |
 |---|---|
-| La recherche sémantique des moteurs Lucene (ES, Solr) dépend du cycle de vie des segments (file kNN par segment, fusions), à la différence de faiss (OpenSearch, `ef_search` fixe par segment) ; comment c'est traité | [écarts §7](search-proxy-ecarts-moteurs.md#7-sémantique--hnsw-approximatif-et-segmentation-de-lindex-lucene), [synthèse](search-proxy-ecarts-moteurs.md#pistes-pour-la-synthèse) |
-| Nœuds ML de l'ES limités au CPU en auto-hébergé : inférence sortie du cluster (TEI) | [écarts §12](search-proxy-ecarts-moteurs.md#12-rerank--latence-de-les) |
+| La recherche sémantique des moteurs Lucene (Elasticsearch, Solr) dépend du cycle de vie des segments (file kNN par segment, fusions), à la différence de faiss (OpenSearch, `ef_search` fixe par segment) ; comment c'est traité | [écarts §7](search-proxy-ecarts-moteurs.md#7-sémantique--hnsw-approximatif-et-segmentation-de-lindex-lucene), [synthèse](search-proxy-ecarts-moteurs.md#pistes-pour-la-synthèse) |
+| Nœuds ML d'Elasticsearch limités au CPU en auto-hébergé : inférence sortie du cluster (TEI) | [écarts §12](search-proxy-ecarts-moteurs.md#12-rerank--latence-delasticsearch) |
 | Solr sans découpage en chunks ni cross-encoder : code applicatif (`solr-chunks`, rerank) | [écarts §5](search-proxy-ecarts-moteurs.md#5-sémantique--découpage-en-chunks), [§10](search-proxy-ecarts-moteurs.md#10-rerank--pas-de-cross-encoder-dans-solr) |
-| La même intention « N candidats sémantiques pour l'étape suivante » s'écrit différemment dans chaque moteur, et la requête `semantic` de l'ES la masque | [écarts §20](search-proxy-ecarts-moteurs.md#20-sémantique--fenêtre-réelle-de-la-jambe-sémantique-dans-les) |
-| **Brouillon d'article** : paginer des résultats rerankés, hybrides ou kNN — fenêtre fixe (ES, OpenSearch) contre fenêtre élargie (Solr ReRank), solution « récupérer une fois, paginer dans l'application », sources | [écarts §22](search-proxy-ecarts-moteurs.md#22-pagination--paginer-un-classement-knn-hybride-ou-reranké) |
+| La même intention « N candidats sémantiques pour l'étape suivante » s'écrit différemment dans chaque moteur, et la requête `semantic` d'Elasticsearch la masque | [écarts §20](search-proxy-ecarts-moteurs.md#20-sémantique--fenêtre-réelle-de-la-jambe-sémantique-dans-elasticsearch) |
+| **Brouillon d'article** : paginer des résultats rerankés, hybrides ou kNN — fenêtre fixe (Elasticsearch, OpenSearch) contre fenêtre élargie (Solr ReRank), solution « récupérer une fois, paginer dans l'application », sources | [écarts §22](search-proxy-ecarts-moteurs.md#22-pagination--paginer-un-classement-knn-hybride-ou-reranké) |
 | Filtrer avant le kNN, pas après : un piège par moteur | [écarts §21](search-proxy-ecarts-moteurs.md#21-filtres--pré-filtrage-de-la-recherche-vectorielle) |
-| Licence ES pour le sémantique, le rerank et l'inférence externe | [écarts §18](search-proxy-ecarts-moteurs.md#18-licence-elasticsearch) |
+| Licence Elasticsearch pour le sémantique, le rerank et l'inférence externe | [écarts §18](search-proxy-ecarts-moteurs.md#18-licence-elasticsearch) |
 
 ## Chronologie
 
@@ -42,27 +42,27 @@ complète ci-dessous).
 | 2026-11-30 | — | Crawler : correctif des noms de fichiers trop longs proposé en amont (elastic/crawler#579) ; image du lab `eslabs/crawler:1.1-fix579` construite depuis le fork | infra | [crawler](#2026-11-30--crawler--pages-perdues-sur-nom-de-fichier-trop-long) |
 | 2026-11-30 | — | Littérature citée pour chaque écart (§1 à §22) et chaque entrée infra ; corrections listées ci-dessous | écart | [écarts](search-proxy-ecarts-moteurs.md) |
 | 2026-11-30 | — | Facettes OpenSearch : cause établie (recherche concurrente, `shard_size` appliqué par slice, défaut depuis 3.0) | écart | [écarts §19](search-proxy-ecarts-moteurs.md#19-facettes--comptes-terms-approximatifs-dans-opensearch) |
-| 2026-11-30 | — | Licence ES : `rrf`, `text_similarity_reranker` et inférence tierce exigent Enterprise (grille officielle), pas Platinum | écart | [écarts §18](search-proxy-ecarts-moteurs.md#18-licence-elasticsearch) |
+| 2026-11-30 | — | Licence Elasticsearch : `rrf`, `text_similarity_reranker` et inférence tierce exigent Enterprise (grille officielle), pas Platinum | écart | [écarts §18](search-proxy-ecarts-moteurs.md#18-licence-elasticsearch) |
 | 2026-11-30 | — | Solr 10.1 a un paramètre de fenêtre RRF (`shards.rows`, SOLR-18290), non essayé | écart | [écarts §8](search-proxy-ecarts-moteurs.md#8-hybride--fenêtre-de-fusion-rrf) |
-| 2026-11-30 | — | Erreur 400 du reranker ES sans candidat corrigée en 9.4.5 (elastic/elasticsearch#155099) | écart | [écarts §21](search-proxy-ecarts-moteurs.md#21-filtres--pré-filtrage-de-la-recherche-vectorielle) |
+| 2026-11-30 | — | Erreur 400 du reranker Elasticsearch sans candidat corrigée en 9.4.5 (elastic/elasticsearch#155099) | écart | [écarts §21](search-proxy-ecarts-moteurs.md#21-filtres--pré-filtrage-de-la-recherche-vectorielle) |
 | 2026-11-30 | — | HNSW : fusion des graphes guidée depuis Lucene 10.2 (GITHUB#14331) ; `efSearchScaleFactor` dans Solr 10 ; aucune source sur la baisse de rappel après fusion | écart | [écarts §7](search-proxy-ecarts-moteurs.md#7-sémantique--hnsw-approximatif-et-segmentation-de-lindex-lucene) |
 | 2026-11-30 | — | Découpage : vecteurs multivalués dans Solr 10.1 (SOLR-18074), découpage par phrase partiel dans OpenSearch (`delimiter`) | écart | [écarts §5](search-proxy-ecarts-moteurs.md#5-sémantique--découpage-en-chunks) |
-| 2026-11-30 | — | Corrections factuelles : limite TEI de 32 entrées (64 = réglage local), `TEI_MAX_BATCH_TOKENS` déjà corrigé, échappement `\"` en Painless, cause du model store Solr en mémoire, EIS accessible en licence d'essai | écart | [écarts §13](search-proxy-ecarts-moteurs.md#13-ingestion--coût-des-appels-dinférence), [§15](search-proxy-ecarts-moteurs.md#15-configuration--connecteurs-opensearch), [§16](search-proxy-ecarts-moteurs.md#16-configuration--solr-et-le-module-language-models), [§12](search-proxy-ecarts-moteurs.md#12-rerank--latence-de-les) |
+| 2026-11-30 | — | Corrections factuelles : limite TEI de 32 entrées (64 = réglage local), `TEI_MAX_BATCH_TOKENS` déjà corrigé, échappement `\"` en Painless, cause du model store Solr en mémoire, EIS accessible en licence d'essai | écart | [écarts §13](search-proxy-ecarts-moteurs.md#13-ingestion--coût-des-appels-dinférence), [§15](search-proxy-ecarts-moteurs.md#15-configuration--connecteurs-opensearch), [§16](search-proxy-ecarts-moteurs.md#16-configuration--solr-et-le-module-language-models), [§12](search-proxy-ecarts-moteurs.md#12-rerank--latence-delasticsearch) |
 | 2026-11-30 | — | Tests Python : cause corrigée (client absent, pas de masquage par le dossier du projet, PEP 420) ; date de la 1.1.0 d'Open Crawler corrigée | infra | [tests](#2026-11-30--tests-python-impossibles-sur-le-poste), [crawler](#2026-11-30--crawler--pages-perdues-sur-nom-de-fichier-trop-long) |
-| 2026-11-30 | 6 | Taille des index pour un même corpus : ES 660 Mo, OpenSearch 1,6 Go, Solr 2,7 Go (franceinfo) | écart | [écarts §6](search-proxy-ecarts-moteurs.md#6-sémantique--quantification-des-vecteurs) |
+| 2026-11-30 | 6 | Taille des index pour un même corpus : Elasticsearch 660 Mo, OpenSearch 1,6 Go, Solr 2,7 Go (franceinfo) | écart | [écarts §6](search-proxy-ecarts-moteurs.md#6-sémantique--quantification-des-vecteurs) |
 | 2026-11-30 | 6 | Post-traitement du crawl : dernier lot partiel écrasant le dernier lot complet (10 documents perdus par corpus) ; articles RFI sans rubrique dans l'URL | infra | [ci-dessous](#2026-11-30--post-traitement--documents-perdus-et-rubriques-rfi-erronées) |
 | 2026-11-30 | 6 | Crawler : pages perdues quand le nom de fichier dépasse 255 octets (bug de troncature d'Open Crawler 1.0.0) ; correctif prévu pour les prochains crawls | infra | [ci-dessous](#2026-11-30--crawler--pages-perdues-sur-nom-de-fichier-trop-long) |
 | 2026-11-30 | — | Score RRF faux dans Solr : bug amont identifié (SOLR-18676, correctif non publié) | écart | [écarts §9](search-proxy-ecarts-moteurs.md#9-hybride--score-rrf-faux-dans-solr) |
 | 2026-11-30 | 7 | Pagination d'un classement kNN, hybride ou reranké : mécanismes natifs divergents ; liste figée paginée dans l'UI | écart | [écarts §22](search-proxy-ecarts-moteurs.md#22-pagination--paginer-un-classement-knn-hybride-ou-reranké) |
-| 2026-11-30 | 7 | ES : la requête `semantic` limite le kNN au `size` de la requête (rerank et RRF privés de candidats) ; passage à `knn` | écart | [écarts §20](search-proxy-ecarts-moteurs.md#20-sémantique--fenêtre-réelle-de-la-jambe-sémantique-dans-les) |
-| 2026-11-30 | 7 | Pré-filtrage de la recherche vectorielle : syntaxe et pièges par moteur ; défaut ES du reranker sans candidat | écart | [écarts §21](search-proxy-ecarts-moteurs.md#21-filtres--pré-filtrage-de-la-recherche-vectorielle) |
+| 2026-11-30 | 7 | Elasticsearch : la requête `semantic` limite le kNN au `size` de la requête (rerank et RRF privés de candidats) ; passage à `knn` | écart | [écarts §20](search-proxy-ecarts-moteurs.md#20-sémantique--fenêtre-réelle-de-la-jambe-sémantique-dans-elasticsearch) |
+| 2026-11-30 | 7 | Pré-filtrage de la recherche vectorielle : syntaxe et pièges par moteur ; défaut Elasticsearch du reranker sans candidat | écart | [écarts §21](search-proxy-ecarts-moteurs.md#21-filtres--pré-filtrage-de-la-recherche-vectorielle) |
 | 2026-11-30 | 7 | Comptes `terms` d'OpenSearch approximatifs sur un seul shard | écart | [écarts §19](search-proxy-ecarts-moteurs.md#19-facettes--comptes-terms-approximatifs-dans-opensearch) |
 | 2026-11-30 | — | Réglages GPU de la stack IA choisis selon la carte de l'hôte (profils GPU) | infra | [ci-dessous](#2026-11-30--réglages-gpu-choisis-selon-la-carte-de-lhôte) |
 | 2026-11-30 | — | Stack IA réduite à llama.cpp (retrait d'ollama et de vLLM, `ollama/` → `llamacpp/`) | infra | [ci-dessous](#2026-11-30--stack-ia-réduite-à-llamacpp) |
 | 2026-11-30 | — | Tests Python impossibles sur le poste (pas de venv, paquet `elasticsearch` masqué) | infra | [ci-dessous](#2026-11-30--tests-python-impossibles-sur-le-poste) |
-| 2026-11-29 | 4 | `tei-rerank` limité à 32 textes par appel (fenêtres de rerank > 32 en 422) | écart | [écarts §12](search-proxy-ecarts-moteurs.md#12-rerank--latence-de-les) |
-| 2026-11-29 | 4 | Rerank ES ≈ 100× plus lent : nœuds ML sur CPU seulement, passage par TEI externe | écart | [écarts §12](search-proxy-ecarts-moteurs.md#12-rerank--latence-de-les) |
-| 2026-11-29 | 4 | Licence ES d'essai, échéance 2026-12-27 ; GPU réservé au service managé | écart | [écarts §18](search-proxy-ecarts-moteurs.md#18-licence-elasticsearch) |
+| 2026-11-29 | 4 | `tei-rerank` limité à 32 textes par appel (fenêtres de rerank > 32 en 422) | écart | [écarts §12](search-proxy-ecarts-moteurs.md#12-rerank--latence-delasticsearch) |
+| 2026-11-29 | 4 | Rerank Elasticsearch ≈ 100× plus lent : nœuds ML sur CPU seulement, passage par TEI externe | écart | [écarts §12](search-proxy-ecarts-moteurs.md#12-rerank--latence-delasticsearch) |
+| 2026-11-29 | 4 | Licence Elasticsearch d'essai, échéance 2026-12-27 ; GPU réservé au service managé | écart | [écarts §18](search-proxy-ecarts-moteurs.md#18-licence-elasticsearch) |
 | 2026-11-29 | — | Image TEI GPU incompatible avec la carte de laumou | infra | [ci-dessous](#2026-11-29--image-tei-gpu-incompatible-avec-laumou) |
 | 2026-11-29 | — | Mode tout-GPU llama.cpp + TEI sur une carte de 16 Go | infra | [ci-dessous](#2026-11-29--mode-tout-gpu-llamacpp--tei-sur-16-go) |
 | 2026-11-29 | — | Modèle llama.cpp introuvable, téléchargement en faux succès | infra | [ci-dessous](#2026-11-29--modèle-llamacpp-introuvable-téléchargement-en-faux-succès) |
@@ -344,7 +344,7 @@ Modèle :
 - **Constat** : avec l'inférence basculée sur laumou, le rerank et
   l'embedding faits par l'application pour Solr appelaient encore le TEI de
   l'hôte local.
-- **Résolution** : passer par l'alias `infer-host`, comme les endpoints ES
+- **Résolution** : passer par l'alias `infer-host`, comme les endpoints Elasticsearch
   et les connecteurs OpenSearch.
 - **Implémentation** : `docker-compose.yml`, service `search_api` :
   `TEI_EMBED_URL` / `TEI_RERANK_URL` = `http://infer-host:809x`.
