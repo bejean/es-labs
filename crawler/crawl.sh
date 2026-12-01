@@ -12,6 +12,9 @@ usage() {
     echo "  -o <output_directory> : Path to the directory where crawler output will be saved."
     echo "                          Defaults to './data/output' if not specified."
     echo "  -t <test_url> : URL to test via the crawler 'urltest' subcommand instead of running a full crawl."
+    echo "  -b <crawler_source_dir> : Build the crawler image from a checkout of the crawler repository, then exit."
+    echo ""
+    echo "The image can be overridden with the CRAWLER_IMAGE environment variable."
     echo ""
     echo "Example: $0 -c crawler.yml"
     echo ""
@@ -22,20 +25,24 @@ usage() {
 # Main Script
 # -------------
 
-# Pinned crawler image version (avoid :latest for reproducible runs).
-CRAWLER_IMAGE_VERSION="1.0.0"
-CRAWLER_IMAGE="docker.elastic.co/integrations/crawler:${CRAWLER_IMAGE_VERSION}"
+# Crawler image built locally (-b) from the fork bejean/crawler, branch lab/1.1-fix579:
+# upstream 1.1 + fix of elastic/crawler#579 (filenames too long, pages lost).
+# Go back to docker.elastic.co/integrations/crawler once a 1.1.x release includes the fix.
+# See docs/journal-etude-comparative.md (2026-11-30, pages perdues).
+CRAWLER_IMAGE="${CRAWLER_IMAGE:-eslabs/crawler:1.1-fix579}"
 
 # Initialize variables
 CONFIG_FILE=""        # Stores the path to the crawler configuration file.
 OUTPUT_DIR="./data/output" # Stores the path to the output directory.
 TEST_URL=""           # Optional URL to test via the crawler 'urltest' subcommand.
+BUILD_SRC=""          # Optional crawler checkout to build the image from.
 
 # Parse command-line options using getopts.
 # 'h' is for displaying help (no argument).
 # 'c:' is for the configuration file (requires an argument).
 # 'o:' is for the output directory (requires an argument).
-while getopts "hc:o:t:" opt; do
+# 'b:' is for the crawler checkout to build the image from (requires an argument).
+while getopts "hc:o:t:b:" opt; do
     case ${opt} in
         h)
             usage
@@ -52,6 +59,9 @@ while getopts "hc:o:t:" opt; do
             TEST_URL="$OPTARG"
             echo "Test URL specified           : ${TEST_URL}"
             ;;
+        b)
+            BUILD_SRC="$OPTARG"
+            ;;
         \?) # Handles invalid options.
             echo "Error: Invalid option -${OPTARG}." >&2
             usage
@@ -60,6 +70,14 @@ while getopts "hc:o:t:" opt; do
 done
 shift $((OPTIND - 1))
 
+# Build the image from a crawler checkout with its public Dockerfile (jruby base image);
+# Dockerfile.wolfi, used for the published image, needs Elastic's private builder image.
+if [[ -n "${BUILD_SRC}" ]]; then
+    [[ -f "${BUILD_SRC}/Dockerfile" && -f "${BUILD_SRC}/bin/crawler" ]] || { echo "ERROR: '${BUILD_SRC}' is not a crawler checkout." >&2; exit 1; }
+    echo "Building ${CRAWLER_IMAGE} from ${BUILD_SRC} ($(git -C "${BUILD_SRC}" rev-parse --abbrev-ref HEAD 2>/dev/null))"
+    docker build -f "${BUILD_SRC}/Dockerfile" -t "${CRAWLER_IMAGE}" "${BUILD_SRC}"
+    exit $?
+fi
 
 # Input Validation
 

@@ -148,6 +148,18 @@ The Elastic Open Crawler is launched by `crawler/crawl.sh`. The script itself ru
 make crawl CONFIG=crawler/config/example.yml OUTPUT=./data/output
 ```
 
+The crawler image is `eslabs/crawler:1.1-fix579`, built locally from the fork
+`bejean/crawler` (branch `lab/1.1-fix579`: upstream 1.1 + the fix of
+[elastic/crawler#579](https://github.com/elastic/crawler/issues/579), pages lost
+on filenames of 251–255 characters). Build it once before crawling; override
+with `CRAWLER_IMAGE=...` (e.g. the official image once a 1.1.x includes the fix).
+The build uses the crawler's public `Dockerfile` and requires BuildKit (`docker buildx`).
+Context and status: [`docs/journal-etude-comparative.md`](docs/journal-etude-comparative.md#2026-11-30--crawler--pages-perdues-sur-nom-de-fichier-trop-long).
+
+```bash
+make crawler-image                       # CRAWLER_SRC=../../ElasticStack/crawler by default
+```
+
 ### 2.5 Semantic / hybrid search prototype (blog Elastic)
 
 The `themes/semantic_search/` family implements a bilingual EN/FR search demo

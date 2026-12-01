@@ -38,6 +38,8 @@ complète ci-dessous).
 
 | Date | Lot | Sujet | Type | Où |
 |---|---|---|---|---|
+| 2026-12-01 | — | Crawler : correctif #579 revu après relecture (seuls les noms de 251 à 255 octets changent, suffixe d'empreinte d'URL ; plus de renommage ni d'écrasement) | infra | [crawler](#2026-11-30--crawler--pages-perdues-sur-nom-de-fichier-trop-long) |
+| 2026-11-30 | — | Crawler : correctif des noms de fichiers trop longs proposé en amont (elastic/crawler#579) ; image du lab `eslabs/crawler:1.1-fix579` construite depuis le fork | infra | [crawler](#2026-11-30--crawler--pages-perdues-sur-nom-de-fichier-trop-long) |
 | 2026-11-30 | — | Littérature citée pour chaque écart (§1 à §22) et chaque entrée infra ; corrections listées ci-dessous | écart | [écarts](search-proxy-ecarts-moteurs.md) |
 | 2026-11-30 | — | Facettes OpenSearch : cause établie (recherche concurrente, `shard_size` appliqué par slice, défaut depuis 3.0) | écart | [écarts §19](search-proxy-ecarts-moteurs.md#19-facettes--comptes-terms-approximatifs-dans-opensearch) |
 | 2026-11-30 | — | Licence ES : `rrf`, `text_similarity_reranker` et inférence tierce exigent Enterprise (grille officielle), pas Platinum | écart | [écarts §18](search-proxy-ecarts-moteurs.md#18-licence-elasticsearch) |
@@ -129,12 +131,55 @@ Modèle :
   2026-11-30) ; l'identité entre moteurs n'est pas touchée, le corpus de
   référence étant l'ensemble des fichiers écrits. Les noms de fichiers perdus
   sont extraits des logs dans `data/output/franceinfo-fr-2026-11.lost-files.txt`.
-- **Correctif prévu pour les prochains crawls** (non implémenté) :
-  - `crawler/patches/output_sink/file.rb` : copie du fichier de l'image
-    avec le seuil ramené à 250 caractères (nom de base, extension en sus),
-    montée en lecture seule par `crawler/crawl.sh`
-    (`-v …/file.rb:/home/app/lib/crawler/output_sink/file.rb:ro`) ;
-    à revérifier à chaque montée de version de l'image.
+- **Correctif pour les prochains crawls** (2026-11-30) :
+  - Correction du code du crawler dans le fork `bejean/crawler`, branche
+    `fix/579-file-sink-filename-length` (partie de `main`). Seuls les noms de
+    base de 251 à 255 octets, qui ne pouvaient pas être écrits, changent :
+    128 premiers caractères + 112 derniers + `__` + 8 caractères de
+    l'empreinte de l'URL (`URL#normalized_hash`), soit 250 octets. Les noms
+    jusqu'à 250 octets et le format historique au-delà de 255 (128 + 121 =
+    249 octets) sont inchangés. Une première version (tronquer tout nom
+    au-delà de 250 octets à 128 + 122) a été écartée après relecture le
+    2026-12-01 : elle renommait tous les fichiers déjà tronqués (doublons si
+    l'on recrawle dans le même dossier) et pouvait faire écraser un document
+    par un autre (un nom tronqué devenait identique au nom non tronqué de
+    250 octets d'une autre URL). Le suffixe ne peut collisionner avec aucun
+    des deux autres formats : la normalisation ne produit jamais `__`, et
+    les noms historiques font 249 octets. Specs : noms de 250, 251 et
+    255 caractères, format historique, et trois cas passant par `write` dans
+    un dossier temporaire (écriture d'un nom de 252 caractères, absence
+    d'écrasement dans les deux cas de collision). Sur le code d'origine,
+    4 échecs ; sur la première version, 5 ; avec le correctif, 0 ; suite
+    complète 701 exemples, 0 échec. Proposée en PR vers
+    `elastic/crawler:main`, avec demande de backport vers 1.1 et 1.0 : c'est
+    le circuit du dépôt (PR sur `main`, labels `auto-backport` + versions,
+    backports ouverts par un bot).
+  - Image du lab `eslabs/crawler:1.1-fix579`, construite par
+    `make crawler-image` (`crawler/crawl.sh -b`) depuis la branche
+    `lab/1.1-fix579` du fork : branche `1.1` amont + le commit du correctif.
+    `crawler/crawl.sh` l'utilise par défaut (surcharge : variable
+    `CRAWLER_IMAGE`). Revenir à `docker.elastic.co/integrations/crawler` dès
+    qu'une 1.1.x contient le correctif. Vérifié le 2026-12-01 avec l'image
+    reconstruite sur la version revue : `urltest` sur une page perdue au
+    lot 6 (nom de 259 caractères avec l'image 1.0.0) écrit le document sous
+    un nom de 255 caractères terminé par `__24afab9d`, JSON complet.
+  - Build avec le `Dockerfile` public du dépôt (base `jruby:9.4.16.0-jdk21`,
+    Debian), et non `Dockerfile.wolfi` dont est issue l'image publiée : son
+    image de construction `docker.elastic.co/wolfi/jdk:openjdk-21-jmods-dev`
+    est refusée sans compte Elastic (« pull access denied … may require
+    'docker login' »). Même code, même `/home/app` et même point d'entrée
+    `bash` ; seules la base système et la surface de CVE diffèrent. Ce
+    `Dockerfile` exige BuildKit (`COPY --chmod`, « the --chmod option
+    requires BuildKit », [doc Dockerfile](https://docs.docker.com/reference/dockerfile/#copy---chmod)) :
+    le client docker de l'environnement de dev n'avait que le builder legacy,
+    le plugin `docker-buildx` (v0.39.1, sha256 vérifié) a été installé dans
+    `~/.docker/cli-plugins`. Aucune
+    documentation du dépôt ne signale que `Dockerfile.wolfi` n'est pas
+    constructible hors Elastic (recherche du 2026-11-30, `docs/DEVELOPER_GUIDE.md`
+    et `Makefile` : cible `build-docker-wolfi` sans prérequis).
+  - L'idée initiale (copie corrigée de `file.rb` montée dans l'image
+    officielle) est abandonnée : un correctif amont testé évite un patch à
+    revérifier à chaque version.
   - Amont (vérifié le 2026-11-30) : le code fautif vient de la PR
     [elastic/crawler#311](https://github.com/elastic/crawler/pull/311)
     (« File sink generates human-readable filenames », fusionnée le
@@ -149,9 +194,10 @@ Modèle :
     (ouverte, label `bug`, « Backlog », sans réponse ni PR au 2026-11-30).
     Limite ext4 : « file names cannot be longer than 255 bytes »
     ([doc du noyau](https://www.kernel.org/doc/html/latest/filesystems/ext4/directory.html)).
-    PR de correction envisagée (fork, correctif et specs). Le passage à
-    1.1.0 ne corrige donc pas ce point ; s'il est fait, le patch monté
-    s'applique à l'identique.
+    Le passage à 1.1.0 ne corrige donc pas ce point. Aucune PR ouverte ne
+    touchait `file.rb` au 2026-11-30 (ouvertes : #582, #578, #533, #162).
+    #537 a ajouté une mention « crawler discontinued » : seuls les
+    correctifs de maintenance sont encore intégrés.
   - Dans le même lot : `crawl.sh` lance `docker run -it`, qui échoue sans
     terminal (lancement par Claude ou en tâche de fond) ; passer `-it`
     seulement si `[ -t 0 ]`. Pour le lot 6, contourné par un

@@ -236,7 +236,7 @@ ElasticStack_ia/labs/
 │   ├── indexer/elasticsearch_indexer.py       # Generic ES bulk indexer
 │   └── helpers/                               # Common helpers
 │
-├── crawler/                             # Elastic Open Crawler config + launcher
+├── crawler/                             # Elastic Open Crawler config + launcher (image built by make crawler-image)
 ├── elasticsearch/                       # Composable ES templates + ingest pipelines + inference
 │   ├── components/                      # Reusable component templates (crawler-settings, crawler-mappings-{en,fr,ner,semantic-en,semantic-fr})
 │   ├── index-templates/                 # crawl-{en,fr}[-ner|-semantic]-template (6 patterns crawl-…-*)

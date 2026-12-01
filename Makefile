@@ -24,6 +24,9 @@ REPO_PATH       ?= /backup
 INDICES         ?= crawl-*
 ARTIFACTS_DIR   ?= ./backup-artifacts
 
+# Crawler checkout (fork bejean/crawler, branch lab/1.1-fix579) used by crawler-image
+CRAWLER_SRC ?= ../../ElasticStack/crawler
+
 # Force bash so interactive prompts get readline (backspace, arrows, paste).
 SHELL := /bin/bash
 
@@ -36,7 +39,7 @@ SHELL := /bin/bash
         search-logs \
         crawl-setup-minimal crawl-setup-ner crawl-setup-semantic crawl-setup-rerank crawl-setup-bge-m3 \
         crawl-status crawl-diagnosis crawl-backfill-rerank-text crawl-reset crawl-reset-inference \
-        index crawl crawl-test-url crawl-post-process stack-reset-elastic stack-reset-all \
+        index crawl crawl-test-url crawl-post-process crawler-image stack-reset-elastic stack-reset-all \
         stack-backup-elastic stack-restore-elastic
 
 # === General ===================================================================
@@ -222,6 +225,9 @@ index:             ## Index docs in ES (prompts interactifs ; surchargeables en 
 	    --input "$$inp" --index "$$idx" \
 	    --host $(ES_HOST) --user elastic --password $(ES_PASSWORD) \
 	    --bulk_size "$$bs" --concurrent "$$cc" --refresh-interval "$$ri"
+
+crawler-image:     ## Build the crawler image used by crawl/crawl-test-url from CRAWLER_SRC (default ../../ElasticStack/crawler, branch lab/1.1-fix579)
+	bash crawler/crawl.sh -b "$(CRAWLER_SRC)"
 
 crawl:             ## Run the Elastic crawler (interactive prompts for config + optional output)
 	@echo "Available configs in crawler/config/:"; \
