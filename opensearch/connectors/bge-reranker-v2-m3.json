@@ -21,7 +21,7 @@
       "headers": {
         "Content-Type": "application/json"
       },
-      "pre_process_function": "def esc(String s) { return s.replace('\\\\', '\\\\\\\\').replace('\"', '\\\\\"').replace(Character.toString((char) 10), ' ').replace(Character.toString((char) 13), ' ').replace(Character.toString((char) 9), ' '); } def docs = params.text_docs; def b = new StringBuilder('['); for (int i = 0; i < docs.length; i++) { b.append('\"').append(esc(docs[i])).append('\"'); if (i < docs.length - 1) { b.append(','); } } b.append(']'); return '{\"parameters\": {\"query\": \"' + esc(params.query_text) + '\", \"texts\": ' + b.toString() + '}}';",
+      "pre_process_function": "def docs = params.text_docs; def b = new StringBuilder('['); for (int i = 0; i < docs.length; i++) { b.append('\"').append(docs[i]).append('\"'); if (i < docs.length - 1) { b.append(','); } } b.append(']'); return '{\"parameters\": {\"query\": \"' + params.query_text + '\", \"texts\": ' + b.toString() + '}}';",
       "request_body": "{ \"query\": \"${parameters.query}\", \"texts\": ${parameters.texts}, \"truncate\": true }",
       "post_process_function": "def out = params.result; def scores = new Double[out.length]; for (int i = 0; i < out.length; i++) { int idx = new BigDecimal(out[i].index.toString()).intValue(); scores[idx] = out[i].score; } def b = new StringBuilder('['); for (int i = 0; i < scores.length; i++) { b.append('{\"name\": \"similarity\", \"data_type\": \"FLOAT32\", \"shape\": [1], \"data\": [').append(scores[i]).append(']}'); if (i < scores.length - 1) { b.append(','); } } b.append(']'); return b.toString();"
     }

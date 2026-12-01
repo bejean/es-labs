@@ -25,10 +25,14 @@
         "rerank_text": {
           "type": "text",
           "analyzer": "french"
+        },
+        "rerank_firstp": {
+          "type": "text",
+          "analyzer": "french"
         }
       }
     }
   },
   "version": 1,
-  "_meta": { "description": "Semantic feature — FR (redefines body with copy_to, adds body_semantic→bge-m3 + rerank_text)" }
+  "_meta": { "description": "Semantic feature — FR (redefines body with copy_to, adds body_semantic→bge-m3 + rerank_text + rerank_firstp)" }
 }

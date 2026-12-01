@@ -14,6 +14,7 @@ from themes.semantic_search.modules.nlp_semantic_search import NlpSemanticSearch
 
 from ..httpclient import JsonHttp
 from .base import NATIVE, SearchBackend, SearchResult, agg_facets, bulk_index
+from .rerank_input import firstp_text
 
 
 class ElasticsearchBackend(SearchBackend):
@@ -28,22 +29,25 @@ class ElasticsearchBackend(SearchBackend):
 
     def capabilities(self) -> Dict[str, str]:
         return {"embedding": NATIVE, "chunking": NATIVE, "query_embedding": NATIVE,
-                "hybrid_rrf": NATIVE, "rerank": NATIVE}
+                "hybrid_rrf": NATIVE, "rerank": NATIVE, "rerank_maxp": NATIVE}
 
     def setup(self, lang: str) -> None:
         print("Elasticsearch : schéma et modèles gérés par les cibles existantes —\n"
               "  make crawl-setup-semantic && make crawl-setup-rerank && make crawl-setup-bge-m3")
 
     def ingest(self, docs: Iterable[Dict[str, Any]], index: str, batch_size: int = 20) -> int:
-        # Le template crawl-semantic-m3-{lang}-* applique default_pipeline=rerank-text.
+        # Le template crawl-semantic-m3-{lang}-* applique default_pipeline=rerank-text ;
+        # rerank_firstp (FirstP) est calculé ici, par la même fonction que partout (§4.8).
+        docs = (dict(d, rerank_firstp=firstp_text(d.get("title"), d.get("body"))) for d in docs)
         return bulk_index(self.http, docs, index, batch_size)
 
     def _search(self, mode: str, query: str, lang: str, index: str, size: int,
-                filters: Optional[Dict[str, Any]], window: Optional[int], debug: bool) -> SearchResult:
+                filters: Optional[Dict[str, Any]], window: Optional[int], debug: bool,
+                rerank_input: str) -> SearchResult:
         # Filtres : clauses `filter` des retrievers du prototype ; autour de la requête
         # `semantic`, l'ES les applique en pré-filtre du kNN (cf. écarts, filtres).
         retriever = NlpSemanticSearchFactory.build(mode, es_client=self.es)
-        kwargs = {"window": window} if mode.endswith("_rerank") else {}
+        kwargs = {"window": window, "rerank_input": rerank_input} if mode.endswith("_rerank") else {}
         hits, total = retriever.search(query=query, lang=lang, size=size, index=index,
                                        filters=filters, debug=debug, **kwargs)
         for h in hits:  # champs internes du prototype, hors format commun

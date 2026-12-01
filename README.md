@@ -43,7 +43,8 @@ Prototypes retrieval over the same crawled corpus (bilingual EN/FR):
   results side by side (Solr: native one-vector-per-document `solr` and
   application-chunked fallback `solr-chunks`). Two front-ends: a CLI, and the
   **`/compare` page** of the search UI (approaches of one engine, or engines for
-  one approach, optional rerank with a tunable window, author / section / year
+  one approach, optional rerank with a tunable window and a choice of reranked
+  text — title + meta description, FirstP or MaxP — author / section / year
   preselection, per-search debug, RAG on each result list) backed by the
   `/api/proxy/*` routes of `search_api`. Reference corpora, identical in the
   four engines (checked by `search-proxy check`): `elastic-blog-fr`,

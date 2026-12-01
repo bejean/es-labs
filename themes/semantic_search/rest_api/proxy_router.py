@@ -23,6 +23,7 @@ router = APIRouter(prefix="/api/proxy", tags=["Multi-engine"])
 
 Engine = Literal["es", "os", "solr", "solr-chunks"]
 Approach = Literal["bm25", "semantic", "hybrid"]
+RerankInput = Literal["title_meta", "firstp", "maxp"]   # texte reranké (spec §4.8)
 ProxyLang = Literal["en", "fr"]
 
 
@@ -65,6 +66,8 @@ class ProxySearchRequest(BaseModel):
     filters: Optional[ProxyFilters] = None
     # Documents de la 1re étape soumis au rerank (défaut : rerank_window(size)).
     rerank_window: Optional[int] = Field(None, ge=1, le=100)
+    # Texte soumis au reranker : titre + meta_description, FirstP ou MaxP.
+    rerank_input: RerankInput = "title_meta"
     debug: bool = False
 
 
@@ -127,7 +130,8 @@ def search(req: ProxySearchRequest):
     try:
         _check_index(backend, req.lang, req.index)
         r = backend.search(mode, req.query, req.lang, req.index, req.size,
-                           filters=filters, window=req.rerank_window, debug=req.debug)
+                           filters=filters, window=req.rerank_window, debug=req.debug,
+                           rerank_input=req.rerank_input)
     except HTTPException:
         raise
     except ValueError as exc:  # fenêtre de rerank hors bornes
@@ -138,7 +142,8 @@ def search(req: ProxySearchRequest):
            "took_ms": round(r.took_ms), "fallback": r.fallback}
     if req.debug:
         out["debug"] = {"steps": r.debug or [], "filters": filters,
-                        "rerank_window": req.rerank_window if req.rerank else None}
+                        "rerank_window": req.rerank_window if req.rerank else None,
+                        "rerank_input": req.rerank_input if req.rerank else None}
     return out
 
 

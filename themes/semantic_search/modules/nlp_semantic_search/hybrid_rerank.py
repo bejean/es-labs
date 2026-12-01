@@ -9,7 +9,7 @@ from typing import Any, Dict, Optional, Tuple, List
 
 from .base_semantic_search import BaseSemanticSearch, HIGHLIGHT_CFG_SEMANTIC
 from .bm25 import build_bm25_query
-from .bm25_rerank import rerank_window
+from .bm25_rerank import rerank_window, reranker_text_settings
 from .hybrid import RRF_RANK_CONSTANT, RRF_RANK_WINDOW
 
 
@@ -24,8 +24,10 @@ class HybridRerankRetriever(BaseSemanticSearch):
         index: Optional[str] = None,
         debug: bool = False,
         window: Optional[int] = None,
+        rerank_input: str = "title_meta",
     ) -> Tuple[List[Dict[str, Any]], int]:
-        """``window`` : documents soumis au reranker (défaut ``rerank_window(size)``)."""
+        """``window`` : documents soumis au reranker (défaut ``rerank_window(size)``) ;
+        ``rerank_input`` : texte reranké, ``title_meta`` | ``firstp`` | ``maxp`` (§4.8 de la spec)."""
         index = self._index_for(lang, index)
         inference_id = "rerank-fr" if lang == "fr" else "rerank-en"
         rr_window = window or rerank_window(size)
@@ -48,7 +50,7 @@ class HybridRerankRetriever(BaseSemanticSearch):
             "retriever": {
                 "text_similarity_reranker": {
                     "retriever": rrf_retriever,
-                    "field": "rerank_text",
+                    **reranker_text_settings(rerank_input),
                     "inference_id": inference_id,
                     "inference_text": query,
                     "rank_window_size": rr_window,
@@ -79,7 +81,7 @@ class HybridRerankRetriever(BaseSemanticSearch):
                     "Retriever B — semantic (isolated)", index, semantic_body, semantic_resp, final=False
                 ),
                 self._make_step(
-                    f"RRF fusion + text_similarity_reranker '{inference_id}' (final)",
+                    f"RRF fusion + text_similarity_reranker '{inference_id}' sur {rerank_input} (final)",
                     index, body, resp, final=True,
                 ),
             ]

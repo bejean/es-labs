@@ -51,7 +51,7 @@
 | 8 | Hybride | Fenêtre RRF exprimée différemment ; dans Solr, `shards.rows` (non essayé) ou `limit` | oui | aligné par `limit` |
 | 9 | Hybride | Score RRF faux dans Solr avec `fields: ["id","score"]` | oui | contourné |
 | 10 | Rerank | Pas de cross-encoder natif dans Solr | non | fallback applicatif, même ordre |
-| 11 | Rerank | Texte soumis au reranker assemblé par OpenSearch | oui | aligné (`rerank_text`) |
+| 11 | Rerank | Texte soumis au reranker assemblé par OpenSearch ; MaxP natif dans Elasticsearch seul ; caractères altérés par le connecteur OpenSearch | oui | aligné (`rerank_text`, FirstP) ; MaxP en fallback ; échappement du connecteur corrigé |
 | 12 | Rerank | Rerank Elasticsearch sur le CPU du nœud ML (≈100× plus lent) | oui | **aligné** : Elasticsearch appelle TEI |
 | 13 | Ingestion | Coût et limites des appels d'inférence à l'indexation | oui | contourné |
 | 14 | Ingestion | OpenSearch : création implicite d'index impossible avec `semantic` | oui | contourné |
@@ -812,6 +812,62 @@ l'approximation. Objectif et méthode : [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)
   qu'Elasticsearch (`elasticsearch/pipelines/rerank-text.json`), et en Python pour
   Solr. Les trois moteurs soumettent alors exactement le même texte.
 
+### FirstP et MaxP (2026-12-01)
+
+Choix du texte reranké à la requête (`rerank_input`, spec §4.8) :
+`title_meta`, FirstP (titre + 500 premiers mots), MaxP (meilleur passage).
+
+- **FirstP** : natif dans Elasticsearch et OpenSearch (champ `rerank_firstp`
+  calculé par la même fonction Python, `firstp_text`), fallback Solr calculé
+  depuis `body`. Même texte partout (vérifié : 10/10 identiques entre le
+  champ OpenSearch et le calcul Python).
+- **MaxP** : **natif dans Elasticsearch seulement** (`chunk_rescorer` du
+  `text_similarity_reranker` : passages notés par BM25 dans un index Lucene
+  temporaire en mémoire, seul le meilleur va au reranker). OpenSearch n'a
+  rien d'équivalent (le processeur `rerank` concatène des champs entiers,
+  sans sélection ni troncature) ; Solr n'a pas de rerank. **Contournement** :
+  fallback applicatif `best_passage` (`themes/search_proxy/backends/rerank_input.py`),
+  même découpage par phrases (250 mots, 1 phrase de recouvrement), BM25 Python
+  (k1 1,2, b 0,75) sur les passages du document. **Écart restant** : la
+  sélection du passage n'est pas identique à celle d'Elasticsearch. Notre BM25
+  découpe en mots `\w+` en minuscules, sans l'analyseur `french` ni
+  racinisation ; l'analyseur et les statistiques du `chunk_rescorer` ne sont
+  pas documentés. Mesure (index de test de 10 articles, `hybrid_rerank`,
+  top 3) : les trois fallbacks concordent entre eux, 2/3 avec Elasticsearch.
+- **Scores d'Elasticsearch décalés de 1** : en `text_similarity_reranker`
+  vers TEI, Elasticsearch renvoie 1 + le score TEI (1,0039 pour 0,0039 chez
+  OpenSearch et Solr). L'ordre n'est pas touché ; seuls les seuils
+  (`min_score`) et l'affichage diffèrent. Cause non recherchée.
+- **Caractères altérés par le connecteur de rerank OpenSearch** (constat et
+  correctif du 2026-12-01, défaut antérieur à FirstP, touchait aussi
+  `title_meta`) : un document dont le texte contient `"` recevait d'OpenSearch
+  un score différent de l'appel direct à TEI (0,00223 contre 0,00242), ce qui
+  inversait des quasi-égalités (top 3 FirstP : 2/3 avec Elasticsearch et
+  Solr). Mesuré par `_predict/text_similarity` : `"` arrivait à TEI sous la
+  forme `\"`, `\` doublé, et la requête subissait le même sort ; le
+  pré-traitement remplaçait en plus les retours à la ligne par des espaces.
+  **Cause** : ml-commons échappe déjà `text_docs` et `query_text` en JSON
+  avant d'exécuter le script (écarts §15) ; la fonction `esc` du script
+  échappait une seconde fois. **Correctif** : le script de
+  `opensearch/connectors/bge-reranker-v2-m3.json` insère les valeurs telles
+  quelles ; connecteur du modèle déployé mis à jour en place (`_undeploy`,
+  `PUT _plugins/_ml/connectors/<id>`, `_deploy`). **Vérification** : douze cas
+  (guillemets, barre oblique inverse, retour à la ligne, apostrophe, requête
+  avec guillemets), score OpenSearch égal à l'appel direct à TEI à moins de
+  0,001 près. Le connecteur d'embedding (fonctions intégrées
+  `connector.pre_process.openai.embedding`) n'était pas touché : cosinus 1,0
+  avec TEI sur les mêmes caractères.
+- **Sources** (2026-12-01) : Elasticsearch,
+  [text_similarity_reranker, `chunk_rescorer`](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/retrievers/text-similarity-reranker-retriever)
+  et [Search Labs](https://www.elastic.co/search-labs/blog/llm-chunking-snippet-extraction)
+  (BM25 sur index temporaire ; analyseur non précisé) ; OpenSearch,
+  [Rerank processor](https://docs.opensearch.org/latest/search-plugins/search-pipelines/rerank-processor/)
+  (pas de sélection de passage) et
+  [neural-search#2038](https://github.com/opensearch-project/neural-search/issues/2038) /
+  PR [#2039](https://github.com/opensearch-project/neural-search/pull/2039)
+  (rerank de chunks nested, ouverts au 2026-11-30) ; décalage de 1 : aucune
+  source trouvée ; double échappement : code ml-commons (écarts §15).
+
 ## 12. Rerank : latence d'Elasticsearch
 
 - **Constat initial** : `bm25_rerank` Elasticsearch à 7,9 s puis 30 ms sur la même
@@ -957,6 +1013,21 @@ l'approximation. Objectif et méthode : [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)
   `Character.toString((char) N)` ; ml-commons injecte aussi une fonction
   `escape()` dans les scripts de pré/post-traitement qui l'appellent
   (non essayée).
+- **Pas d'échappement dans un script de pré-traitement** (2026-12-01) :
+  ml-commons échappe lui-même `text_docs` et `query_text` en JSON avant le
+  script (`ConnectorUtils.escapeMLInput` → `StringUtils.processTextDoc`,
+  `gson.toJson` sans les guillemets extérieurs), décode la sortie du script
+  (`gson.fromJson`), réencode les listes (`convertScriptStringToJsonString`)
+  et n'échappe qu'une fois les chaînes simples (`escapeRemoteInferenceInputData`).
+  Le script doit donc insérer les valeurs telles quelles ; les échapper
+  produit `\"` côté serveur (constat et correctif : §11, « FirstP et MaxP »).
+  La fonction `escape()` injectée par ml-commons ne l'est que dans les scripts
+  de post-traitement. Sources : code ml-commons, branche `main`
+  ([ConnectorUtils](https://github.com/opensearch-project/ml-commons/blob/main/ml-algorithms/src/main/java/org/opensearch/ml/engine/algorithms/remote/ConnectorUtils.java),
+  [StringUtils](https://github.com/opensearch-project/ml-commons/blob/main/common/src/main/java/org/opensearch/ml/common/utils/StringUtils.java),
+  [HttpConnector](https://github.com/opensearch-project/ml-commons/blob/main/common/src/main/java/org/opensearch/ml/common/connector/HttpConnector.java)),
+  comportement vérifié sur OpenSearch 3.10.0 ; la doc des connecteurs ne le
+  dit pas ; aucune issue trouvée sur ce piège.
 - Les réglages ml-commons à ouvrir : `only_run_on_ml_node: false`,
   `connector.private_ip_enabled: true`, `trusted_connector_endpoints_regex`
   ([Cluster settings](https://docs.opensearch.org/latest/ml-commons-plugin/cluster-settings/) ;

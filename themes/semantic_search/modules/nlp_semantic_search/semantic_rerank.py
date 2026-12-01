@@ -7,7 +7,7 @@ the pure semantic query of `semantic.py`.
 from typing import Any, Dict, Optional, Tuple, List
 
 from .base_semantic_search import BaseSemanticSearch, HIGHLIGHT_CFG_SEMANTIC
-from .bm25_rerank import rerank_window
+from .bm25_rerank import rerank_window, reranker_text_settings
 
 
 class SemanticRerankRetriever(BaseSemanticSearch):
@@ -21,8 +21,10 @@ class SemanticRerankRetriever(BaseSemanticSearch):
         index: Optional[str] = None,
         debug: bool = False,
         window: Optional[int] = None,
+        rerank_input: str = "title_meta",
     ) -> Tuple[List[Dict[str, Any]], int]:
-        """``window`` : documents soumis au reranker (défaut ``rerank_window(size)``)."""
+        """``window`` : documents soumis au reranker (défaut ``rerank_window(size)``) ;
+        ``rerank_input`` : texte reranké, ``title_meta`` | ``firstp`` | ``maxp`` (§4.8 de la spec)."""
         index = self._index_for(lang, index)
         inference_id = "rerank-fr" if lang == "fr" else "rerank-en"
         rr_window = window or rerank_window(size)
@@ -32,7 +34,7 @@ class SemanticRerankRetriever(BaseSemanticSearch):
             "retriever": {
                 "text_similarity_reranker": {
                     "retriever": {"standard": {"query": semantic_query}},
-                    "field": "rerank_text",
+                    **reranker_text_settings(rerank_input),
                     "inference_id": inference_id,
                     "inference_text": query,
                     "rank_window_size": rr_window,
@@ -55,7 +57,7 @@ class SemanticRerankRetriever(BaseSemanticSearch):
                     index, semantic_body, semantic_resp, final=False,
                 ),
                 self._make_step(
-                    f"Stage 2 — text_similarity_reranker '{inference_id}' (final)",
+                    f"Stage 2 — text_similarity_reranker '{inference_id}' sur {rerank_input} (final)",
                     index, body, resp, final=True,
                 ),
             ]

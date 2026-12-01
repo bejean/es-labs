@@ -18,7 +18,8 @@ Commun aux deux : BM25 équivalent du `multi_match best_fields` du prototype
 (disjonction d'un `edismax` par champ, mêmes champs et poids),
 hybride RRF natif (`/hybrid`, CombinedQuerySearchHandler). Le rerank
 cross-encoder n'existe pas dans Solr : fallback applicatif, appel direct de
-TEI `/rerank` sur `rerank_text` (même champ, même calcul que l'ES).
+TEI `/rerank` sur `rerank_text` (même champ, même calcul que l'ES), ou sur le
+texte FirstP / MaxP calculé depuis `body` à la requête (spec §4.8).
 """
 import fnmatch
 import json
@@ -35,6 +36,7 @@ from themes.semantic_search.modules.nlp_semantic_search.hybrid import RRF_RANK_C
 
 from ..httpclient import JsonHttp
 from .base import FACET_SIZE, FALLBACK, NATIVE, NONE, SearchBackend, SearchResult, debug_hits, make_hit
+from .rerank_input import chunk_text, rerank_text_for, tei_rerank
 
 ROOT = Path(__file__).resolve().parents[3]
 CONFIGSET = "search-proxy"
@@ -49,8 +51,6 @@ BEST_FIELDS = {"maxscore": {"tie": 0, "query": " ".join(
     f'_query_:"{{!edismax qf={f}^{b} v=$sp_q}}"' for f, b in BM25_FIELDS)}}
 PARENTS = "*:* -_nest_path_:*"
 FL = "id,title,url,meta_description,publication_date,author,score"
-# Découpage du fallback, calqué sur le chunking ES `sentence` (250 mots, 1 phrase de recouvrement).
-CHUNK_WORDS = 250
 # File de candidats kNN : Solr parcourt chaque graphe HNSW avec une file de
 # `topK`. L'ES, pour le même `k`, en examine 3 × k (num_candidates porté à
 # k × oversample par le rescoring bbq_hnsw, oversample 3 par défaut). On demande
@@ -68,27 +68,6 @@ def lang_of(index: str) -> str:
     if not m:
         raise ValueError(f"langue introuvable dans le nom d'index {index!r} (attendu : …-fr-… ou …-en-…)")
     return m.group(1)
-
-
-def chunk_text(text: str, max_words: int = CHUNK_WORDS) -> List[str]:
-    """Découpe par phrases, ≤ max_words mots par chunk, 1 phrase de recouvrement."""
-    sentences = [s for s in re.split(r"(?<=[.!?…])\s+", text or "") if s.strip()]
-    pieces: List[str] = []
-    for s in sentences:  # une phrase plus longue que la limite est coupée en mots
-        words = s.split()
-        pieces += [" ".join(words[i:i + max_words]) for i in range(0, len(words), max_words)]
-    chunks, cur, n = [], [], 0
-    for p in pieces:
-        w = len(p.split())
-        if cur and n + w > max_words:
-            chunks.append(" ".join(cur))
-            cur = [cur[-1]] if len(cur[-1].split()) + w <= max_words else []
-            n = sum(len(c.split()) for c in cur)
-        cur.append(p)
-        n += w
-    if cur:
-        chunks.append(" ".join(cur))
-    return chunks
 
 
 def _quote(v: str) -> str:
@@ -132,7 +111,7 @@ class SolrBackend(SearchBackend):
 
     def capabilities(self) -> Dict[str, str]:
         return {"embedding": NATIVE, "chunking": NONE, "query_embedding": NATIVE,
-                "hybrid_rrf": NATIVE, "rerank": FALLBACK}
+                "hybrid_rrf": NATIVE, "rerank": FALLBACK, "rerank_maxp": FALLBACK}
 
     # ---------- setup ----------
 
@@ -210,6 +189,11 @@ class SolrBackend(SearchBackend):
         self.http.request("GET", f"/{index}/update?commit=true&wt=json")
         return count
 
+    def backfill_firstp(self, index: str, batch_size: int = 500) -> int:
+        """Rien à remplir : le texte FirstP est calculé depuis `body` à la requête."""
+        print(f"  {self.name} : rien à faire (FirstP calculé depuis body au moment du rerank)")
+        return 0
+
     def fetch(self, ids: List[str], index: str) -> Dict[str, Dict[str, Any]]:
         q = urllib.parse.urlencode({"ids": ",".join(ids), "fl": "id,title,url,body", "wt": "json"})
         resp = self.http.request("GET", f"/{index}/get?{q}")
@@ -278,21 +262,18 @@ class SolrBackend(SearchBackend):
             params["sp_pf"] = " AND ".join(f"({fq})" for fq in fqs)
         return params
 
-    def _rerank(self, query: str, docs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-        """Fallback : TEI /rerank sur rerank_text (le texte du cross-encoder ES)."""
-        if not docs:
-            return docs
-        texts = [d.get("rerank_text") or d.get("title") or "" for d in docs]
-        ranked = _post_json(f"{self.tei_rerank}/rerank", {"query": query, "texts": texts})
-        return [dict(docs[r["index"]], score=r["score"]) for r in ranked]
+    def _rerank(self, query: str, docs: List[Dict[str, Any]], rerank_input: str) -> List[Dict[str, Any]]:
+        """Fallback : TEI /rerank sur le texte choisi (rerank_text, FirstP ou MaxP, spec §4.8)."""
+        return tei_rerank(self.tei_rerank, query, docs, [rerank_text_for(rerank_input, query, d) for d in docs])
 
     def _search(self, mode: str, query: str, lang: str, index: str, size: int,
-                filters: Optional[Dict[str, Any]], window: Optional[int], debug: bool) -> SearchResult:
+                filters: Optional[Dict[str, Any]], window: Optional[int], debug: bool,
+                rerank_input: str) -> SearchResult:
         self._ensure_core(index)
         fqs = filter_queries(filters)
         rerank = mode.endswith("_rerank")
         rr_window = window or rerank_window(size)
-        fl = FL + (",rerank_text" if rerank else "")
+        fl = FL + ((",rerank_text" if rerank_input == "title_meta" else ",body") if rerank else "")
         if mode in ("bm25", "bm25_rerank", "semantic", "semantic_rerank"):
             fetch = rr_window if rerank else size
             vector = mode.startswith("semantic")
@@ -325,11 +306,11 @@ class SolrBackend(SearchBackend):
                           "hits": debug_hits([make_hit(d["id"], d, d.get("score")) for d in docs])})
         if rerank:
             t0 = time.perf_counter()
-            docs = self._rerank(query, docs)
+            docs = self._rerank(query, docs, rerank_input)
             if debug:
-                steps.append({"label": f"Rerank applicatif : TEI /rerank sur rerank_text ({len(docs)} documents)",
+                steps.append({"label": f"Rerank applicatif : TEI /rerank sur {rerank_input} ({len(docs)} documents)",
                               "final": True, "request": f"POST {self.tei_rerank}/rerank",
-                              "query": {"query": query, "texts": f"<rerank_text des {len(docs)} documents>"},
+                              "query": {"query": query, "texts": f"<texte {rerank_input} des {len(docs)} documents>"},
                               "took_ms": round((time.perf_counter() - t0) * 1000), "total": len(docs),
                               "hits": debug_hits([make_hit(d["id"], d, d.get("score")) for d in docs])})
         hits = []
@@ -349,4 +330,4 @@ class SolrChunksBackend(SolrBackend):
 
     def capabilities(self) -> Dict[str, str]:
         return {"embedding": FALLBACK, "chunking": FALLBACK, "query_embedding": NATIVE,
-                "hybrid_rrf": NATIVE, "rerank": FALLBACK}
+                "hybrid_rrf": NATIVE, "rerank": FALLBACK, "rerank_maxp": FALLBACK}

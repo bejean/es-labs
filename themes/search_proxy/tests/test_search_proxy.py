@@ -5,7 +5,7 @@ from themes.search_proxy.backends import ENGINES, MODES, build_backend
 from themes.search_proxy.backends.base import FALLBACK, NATIVE, NONE, make_hit
 from themes.search_proxy.rag import build_passages
 
-BRICKS = {"embedding", "chunking", "query_embedding", "hybrid_rrf", "rerank"}
+BRICKS = {"embedding", "chunking", "query_embedding", "hybrid_rrf", "rerank", "rerank_maxp"}
 
 
 def test_make_hit_normalise():
@@ -21,11 +21,11 @@ def test_modes():
 
 @pytest.mark.parametrize("engine, expected", [
     ("es", {b: NATIVE for b in BRICKS}),
-    ("os", {b: NATIVE for b in BRICKS}),
+    ("os", dict({b: NATIVE for b in BRICKS}, rerank_maxp=FALLBACK)),
     ("solr", {"embedding": NATIVE, "chunking": NONE, "query_embedding": NATIVE,
-              "hybrid_rrf": NATIVE, "rerank": FALLBACK}),
+              "hybrid_rrf": NATIVE, "rerank": FALLBACK, "rerank_maxp": FALLBACK}),
     ("solr-chunks", {"embedding": FALLBACK, "chunking": FALLBACK, "query_embedding": NATIVE,
-                     "hybrid_rrf": NATIVE, "rerank": FALLBACK}),
+                     "hybrid_rrf": NATIVE, "rerank": FALLBACK, "rerank_maxp": FALLBACK}),
 ])
 def test_capabilities(engine, expected):
     if engine == "es":
@@ -151,3 +151,82 @@ def test_diff_ids():
     assert rows[0]["reference"] and not rows[1]["reference"]
     assert rows[2]["missing"] == ["c"] and rows[2]["extra"] == ["x"] and rows[2]["count"] == 3
     assert diff_ids({}) == []
+
+
+# ---------- texte reranké : titre + meta, FirstP, MaxP (spec §4.8) ----------
+
+from themes.search_proxy.backends import opensearch as os_backend  # noqa: E402
+from themes.search_proxy.backends.rerank_input import (  # noqa: E402
+    FIRSTP_WORDS, best_passage, firstp_text, rerank_text_for)
+
+
+def test_firstp_text():
+    body = " ".join(f"m{i}" for i in range(FIRSTP_WORDS + 100))
+    text = firstp_text("Titre", body)
+    assert text.startswith("Titre. m0 m1") and text.split()[-1] == f"m{FIRSTP_WORDS - 1}"
+    assert firstp_text("Titre", "") == "Titre"
+    assert firstp_text("", "a  b\n c") == "a b c"
+
+
+def test_best_passage():
+    filler = " ".join(["Phrase sans rapport avec le sujet."] * 60)       # 360 mots → plusieurs passages
+    body = f"{filler} La recherche hybride combine BM25 et kNN avec RRF. {filler}"
+    passage = best_passage("recherche hybride RRF", body)
+    assert "recherche hybride" in passage and len(passage.split()) <= 250
+    assert best_passage("absent", body) == best_passage("introuvable", body)  # sans terme commun : le 1er
+    assert best_passage("q", "court.") == "court."
+
+
+def test_rerank_text_for():
+    doc = {"title": "T", "rerank_text": "T. meta", "body": "corps du document."}
+    assert rerank_text_for("title_meta", "q", doc) == "T. meta"
+    assert rerank_text_for("firstp", "q", doc) == "T. corps du document."
+    assert rerank_text_for("maxp", "q", doc) == "corps du document."
+    with pytest.raises(ValueError):
+        rerank_text_for("autre", "q", doc)
+
+
+def test_es_reranker_settings():
+    pytest.importorskip("elasticsearch")
+    from themes.semantic_search.modules.nlp_semantic_search.bm25_rerank import reranker_text_settings
+    assert reranker_text_settings() == {"field": "rerank_text"}
+    assert reranker_text_settings("firstp") == {"field": "rerank_firstp"}
+    maxp = reranker_text_settings("maxp")
+    assert maxp["field"] == "body" and maxp["chunk_rescorer"]["size"] == 1
+    assert maxp["chunk_rescorer"]["chunking_settings"]["strategy"] == "sentence"
+    with pytest.raises(ValueError):
+        reranker_text_settings("autre")
+
+
+class HitsHttp(RecordingHttp):
+    def request(self, method, path, body=None, **kw):
+        self.calls.append((method, path, body))
+        return {"took": 3, "hits": {"total": {"value": 2}, "hits": [
+            {"_id": "a", "_score": 2.0, "_source": {"title": "A", "body": "rien."}},
+            {"_id": "b", "_score": 1.0, "_source": {"title": "B", "body": "la réponse est ici."}}]}}
+
+
+def test_opensearch_rerank_input(monkeypatch):
+    pytest.importorskip("elasticsearch")
+    b = build_backend("os")
+    b.http = HitsHttp()
+    r = b.search("bm25_rerank", "q", "fr", "idx", 10, rerank_input="firstp")
+    assert b.http.calls[-1][1].endswith("search_pipeline=search-proxy-rerank-firstp") and not r.fallback
+    b.search("hybrid_rerank", "q", "fr", "idx", 10, rerank_input="firstp")
+    assert b.http.calls[-1][1].endswith("search_pipeline=search-proxy-hybrid-rerank-firstp")
+
+    seen = {}
+
+    def fake_tei(url, query, docs, texts):  # inverse l'ordre, comme un reranker
+        seen["texts"] = texts
+        return [dict(d, score=float(i)) for i, d in enumerate(reversed(docs))]
+    monkeypatch.setattr(os_backend, "tei_rerank", fake_tei)
+    r = b.search("bm25_rerank", "q", "fr", "idx", 10, rerank_input="maxp", debug=True)
+    _, path, body = b.http.calls[-1]
+    assert "search_pipeline" not in path and "ext" not in body and body["size"] == 30
+    assert r.fallback and [h["id"] for h in r.hits] == ["b", "a"]
+    assert seen["texts"] == ["rien.", "la réponse est ici."] and len(r.debug) == 2
+    b.search("hybrid_rerank", "q", "fr", "idx", 10, rerank_input="maxp")
+    assert b.http.calls[-1][1].endswith("search_pipeline=search-proxy-hybrid")   # RRF seul
+    with pytest.raises(ValueError):
+        b.search("bm25_rerank", "q", "fr", "idx", 10, rerank_input="autre")

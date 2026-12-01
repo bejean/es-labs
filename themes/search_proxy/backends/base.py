@@ -4,6 +4,8 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Optional, Set
 
+from .rerank_input import RERANK_INPUTS, firstp_text
+
 # Modes communs, mêmes noms que le prototype themes/semantic_search.
 MODES = ("bm25", "semantic", "hybrid", "bm25_rerank", "semantic_rerank", "hybrid_rerank")
 
@@ -78,19 +80,23 @@ class SearchBackend(ABC):
 
     @abstractmethod
     def _search(self, mode: str, query: str, lang: str, index: str, size: int,
-                filters: Optional[Dict[str, Any]], window: Optional[int], debug: bool) -> SearchResult:
+                filters: Optional[Dict[str, Any]], window: Optional[int], debug: bool,
+                rerank_input: str) -> SearchResult:
         ...
 
     def search(self, mode: str, query: str, lang: str, index: str, size: int = 10,
                filters: Optional[Dict[str, Any]] = None, window: Optional[int] = None,
-               debug: bool = False) -> SearchResult:
+               debug: bool = False, rerank_input: str = "title_meta") -> SearchResult:
         """`filters` : {author: [..], section: [..], years: [..]} (présélection, appliquée avant
-        la recherche vectorielle) ; `window` : documents soumis au rerank (modes *_rerank)."""
+        la recherche vectorielle) ; `window` : documents soumis au rerank (modes *_rerank) ;
+        `rerank_input` : texte reranké, `title_meta` | `firstp` | `maxp` (spec §4.8)."""
         if mode not in MODES:
             raise ValueError(f"mode inconnu : {mode!r} (attendus : {', '.join(MODES)})")
+        if rerank_input not in RERANK_INPUTS:
+            raise ValueError(f"texte reranké inconnu : {rerank_input!r} (attendus : {', '.join(RERANK_INPUTS)})")
         window = resolve_window(window, size) if mode.endswith("_rerank") else None
         t0 = time.perf_counter()
-        result = self._search(mode, query, lang, index, size, filters or None, window, debug)
+        result = self._search(mode, query, lang, index, size, filters or None, window, debug, rerank_input)
         result.took_ms = (time.perf_counter() - t0) * 1000
         return result
 
@@ -119,6 +125,43 @@ class SearchBackend(ABC):
             if sid:
                 self.http.request("DELETE", "/_search/scroll", {"scroll_id": sid})
         return out
+
+    def backfill_firstp(self, index: str, batch_size: int = 500) -> int:
+        """Ajoute `rerank_firstp` aux documents existants (API commune à ES et OpenSearch).
+
+        Mises à jour partielles `_bulk` `update` du seul champ : sans le champ sémantique,
+        Elasticsearch réutilise les embeddings ; `_update_by_query` relancerait l'inférence.
+        """
+        import json
+
+        mapping = self.http.request("GET", f"/{index}/_mapping/field/rerank_text")
+        field = mapping[index]["mappings"]["rerank_text"]["mapping"]["rerank_text"]
+        self.http.request("PUT", f"/{index}/_mapping", {"properties": {"rerank_firstp": {
+            "type": "text", "analyzer": field.get("analyzer", "standard")}}})
+        resp = self.http.request("POST", f"/{index}/_search?scroll=5m",
+                                 {"size": batch_size, "sort": ["_doc"], "_source": ["title", "body"]})
+        sid, count = resp.get("_scroll_id"), 0
+        try:
+            while resp["hits"]["hits"]:
+                lines = []
+                for h in resp["hits"]["hits"]:
+                    src = h.get("_source", {})
+                    lines.append(json.dumps({"update": {"_id": h["_id"]}}))
+                    lines.append(json.dumps({"doc": {"rerank_firstp": firstp_text(src.get("title"), src.get("body"))}},
+                                            ensure_ascii=False))
+                out = self.http.request("POST", f"/{index}/_bulk", ndjson="\n".join(lines) + "\n")
+                if out.get("errors"):
+                    errs = [i["update"]["error"] for i in out["items"] if "error" in i["update"]]
+                    raise RuntimeError(f"_bulk update : {len(errs)} erreur(s), 1re : {errs[0]}")
+                count += len(resp["hits"]["hits"])
+                print(f"  {count} documents complétés", flush=True)
+                resp = self.http.request("POST", "/_search/scroll", {"scroll": "5m", "scroll_id": sid})
+                sid = resp.get("_scroll_id", sid)
+        finally:
+            if sid:
+                self.http.request("DELETE", "/_search/scroll", {"scroll_id": sid})
+        self.http.request("POST", f"/{index}/_refresh")
+        return count
 
     def indices(self, pattern: str) -> List[str]:
         """Index ouverts dont le nom correspond à `pattern` (API `_cat` commune à ES et OpenSearch)."""

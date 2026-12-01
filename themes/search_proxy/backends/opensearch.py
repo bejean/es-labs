@@ -5,7 +5,9 @@
   pipeline d'ingestion (équivalent du copy_to de l'ES).
 - Hybride : requête `hybrid` + search pipeline RRF (`score-ranker-processor`).
 - Rerank : processeur de réponse `rerank` → TEI bge-reranker-v2-m3, sur le
-  champ `rerank_text` (même champ que l'ES, calculé par le même script).
+  champ `rerank_text` (même champ que l'ES, calculé par le même script), ou sur
+  `rerank_firstp` (FirstP). MaxP n'a pas d'équivalent natif : fallback
+  applicatif (`rerank_input.best_passage`, spec §4.8).
 
 Le mapping est dérivé des composants ES (elasticsearch/components/) pour que
 les champs lexicaux et leurs analyseurs soient identiques dans les deux moteurs.
@@ -22,7 +24,8 @@ from themes.semantic_search.modules.nlp_semantic_search.bm25_rerank import reran
 from themes.semantic_search.modules.nlp_semantic_search.hybrid import RRF_RANK_CONSTANT, RRF_RANK_WINDOW
 
 from ..httpclient import HttpError, JsonHttp
-from .base import NATIVE, SearchBackend, SearchResult, agg_facets, bulk_index, debug_hits, make_hit
+from .base import FALLBACK, NATIVE, SearchBackend, SearchResult, agg_facets, bulk_index, debug_hits, make_hit
+from .rerank_input import firstp_text, rerank_text_for, tei_rerank
 
 ROOT = Path(__file__).resolve().parents[3]
 EMBED_MODEL = "bge-m3"
@@ -31,6 +34,8 @@ INGEST_PIPELINE = "search-proxy-ingest"
 PIPE_HYBRID = "search-proxy-hybrid"
 PIPE_RERANK = "search-proxy-rerank"
 PIPE_HYBRID_RERANK = "search-proxy-hybrid-rerank"
+PIPE_RERANK_FIRSTP = "search-proxy-rerank-firstp"
+PIPE_HYBRID_RERANK_FIRSTP = "search-proxy-hybrid-rerank-firstp"
 # Découpage le plus proche de l'ES (stratégie `sentence`, 250 mots, 1 phrase de
 # recouvrement) : OpenSearch n'a pas de découpage par phrase ; fixed_token_length
 # compte des tokens du tokenizer standard (≈ mots).
@@ -48,10 +53,12 @@ class OpenSearchBackend(SearchBackend):
         self.http = JsonHttp(os.environ.get("OPENSEARCH_URL", "http://host.docker.internal:9201"))
         # Nom sous lequel OpenSearch joint TEI (labs-net : infer-host via dns-infer).
         self.infer_host = os.environ.get("INFER_HOST", "infer-host")
+        # TEI vu depuis l'application (fallback MaxP).
+        self.tei_rerank = os.environ.get("TEI_RERANK_URL", "http://host.docker.internal:8091").rstrip("/")
 
     def capabilities(self) -> Dict[str, str]:
         return {"embedding": NATIVE, "chunking": NATIVE, "query_embedding": NATIVE,
-                "hybrid_rrf": NATIVE, "rerank": NATIVE}
+                "hybrid_rrf": NATIVE, "rerank": NATIVE, "rerank_maxp": FALLBACK}
 
     # ---------- setup ----------
 
@@ -113,6 +120,7 @@ class OpenSearchBackend(SearchBackend):
         props = base["template"]["mappings"]["properties"]
         analyzer = "french" if lang == "fr" else "english"
         props["rerank_text"] = {"type": "text", "analyzer": analyzer}
+        props["rerank_firstp"] = {"type": "text", "analyzer": analyzer}
         props["body_semantic"] = {"type": "semantic", "model_id": emb, "chunking": CHUNKING}
         self.http.request("PUT", f"/_index_template/{template_name(lang)}", {
             "index_patterns": [f"{template_name(lang)}-*"],
@@ -123,13 +131,15 @@ class OpenSearchBackend(SearchBackend):
                 "mappings": {"properties": props},
             }})
 
-        print("OpenSearch : search pipelines (RRF, rerank, RRF + rerank)")
+        print("OpenSearch : search pipelines (RRF, rerank et RRF + rerank, sur rerank_text et rerank_firstp)")
         rrf = {"score-ranker-processor": {"combination": {"technique": "rrf", "rank_constant": RRF_RANK_CONSTANT}}}
-        rerank = {"rerank": {"ml_opensearch": {"model_id": rr}, "context": {"document_fields": ["rerank_text"]}}}
         self.http.request("PUT", f"/_search/pipeline/{PIPE_HYBRID}", {"phase_results_processors": [rrf]})
-        self.http.request("PUT", f"/_search/pipeline/{PIPE_RERANK}", {"response_processors": [rerank]})
-        self.http.request("PUT", f"/_search/pipeline/{PIPE_HYBRID_RERANK}",
-                          {"phase_results_processors": [rrf], "response_processors": [rerank]})
+        for fld, pipe, hybrid_pipe in (("rerank_text", PIPE_RERANK, PIPE_HYBRID_RERANK),
+                                       ("rerank_firstp", PIPE_RERANK_FIRSTP, PIPE_HYBRID_RERANK_FIRSTP)):
+            rerank = {"rerank": {"ml_opensearch": {"model_id": rr}, "context": {"document_fields": [fld]}}}
+            self.http.request("PUT", f"/_search/pipeline/{pipe}", {"response_processors": [rerank]})
+            self.http.request("PUT", f"/_search/pipeline/{hybrid_pipe}",
+                              {"phase_results_processors": [rrf], "response_processors": [rerank]})
 
     # ---------- ingest / fetch ----------
 
@@ -141,6 +151,7 @@ class OpenSearchBackend(SearchBackend):
         except HttpError as exc:
             if "resource_already_exists_exception" not in exc.body:
                 raise
+        docs = (dict(d, rerank_firstp=firstp_text(d.get("title"), d.get("body"))) for d in docs)
         return bulk_index(self.http, docs, index, batch_size)
 
     def fetch(self, ids: List[str], index: str) -> Dict[str, Dict[str, Any]]:
@@ -153,7 +164,8 @@ class OpenSearchBackend(SearchBackend):
     # ---------- search ----------
 
     def _search(self, mode: str, query: str, lang: str, index: str, size: int,
-                filters: Optional[Dict[str, Any]], window: Optional[int], debug: bool) -> SearchResult:
+                filters: Optional[Dict[str, Any]], window: Optional[int], debug: bool,
+                rerank_input: str) -> SearchResult:
         # Mêmes clauses de filtre que le prototype ES : `filter` du bool lexical, et
         # `filter` de la requête neural, appliqué par faiss pendant la recherche kNN
         # (pré-filtre) plutôt qu'après.
@@ -169,37 +181,62 @@ class OpenSearchBackend(SearchBackend):
         rrf_window = max(RRF_RANK_WINDOW, size)
         rr_window = window or rerank_window(size)
         pipeline, rerank = None, mode.endswith("_rerank")
+        # Rerank natif sur rerank_text ou rerank_firstp ; MaxP : 1re étape seule, puis fallback.
+        app_rerank = rerank and rerank_input == "maxp"
+        pipe_rr, pipe_hrr = ((PIPE_RERANK_FIRSTP, PIPE_HYBRID_RERANK_FIRSTP) if rerank_input == "firstp"
+                             else (PIPE_RERANK, PIPE_HYBRID_RERANK))
+        if app_rerank:
+            pipe_rr, pipe_hrr = None, PIPE_HYBRID
         if mode == "bm25":
             q, fetch = bm25, size
         elif mode == "semantic":
             q, fetch = neural(size), size
         elif mode == "semantic_rerank":
-            q, fetch, pipeline = neural(rr_window), rr_window, PIPE_RERANK
+            q, fetch, pipeline = neural(rr_window), rr_window, pipe_rr
         elif mode in ("hybrid", "hybrid_rerank"):
             hwin = max(rrf_window, rr_window) if rerank else rrf_window
             q = {"hybrid": {"pagination_depth": hwin, "queries": [bm25, neural(hwin)]}}
-            pipeline = PIPE_HYBRID_RERANK if rerank else PIPE_HYBRID
+            pipeline = pipe_hrr if rerank else PIPE_HYBRID
             fetch = rr_window if rerank else size
         else:  # bm25_rerank
-            q, fetch, pipeline = bm25, rr_window, PIPE_RERANK
+            q, fetch, pipeline = bm25, rr_window, pipe_rr
         # Le processeur rerank reclasse les hits renvoyés : on en demande `rr_window`
         # (même fenêtre que text_similarity_reranker côté ES) puis on tronque à `size`.
         body: Dict[str, Any] = {"size": fetch, "query": q,
                                 "_source": {"excludes": ["body_semantic", "body_semantic_semantic_info"]}}
-        if rerank:
+        if rerank and not app_rerank:
             body["ext"] = {"rerank": {"query_context": {"query_text": query}}}
         path = f"/{index}/_search" + (f"?search_pipeline={pipeline}" if pipeline else "")
         resp = self.http.request("POST", path, body)
-        hits = [make_hit(h["_id"], h.get("_source", {}), h.get("_score"))
-                for h in resp["hits"]["hits"][:size]]
+        raw = resp["hits"]["hits"]
         total = resp["hits"]["total"]
         total = int(total["value"] if isinstance(total, dict) else total)
-        steps = None
+        steps = []
         if debug:
             label = {"bm25": "BM25", "semantic": "neural (kNN faiss)", "hybrid": "hybrid + pipeline RRF"}
             first = label[mode.replace("_rerank", "")]
-            steps = [{"label": f"{first}" + (f" → rerank TEI (pipeline {pipeline}, {fetch} documents)" if rerank
-                                             else (f" (pipeline {pipeline})" if pipeline else "")),
-                      "final": True, "request": f"POST {path}", "query": body,
-                      "took_ms": resp.get("took"), "total": total, "hits": debug_hits(hits)}]
-        return SearchResult(self.name, mode, hits, total, 0.0, debug=steps)
+            if rerank and not app_rerank:
+                first += f" → rerank TEI sur {rerank_input} (pipeline {pipeline}, {fetch} documents)"
+            elif app_rerank:
+                first += f" ({fetch} documents) — 1re étape, rerank applicatif MaxP ensuite"
+            elif pipeline:
+                first += f" (pipeline {pipeline})"
+            steps.append({"label": first, "final": not app_rerank, "request": f"POST {path}", "query": body,
+                          "took_ms": resp.get("took"), "total": total,
+                          "hits": debug_hits([make_hit(h["_id"], h.get("_source", {}), h.get("_score"))
+                                              for h in raw])})
+        if app_rerank:  # MaxP : meilleur passage choisi par l'application, puis TEI /rerank
+            t0 = time.perf_counter()
+            docs = [dict(h.get("_source", {}), _id=h["_id"], score=h.get("_score")) for h in raw]
+            docs = tei_rerank(self.tei_rerank, query, docs, [rerank_text_for("maxp", query, d) for d in docs])
+            hits = [make_hit(d["_id"], d, d.get("score")) for d in docs[:size]]
+            if debug:
+                steps.append({"label": f"Rerank applicatif : TEI /rerank sur maxp ({len(docs)} documents)",
+                              "final": True, "request": f"POST {self.tei_rerank}/rerank",
+                              "query": {"query": query, "texts": f"<meilleur passage des {len(docs)} documents>"},
+                              "took_ms": round((time.perf_counter() - t0) * 1000), "total": len(docs),
+                              "hits": debug_hits(hits)})
+        else:
+            hits = [make_hit(h["_id"], h.get("_source", {}), h.get("_score")) for h in raw[:size]]
+        return SearchResult(self.name, mode, hits, total, 0.0, fallback=app_rerank,
+                            debug=steps if debug else None)

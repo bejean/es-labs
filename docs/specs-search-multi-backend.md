@@ -188,8 +188,8 @@ GPU : sur CPU, `bge-m3` serait trop lent pour indexer un corpus réel.
 petite fenêtre (20 documents) et un texte court. À environ 100 ms, la
 fenêtre monte jusqu'à 100 documents (`RERANK_WINDOW_LIMIT`) : le reranker
 voit plus de candidats. Reranker sur des passages du corps plutôt que sur
-titre + meta_description devient aussi envisageable : la comparaison est
-inscrite au lot 5 (§4.6).
+titre + meta_description devient aussi envisageable : FirstP et MaxP se
+choisissent à la requête (§4.8), la comparaison chiffrée est au lot 5 (§4.6).
 
 **Fonctions perdues ou dégradées :**
 
@@ -852,7 +852,7 @@ contenu, en FirstP (titre + début du corps, borné à environ 1 024 tokens)
 et en MaxP (meilleur passage), ordre et latence, sur des requêtes dont la
 réponse est dans le corps (réintégré le 2026-12-01 : le passage par TEI sur
 GPU rend la latence acceptable ; littérature et mesures préalables
-ci-dessous). Distinct de la mesure du rappel kNN face à une recherche
+ci-dessous ; les trois textes se choisissent à la requête, §4.8). Distinct de la mesure du rappel kNN face à une recherche
 exhaustive (fidélité de l'ANN, pas pertinence), toujours en attente dans
 [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md).
 
@@ -938,6 +938,69 @@ sous-commande enchaîne :
 **Reste à écrire** : la sous-commande dans `themes/search_proxy/cli.py` et
 son affichage ; `build_passages` est déjà prêt et testé.
 
+### 4.8 Choix du texte reranké à la requête (fait le 2026-12-01)
+
+Demande du 2026-12-01 : comparer, au moment de la requête, le rerank actuel
+et deux variantes issues de la littérature (§4.6). Paramètre commun
+`rerank_input` des modes `*_rerank` :
+
+- `title_meta` (**défaut**, comportement historique) : `rerank_text` =
+  titre + `. ` + meta_description ;
+- `firstp` : **FirstP**, titre + `. ` + 500 premiers mots du corps (environ
+  800 à 900 tokens, sous la longueur d'affinage de `bge-reranker-v2-m3`) ;
+- `maxp` : **MaxP**, meilleur passage du corps, envoyé seul au reranker.
+
+| | `title_meta` | `firstp` | `maxp` |
+|---|---|---|---|
+| Elasticsearch | `field: rerank_text` | `field: rerank_firstp` (natif) | `field: body` + `chunk_rescorer` (`size` 1, phrases, 250 mots, 1 phrase de recouvrement) (natif) |
+| OpenSearch | pipelines `search-proxy-rerank` / `-hybrid-rerank` | pipelines `search-proxy-rerank-firstp` / `-hybrid-rerank-firstp`, `document_fields: ["rerank_firstp"]` (natif) | 1re étape sans pipeline de rerank (`search-proxy-hybrid` pour l'hybride), puis **fallback applicatif** |
+| Solr, `solr-chunks` | `rerank_text` (fallback, comme avant) | texte FirstP calculé depuis `body` à la requête (fallback) | **fallback applicatif** |
+
+**Fallback MaxP** (`themes/search_proxy/backends/rerank_input.py`) : il imite
+`chunk_rescorer`. Même découpage (`chunk_text`, phrases, 250 mots, 1 phrase de
+recouvrement, déjà utilisé par `solr-chunks`), passage choisi par un BM25
+Python (k1 1,2, b 0,75, statistiques prises sur les passages du document,
+minuscules, mots `\w+`), envoyé seul à TEI `/rerank`. Le résultat est marqué
+`fallback`. Capacité `rerank_maxp` : `native` pour Elasticsearch, `fallback`
+ailleurs.
+
+**Définition unique de FirstP** : `firstp_text` du même module. Elle sert à
+l'ingestion (`search-proxy ingest` ajoute `rerank_firstp` pour Elasticsearch et
+OpenSearch), au remplissage des index existants et au fallback Solr.
+
+**Remplissage des index existants** : `search-proxy backfill-firstp --engine
+es,os --index …` ajoute le mapping `rerank_firstp` (analyseur de
+`rerank_text`), lit `title` et `body` par scroll, puis envoie des **mises à
+jour partielles `_bulk` `update`** du seul champ. Pas de `_update_by_query` :
+il relance l'inférence des champs `semantic_text`, alors que le Bulk partiel
+réutilise les embeddings ([doc Elasticsearch, « Updates and partial
+updates »](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/semantic-text-ingestions)).
+Vérifié sur OpenSearch : compteur `predict` de `_plugins/_ml/stats` inchangé
+pendant le remplissage. Solr : rien à remplir. Pour les nouveaux index
+Elasticsearch, `rerank_firstp` est déclaré dans les composants
+`crawler-mappings-semantic-m3-{fr,en}.json` (à réinstaller par `PUT
+_component_template`) ; pour OpenSearch, dans le template créé par `setup`
+(à relancer pour les pipelines FirstP).
+
+**Accès** : API `POST /api/proxy/search`, champ `rerank_input` (repris dans
+`debug`) ; CLI `query` / `compare --rerank-input …` ; UI `/compare`, liste
+« Texte reranké » à côté de « Documents avant rerank », rappelée dans
+l'en-tête de chaque colonne. Les retrievers du prototype
+(`bm25_rerank.py`, `semantic_rerank.py`, `hybrid_rerank.py`) prennent
+`rerank_input` avec `title_meta` par défaut : la page `/` ne change pas.
+
+**Vérification** (2026-12-01) : 19 tests unitaires (`firstp_text`,
+`best_passage`, réglages Elasticsearch, pipelines et fallback OpenSearch,
+capacités). Sur un index de test de 10 articles du blog Elastic,
+`compare` en `hybrid_rerank` dans les quatre moteurs pour les trois valeurs :
+`title_meta` identique partout (3/3) ; `firstp` 3/3 entre Elasticsearch et
+Solr, 2/3 avec OpenSearch avant correction du double échappement du
+connecteur de rerank (écarts §11) ; `maxp`
+identique entre les trois fallbacks, 2/3 avec Elasticsearch (sélection du
+passage différente, écarts §11).
+
+Le choix du texte par défaut attend les mesures du lot 5 (§4.6).
+
 ## 5. Lots
 ## 5. Lots
 
@@ -952,6 +1015,7 @@ son affichage ; `build_passages` est déjà prêt et testé.
 | 6 | Corpus de référence identique dans les trois moteurs : franceinfo recrawlé et élargi, RFI English, contrôle `search-proxy check` | **fait** (2026-11-30), §4.4 et §5.6 ; ancien index franceinfo supprimé |
 | 5 | Évaluation quantitative (qrels, nDCG@10, rappel@k) | **planifié, prochain**, contenu à définir (réintégré le 2026-11-30), §4.6 |
 | 8 | Sous-commande CLI `rag` : réponses RAG des moteurs comparées en lot | **planifié, 4ᵉ** (2026-11-30), §4.7 |
+| — | Choix du texte reranké à la requête : titre + meta, FirstP, MaxP | **fait** (2026-12-01), §4.8 |
 
 Les lots restants sont listés dans leur **ordre de réalisation** (décidé le
 2026-11-30) : 7, 6, 5, 8. Les numéros sont conservés pour les références

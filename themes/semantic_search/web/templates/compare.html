@@ -177,10 +177,16 @@
         </div>
         <div class="view-row">
             <strong>Option :</strong>
-            <label title="Second étage cross-encoder bge-reranker-v2-m3 sur rerank_text, appliqué à toutes les colonnes"><input type="checkbox" id="rerank"> Rerank des résultats (toutes les colonnes)</label>
+            <label title="Second étage cross-encoder bge-reranker-v2-m3 sur le texte reranké choisi, appliqué à toutes les colonnes"><input type="checkbox" id="rerank"> Rerank des résultats (toutes les colonnes)</label>
             <label title="Nombre de documents de la 1re étape soumis au reranker, dans chaque moteur. Vide = formule par défaut min(100, max(20, 3 × résultats)). Les « Résultats » rendus sont les premiers après rerank.">Documents avant rerank :
                 <input type="number" id="rerank-window" min="1" max="100" step="1" placeholder="auto" disabled></label>
             <span class="view-hint" id="rerank-window-hint"></span>
+            <label title="Texte soumis au cross-encoder. titre + description : rerank_text (défaut). FirstP : titre + 500 premiers mots du corps. MaxP : meilleur passage du corps (natif dans Elasticsearch, chunk_rescorer ; fallback applicatif dans OpenSearch et Solr).">Texte reranké :
+                <select id="rerank-input" disabled>
+                    <option value="title_meta" selected>titre + description</option>
+                    <option value="firstp">FirstP : titre + 500 mots</option>
+                    <option value="maxp">MaxP : meilleur passage</option>
+                </select></label>
         </div>
         <div class="view-row">
             <strong>Diagnostic :</strong>
@@ -307,11 +313,15 @@ function defaultWindow(size) { return Math.min(100, Math.max(20, 3 * size)); }
 function pageSize() { return parseInt(document.getElementById("size").value, 10) || 10; }
 function depth() { return Math.max(pageSize(), parseInt(document.getElementById("depth").value, 10) || 0); }
 
+// Texte reranké (spec multi-moteurs §4.8), rappelé dans l'en-tête de chaque colonne.
+const RERANK_INPUT_LABELS = { title_meta: "titre + description", firstp: "FirstP", maxp: "MaxP" };
+
 function updateRerankControls() {
     const on = document.getElementById("rerank").checked;
     const input = document.getElementById("rerank-window");
     const d = depth();
     input.disabled = !on;
+    document.getElementById("rerank-input").disabled = !on;
     input.min = String(d);
     input.placeholder = `auto (${defaultWindow(d)})`;
     document.getElementById("rerank-window-hint").textContent = on
@@ -423,7 +433,7 @@ function renderHits(column, data) {
         return;
     }
     const parts = [`${data.took_ms} ms`, `${data.total} hits`];
-    if (lastSearch.rerank) parts.push(`rerank sur ${lastSearch.rerankWindow || defaultWindow(lastSearch.depth)} docs`);
+    if (lastSearch.rerank) parts.push(`rerank ${RERANK_INPUT_LABELS[lastSearch.rerankInput]} sur ${lastSearch.rerankWindow || defaultWindow(lastSearch.depth)} docs`);
     if (lastSearch.filters) parts.push("présélection");
     took.textContent = parts.join(" · ");
     if (data.fallback) {
@@ -615,8 +625,9 @@ form.addEventListener("submit", async (e) => {
         resultsEl.innerHTML = `<div class="error">Documents avant rerank : de ${d} (profondeur) à 100.</div>`;
         return;
     }
+    const rerankInput = rerank ? document.getElementById("rerank-input").value : "title_meta";
     lastSearch = { query, lang: langSelect.value, index: indexSelect.value, size, depth: d, rerank, rerankWindow,
-                   filters: buildFilters(), debug: document.getElementById("debug-mode").checked };
+                   rerankInput, filters: buildFilters(), debug: document.getElementById("debug-mode").checked };
     lastCols = cols;
     currentPage = 0;
     columnHits.clear();
@@ -637,6 +648,7 @@ form.addEventListener("submit", async (e) => {
                           debug: lastSearch.debug };
             if (lastSearch.filters) req.filters = lastSearch.filters;
             if (lastSearch.rerankWindow) req.rerank_window = lastSearch.rerankWindow;
+            if (lastSearch.rerank) req.rerank_input = lastSearch.rerankInput;
             data = await postJson("/api/proxy/search-proxy", req);
         }
         if (!data.error) columnHits.set(colKey(c), data.hits);

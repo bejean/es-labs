@@ -7,6 +7,10 @@
     python -m themes.search_proxy compare --engine es,os,solr,solr-chunks --mode hybrid --lang fr --index ... \
                                           (--queries-file docs/tests/queries-test.txt | "requête")
     python -m themes.search_proxy check   --engine es,os,solr --index ... [--input data/output-clean/...]
+    python -m themes.search_proxy backfill-firstp --engine es,os --index ...   (champ rerank_firstp)
+
+Modes *_rerank : `--rerank-input title_meta|firstp|maxp` choisit le texte reranké
+(titre + meta_description, FirstP, MaxP ; spec §4.8).
 
 Solr : `solr` (1 vecteur par document, natif) et `solr-chunks` (chunks vectorisés
 par l'application, fallback) lisent le même core ; une ingestion `--engine solr`
@@ -18,6 +22,7 @@ import textwrap
 from typing import List
 
 from .backends import ENGINES, MODES, SearchResult, build_backend
+from .backends.rerank_input import RERANK_INPUTS
 
 
 def _engines(value: str) -> List[str]:
@@ -104,6 +109,11 @@ def main(argv=None) -> None:
     s.add_argument("--index", required=True)
     s.add_argument("--input", help="dossier source (référence) ; sinon le 1er moteur")
 
+    s = sub.add_parser("backfill-firstp", help="ajoute rerank_firstp (FirstP) aux documents existants")
+    s.add_argument("--engine", type=_engines, required=True)
+    s.add_argument("--index", required=True)
+    s.add_argument("--batch-size", type=int, default=500)
+
     for name in ("query", "compare"):
         s = sub.add_parser(name)
         s.add_argument("--engine", type=_engines, required=True)
@@ -111,6 +121,8 @@ def main(argv=None) -> None:
         s.add_argument("--lang", choices=["fr", "en"], required=True)
         s.add_argument("--index", required=True)
         s.add_argument("--size", type=int, default=10)
+        s.add_argument("--rerank-input", choices=RERANK_INPUTS, default="title_meta",
+                       help="texte reranké des modes *_rerank (défaut : title_meta)")
         if name == "compare":
             s.add_argument("--queries-file", help="une requête par ligne (# = commentaire)")
             s.add_argument("query", nargs="?")
@@ -131,9 +143,14 @@ def main(argv=None) -> None:
             print(f"[{b.name}] {n} documents")
     elif args.cmd == "check":
         sys.exit(_check(backends, args.index, args.input))
+    elif args.cmd == "backfill-firstp":
+        for b in backends:
+            print(f"[{b.name}] rerank_firstp → {args.index}")
+            print(f"[{b.name}] {b.backfill_firstp(args.index, args.batch_size)} documents")
     elif args.cmd == "query":
         for b in backends:
-            _print_result(b.search(args.mode, args.query, args.lang, args.index, args.size))
+            _print_result(b.search(args.mode, args.query, args.lang, args.index, args.size,
+                                   rerank_input=args.rerank_input))
     else:
         if args.queries_file:
             with open(args.queries_file, encoding="utf-8") as f:
@@ -144,4 +161,5 @@ def main(argv=None) -> None:
             sys.exit("compare : fournir une requête ou --queries-file")
         for q in queries:
             print("\n" + textwrap.shorten(f"» {q}", 110))
-            _compare([b.search(args.mode, q, args.lang, args.index, args.size) for b in backends], args.size)
+            _compare([b.search(args.mode, q, args.lang, args.index, args.size, rerank_input=args.rerank_input)
+                      for b in backends], args.size)
