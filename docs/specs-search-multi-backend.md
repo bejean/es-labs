@@ -995,9 +995,40 @@ capacités). Sur un index de test de 10 articles du blog Elastic,
 `compare` en `hybrid_rerank` dans les quatre moteurs pour les trois valeurs :
 `title_meta` identique partout (3/3) ; `firstp` 3/3 entre Elasticsearch et
 Solr, 2/3 avec OpenSearch avant correction du double échappement du
-connecteur de rerank (écarts §11) ; `maxp`
+connecteur de rerank (écarts §11), 3/3 après ; `maxp`
 identique entre les trois fallbacks, 2/3 avec Elasticsearch (sélection du
 passage différente, écarts §11).
+
+Remplissage des index de référence (2026-12-01) :
+
+| Index | Documents | Elasticsearch | OpenSearch |
+|---|---|---|---|
+| `crawl-semantic-m3-fr-elastic-blog-fr` | 490 | 7 s | 6 s |
+| `crawl-semantic-m3-fr-franceinfo-fr-2026-11` | 84 908 | 299 s | 209 s |
+| `crawl-semantic-m3-en-rfi-en-2026-11` | 96 945 | 511 s | 335 s |
+
+Quelques minutes par corpus, contre 1 h 30 à 2 h pour une ingestion
+complète (§5.6) : les embeddings ne sont pas recalculés. Compteur `predict`
+d'OpenSearch : + 13 sur toute la période, autant que les appels de rerank
+faits en parallèle (une réindexation en aurait produit des milliers).
+
+API (`/api/proxy/search`, `hybrid_rerank`, top 10, une requête par corpus,
+4 moteurs) :
+
+| Corpus | Texte | Latence (Elasticsearch / OpenSearch / `solr` / `solr-chunks`) | Top 10 commun avec Elasticsearch (OS / `solr` / `solr-chunks`) |
+|---|---|---|---|
+| blog Elastic | `title_meta` | 268 / 394 / 199 / 212 ms | 9 / 7 / 9 |
+| | `firstp` | 574 / 716 / 508 / 500 ms | 8 / 5 / 8 |
+| | `maxp` | 473 / 481 / 306 / 284 ms | 8 / 6 / 6 |
+| franceinfo | `title_meta` | 222 / 690 / 433 / 370 ms | 10 / 10 / 10 |
+| | `firstp` | 347 / 260 / 230 / 196 ms | 10 / 10 / 10 |
+| | `maxp` | 256 / 216 / 188 / 179 ms | 9 / 9 / 9 |
+
+Dans Elasticsearch, le top 10 FirstP ne partage que 4 documents (blog) et 6
+(franceinfo) avec `title_meta`, MaxP 5 et 6 : le texte reranké change
+fortement le classement. Valeur invalide : 422. UI `/compare` vérifiée dans
+Chromium headless (liste grisée sans rerank, « rerank MaxP sur 30 docs »
+dans l'en-tête des colonnes) ; page `/` du prototype inchangée.
 
 Le choix du texte par défaut attend les mesures du lot 5 (§4.6).
 
