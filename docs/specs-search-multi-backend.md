@@ -950,8 +950,8 @@ Demande du 2026-12-01 : comparer, au moment de la requête, le rerank actuel
 et deux variantes issues de la littérature (§4.6). Paramètre commun
 `rerank_input` des modes `*_rerank` :
 
-- `title_meta` (**défaut**, comportement historique) : `rerank_text` =
-  titre + `. ` + meta_description ;
+- `title_meta` (**défaut** de l'API, de la CLI et des retrievers ;
+  comportement historique) : `rerank_text` = titre + `. ` + meta_description ;
 - `firstp` : **FirstP**, titre + `. ` + 500 premiers mots du corps (environ
   800 à 900 tokens, sous la longueur d'affinage de `bge-reranker-v2-m3`) ;
 - `maxp` : **MaxP**, meilleur passage du corps, envoyé seul au reranker.
@@ -993,7 +993,18 @@ _component_template`) ; pour OpenSearch, dans le template créé par `setup`
 « Texte reranké » à côté de « Documents avant rerank », rappelée dans
 l'en-tête de chaque colonne. Les retrievers du prototype
 (`bm25_rerank.py`, `semantic_rerank.py`, `hybrid_rerank.py`) prennent
-`rerank_input` avec `title_meta` par défaut : la page `/` ne change pas.
+`rerank_input` avec `title_meta` par défaut : la page `/elasticsearch` ne
+change pas.
+
+**Défaut de la page de comparaison** (décision du 2026-12-01) : **FirstP**
+est présélectionné dans « Texte reranké ». Raison : c'est le seul texte
+identique dans les trois moteurs (même fonction `firstp_text`), donc un
+écart de classement vient du moteur et non du texte reranké, ce que la page
+veut comparer. MaxP, lui, est choisi par Elasticsearch (`chunk_rescorer`)
+d'un côté et par l'application de l'autre (fallback OpenSearch et Solr).
+Choix fait sans mesure de pertinence, à revoir après le lot 5 (§4.6),
+notamment pour le blog Elastic, aux articles longs, où MaxP pourrait
+l'emporter. L'API et la CLI gardent `title_meta` par défaut.
 
 **Vérification** (2026-12-01) : 19 tests unitaires (`firstp_text`,
 `best_passage`, réglages Elasticsearch, pipelines et fallback OpenSearch,

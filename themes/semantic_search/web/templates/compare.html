@@ -95,6 +95,7 @@
         .mode-tag-hybrid_rerank { background: var(--mode-hybrid_rerank) !important; }
         .view-row input[type=number] { width: 5rem; padding: .2rem .35rem; border: 1px solid var(--border); border-radius: 4px; }
         .view-row input[type=number]:disabled { background: #f1f5f9; }
+        #rerank-window { width: 7.5rem; }
         .facets-note { grid-column: 1 / -1; font-size: .78rem; color: var(--muted); }
         {% include "_search_shared.css.html" %}
         {% include "_rag_shared.css.html" %}
@@ -190,8 +191,8 @@
             <span class="view-hint" id="rerank-window-hint"></span>
             <label title="Texte soumis au cross-encoder. titre + description : rerank_text (défaut). FirstP : titre + 500 premiers mots du corps. MaxP : meilleur passage du corps (natif dans Elasticsearch, chunk_rescorer ; fallback applicatif dans OpenSearch et Solr).">Texte reranké :
                 <select id="rerank-input" disabled>
-                    <option value="title_meta" selected>titre + description</option>
-                    <option value="firstp">FirstP : titre + 500 mots</option>
+                    <option value="title_meta">titre + description</option>
+                    <option value="firstp" selected>FirstP : titre + 500 mots</option>
                     <option value="maxp">MaxP : meilleur passage</option>
                 </select></label>
         </div>

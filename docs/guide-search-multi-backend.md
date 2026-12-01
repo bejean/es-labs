@@ -77,7 +77,7 @@ le cross-encoder `bge-reranker-v2-m3`, reclasse les premiers documents de la
 | Option | Rôle | Défaut et bornes |
 |---|---|---|
 | Documents avant rerank | taille de la fenêtre soumise au reranker | vide = min(100, max(20, 3 × profondeur)), affiché dans le champ ; de la profondeur à 100 |
-| Texte reranké | texte lu par le cross-encoder | « titre + description » |
+| Texte reranké | texte lu par le cross-encoder | « FirstP » |
 
 Les trois textes rerankés ([spec §4.8](specs-search-multi-backend.md#48-choix-du-texte-reranké-à-la-requête-fait-le-2026-12-01)) :
 
@@ -87,7 +87,10 @@ Les trois textes rerankés ([spec §4.8](specs-search-multi-backend.md#48-choix-
   par l'application dans OpenSearch et Solr).
 
 Le texte reranké change fortement le classement ; lequel est le meilleur
-n'est pas encore mesuré (lot 5). Dans Solr, le rerank est toujours fait par
+n'est pas encore mesuré (lot 5). FirstP est le défaut parce que c'est le
+seul texte identique dans les trois moteurs : un écart de classement vient
+alors du moteur, pas du texte reranké
+([spec §4.8](specs-search-multi-backend.md#48-choix-du-texte-reranké-à-la-requête-fait-le-2026-12-01)). Dans Solr, le rerank est toujours fait par
 l'application (pas de cross-encoder natif, écarts §10).
 
 ## Pagination
@@ -195,7 +198,7 @@ l'article relu dans le moteur, **tronqué à 2 000 caractères**
 | Colonnes | bm25, semantic, hybrid / Elasticsearch, OpenSearch, Solr | cases à cocher |
 | Rerank | non | case |
 | Documents avant rerank | min(100, max(20, 3 × profondeur)) | de la profondeur à 100 |
-| Texte reranké | titre + description | FirstP, MaxP |
+| Texte reranké | FirstP | titre + description, MaxP |
 | Fenêtre de fusion RRF | 50 par jambe | non (code) |
 | Présélection | aucune | auteur, rubrique, année |
 | Passages sémantiques | non | case (colonnes semantic et hybrid) |
