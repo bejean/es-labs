@@ -510,6 +510,7 @@ The base NER class (`themes/enrichment/ner/modules/nlp_ner/base_nlp_ner.py`) app
 
 - [`docs/specs-plan-prototype-blog-search.md`](docs/specs-plan-prototype-blog-search.md) — Semantic search prototype: specs + implementation plan + live status
 - [`docs/specs-search-multi-backend.md`](docs/specs-search-multi-backend.md) — Multi-engine (Elasticsearch / OpenSearch / Solr) vector search & RAG test tool `search_proxy`: study, native capability matrix, usage, POC and comparison results (lots 2 to 4, 6 and 7 done)
+- [`docs/schemas-search-multi-backend.md`](docs/schemas-search-multi-backend.md) — Mermaid diagrams of `search_proxy`, one per engine: indexing, search, reranking and RAG phases, with services, models and flows
 - [`docs/search-proxy-ecarts-moteurs.md`](docs/search-proxy-ecarts-moteurs.md) — Behaviour gaps between Elasticsearch, OpenSearch and Solr found by `search_proxy`: causes, workarounds tried, impossibilities (base for the final synthesis / blog post)
 - [`docs/journal-etude-comparative.md`](docs/journal-etude-comparative.md) — Dated chronology of the comparative study: one line + link per engine gap (detailed in the gaps doc above), full entries for infra / tooling problems and their fix
 - [`docs/archives/`](docs/archives/README.md) — Archived documents (no longer describing the project), each with the reason and its replacement

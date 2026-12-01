@@ -97,6 +97,8 @@ commun (fallback déclaré ou N/A).
 Nouvel outil à côté du prototype : **`themes/search_proxy/`**. Les routes
 Elasticsearch du `search_api` existant restent intactes ; le lot 4 n'y fait
 que des ajouts (router `/api/proxy/*`, retriever `semantic_rerank`, §4.3).
+Schémas par moteur (indexation, recherche, reranking, RAG, services et
+modèles) : [`schemas-search-multi-backend.md`](schemas-search-multi-backend.md).
 
 - **Interface `SearchBackend`** (une classe par moteur, en natif) :
   - `setup(profile)` : schéma / mapping, enregistrement des modèles,
