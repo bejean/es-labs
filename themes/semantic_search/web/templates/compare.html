@@ -42,6 +42,7 @@
         .view-row label.off { color: var(--muted); }
         .view-row[hidden] { display: none; }
         .view-hint { font-size: .8rem; color: var(--muted); font-style: italic; }
+        .help-icon { display: inline-flex; align-items: center; justify-content: center; width: 1rem; height: 1rem; border: 1px solid var(--muted); border-radius: 50%; font-size: .7rem; font-weight: 600; color: var(--muted); cursor: help; }
         .view-switch { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
         .view-switch label { padding: .25rem .8rem; margin: 0; }
         .view-switch input { display: none; }
@@ -186,10 +187,11 @@
         <div class="view-row">
             <strong>Option :</strong>
             <label title="Second étage cross-encoder bge-reranker-v2-m3 sur le texte reranké choisi, appliqué à toutes les colonnes"><input type="checkbox" id="rerank"> Rerank des résultats (toutes les colonnes)</label>
-            <label title="Nombre de documents de la 1re étape soumis au reranker, dans chaque moteur. Vide = formule par défaut min(100, max(20, 3 × résultats)). Les « Résultats » rendus sont les premiers après rerank.">Documents avant rerank :
+            <label>Documents avant rerank :
                 <input type="number" id="rerank-window" min="1" max="100" step="1" placeholder="auto" disabled></label>
             <span class="view-hint" id="rerank-window-hint"></span>
-            <label title="Texte soumis au cross-encoder. titre + description : rerank_text (défaut). FirstP : titre + 500 premiers mots du corps. MaxP : meilleur passage du corps (natif dans Elasticsearch, chunk_rescorer ; fallback applicatif dans OpenSearch et Solr).">Texte reranké :
+            <span class="help-icon" title="Nombre de documents de la 1re étape soumis au reranker, dans chaque moteur. Au moins la profondeur (documents classés affichés par colonne), sinon la liste ne serait pas remplie ; au plus 100. Vide = auto : min(100, max(20, 3 × profondeur)). Les résultats affichés sont les premiers après rerank.">?</span>
+            <label title="Texte soumis au cross-encoder. titre + description : rerank_text. FirstP (défaut) : titre + 500 premiers mots du corps. MaxP : meilleur passage du corps (natif dans Elasticsearch, chunk_rescorer ; fallback applicatif dans OpenSearch et Solr).">Texte reranké :
                 <select id="rerank-input" disabled>
                     <option value="title_meta">titre + description</option>
                     <option value="firstp" selected>FirstP : titre + 500 mots</option>
@@ -337,7 +339,7 @@ function updateRerankControls() {
     input.min = String(d);
     input.placeholder = `auto (${defaultWindow(d)})`;
     document.getElementById("rerank-window-hint").textContent = on
-        ? `pour ${d} documents classés ; de ${d} à 100` : "";
+        ? `min ${d} (= profondeur), max 100` : "";
 }
 
 async function apiJson(url, options) {
