@@ -140,7 +140,7 @@ indexing.
 | Service | Rôle | Port |
 |---|---|---|
 | `tei-embed` | **TEI** (BGE-M3) | `:8090/v1/embeddings` |
-| `tei-rerank` | **TEI** cross-encoder (`BAAI/bge-reranker-v2-m3`, CPU or GPU, up to 100 texts per call) for the ES `rerank-fr` / `rerank-en` endpoints and `search_proxy` (OpenSearch rerank connector, Solr fallback) — see [`docs/specs-search-multi-backend.md`](../docs/specs-search-multi-backend.md) | `:8091/rerank` |
+| `tei-rerank` | **TEI** cross-encoder (`BAAI/bge-reranker-v2-m3`, CPU or GPU, up to 100 texts per call) for the Elasticsearch `rerank-fr` / `rerank-en` endpoints and `search_proxy` (OpenSearch rerank connector, Solr fallback) — see [`docs/specs-search-multi-backend.md`](../docs/specs-search-multi-backend.md) | `:8091/rerank` |
 
 **Switch search (CPU) / index (GPU).** The GPU is taken by generation, so in
 **search mode** (`llamacpp-up`) `tei-embed` runs the **CPU image** (`cpu-1.9`,
@@ -206,7 +206,7 @@ in `gpu-profiles/<profile>.env`, one file per kind of card, versioned and sent b
 | `llamacpp-up-index` | **stopped** | **stopped** | GPU (recreated) | unchanged |
 | `down` | stopped | stopped | stopped | stopped |
 
-The ES inference endpoint (`elasticsearch/inference-endpoints/bge-m3.json`,
+The Elasticsearch inference endpoint (`elasticsearch/inference-endpoints/bge-m3.json`,
 `host.docker.internal:8090/v1/embeddings`, 1024 dims) is **unchanged** — the URL
 is host:port based, not service-name based.
 

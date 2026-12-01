@@ -32,8 +32,8 @@ natives (cf. [`docs/specs-search-multi-backend.md`](docs/specs-search-multi-back
 
 - **Refactor multi-moteurs du `search_api` existant** (`themes/semantic_search`) — *écarté*.
   - Raison : trop intrusif. Highlight sémantique, facettes, mode debug,
-    `mark_lexical` (`_analyze`) et détection de langue y sont propres à ES.
-    Un nouvel outil `themes/search_proxy/` est créé à côté ; le prototype ES
+    `mark_lexical` (`_analyze`) et détection de langue y sont propres à Elasticsearch.
+    Un nouvel outil `themes/search_proxy/` est créé à côté ; le prototype Elasticsearch
     reste intact (le lot 4 n'y fait que des ajouts : router `/api/proxy/*`,
     retriever `semantic_rerank`, page `/compare`).
 - **Inférence « externe » (embeddings, fusion, rerank calculés en Python)** — *écartée*.
@@ -50,8 +50,8 @@ natives (cf. [`docs/specs-search-multi-backend.md`](docs/specs-search-multi-back
 - **Sous-commande CLI `search-proxy rag`** — *réintégrée* le 2026-11-30 comme lot 8, 4ᵉ dans l'ordre de réalisation ([`docs/specs-search-multi-backend.md`](docs/specs-search-multi-backend.md) §4.7).
 - **Correspondance sémantique dans `/compare`** — *écartée* (2026-11-29).
   - Raison : la correspondance sémantique (`semantic_snippets`,
-    `/api/mark-semantic`) est propre au prototype ES ; les autres moteurs
-    n'ont pas d'équivalent direct. La page ES `/` la garde.
+    `/api/mark-semantic`) est propre au prototype Elasticsearch ; les autres moteurs
+    n'ont pas d'équivalent direct. La page Elasticsearch `/` la garde.
   - Note (2026-11-30) : les filtres et le debug de requête, écartés en même
     temps, sont réintégrés au lot 7
     ([`docs/specs-search-multi-backend.md`](docs/specs-search-multi-backend.md) §4.5).
@@ -61,7 +61,7 @@ natives (cf. [`docs/specs-search-multi-backend.md`](docs/specs-search-multi-back
     [`docs/search-proxy-ecarts-moteurs.md`](docs/search-proxy-ecarts-moteurs.md)),
     seul Solr a une mesure de rappel contre un calcul exact
     (`themes/search_proxy/poc/knn-recall-solr.py`). L'écart sémantique entre
-    moteurs n'est connu que par recouvrement avec l'ES, qui mélange découpage
+    moteurs n'est connu que par recouvrement avec Elasticsearch, qui mélange découpage
     et approximation.
   - Objectif : ventiler l'écart sémantique entre moteurs en deux causes,
     **le découpage** (chunks propres à chaque moteur) et **l'approximation
@@ -73,7 +73,7 @@ natives (cf. [`docs/specs-search-multi-backend.md`](docs/specs-search-multi-back
        eux ; sans approximation, l'écart restant vient du découpage et du
        score « meilleur chunk ».
   - Recherche exacte native envisagée :
-    - ES : `script_score` + `cosineSimilarity` dans une requête `nested`
+    - Elasticsearch : `script_score` + `cosineSimilarity` dans une requête `nested`
       (`score_mode: max`) sur les chunks de `semantic_text` ;
     - OpenSearch : `script_score` avec le script `knn_score`
       (`cosinesimil`) dans une requête `nested` (max) sur les chunks du
@@ -83,7 +83,7 @@ natives (cf. [`docs/specs-search-multi-backend.md`](docs/specs-search-multi-back
       `body_vector` (`solr`).
   - À vérifier avant de coder : accès en script au sous-champ vectoriel de
     `semantic_text` et lecture des floats d'origine ou des vecteurs bbq par
-    `cosineSimilarity` (ES) ; score exact sur les sous-champs internes du
+    `cosineSimilarity` (Elasticsearch) ; score exact sur les sous-champs internes du
     type `semantic` (OpenSearch). Repli : calcul exhaustif en Python sur les
     vecteurs relus depuis chaque moteur, comme le script Solr actuel.
   - Protocole :
@@ -91,7 +91,7 @@ natives (cf. [`docs/specs-search-multi-backend.md`](docs/specs-search-multi-back
       brut (pas de texte → vecteur côté moteur) ;
     - rappel@5 et rappel@10, sur les 10 requêtes de `knn-recall-solr.py` puis
       sur `docs/tests/queries-test.txt` ;
-    - courbe du rappel selon la file de candidats (`num_candidates` ES,
+    - courbe du rappel selon la file de candidats (`num_candidates` Elasticsearch,
       `ef_search` OpenSearch, `topK` Solr) à 1 × k, 3 × k, 10 × k et 100 ;
     - nombre de segments noté à chaque mesure ; mesure avant et après fusion
       en un segment (`forcemerge` / `optimize`).
@@ -134,7 +134,7 @@ Configuration de référence : `docs/specs-plan-prototype-blog-search.md` §3
     `hybrid_rerank` est plafonné par celui de `hybrid` sur cette fenêtre.
   - Pistes : mesurer le rappel de `hybrid` à 30, 50 et 100 candidats ;
     arbitrer taille de fenêtre et latence (le plafond de 100 reste sous la
-    limite serveur ES de 30 s avec `rerank_text`, pas forcément avec un
+    limite serveur Elasticsearch de 30 s avec `rerank_text`, pas forcément avec un
     texte plus long).
 - **Requêtes à terme exact** (nom de paramètre, version, code d'erreur) —
   *à optimiser*.

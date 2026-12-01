@@ -68,6 +68,11 @@ serveurs de modèles** :
 
 Les écarts mesurés viennent alors du moteur, pas du modèle.
 
+**Règle des manques :** quand une brique native manque, l'adaptateur le
+déclare (`capability = none`). Un **fallback applicatif explicite** peut être
+activé ; il est marqué (`fallback: true`) dans chaque résultat. Jamais de
+substitution silencieuse.
+
 ### 2.1 Où tourne l'inférence : jamais dans les moteurs
 
 Dans `search_proxy`, aucun nœud Elasticsearch, OpenSearch ou Solr n'exécute
@@ -152,10 +157,65 @@ d'`infer-host`) :
   par requête de TEI, écarts §13 ; repris en `--batch-size 1` pour Elasticsearch,
   2 pour OpenSearch).
 
-**Règle des manques :** quand une brique native manque, l'adaptateur le
-déclare (`capability = none`). Un **fallback applicatif explicite** peut être
-activé ; il est marqué (`fallback: true`) dans chaque résultat. Jamais de
-substitution silencieuse.
+### 2.2 Ce que l'inférence externe change pour Elasticsearch
+
+Analyse du 2026-12-01. **Aucune mesure de pertinence n'existe** (nDCG,
+rappel : lot 5, §4.6) ; les constats ci-dessous viennent de comparaisons
+de top N sur quelques requêtes. Deux effets sont à séparer : déplacer le
+même modèle hors d'Elasticsearch, et changer de modèle, ce que le
+déplacement a rendu possible.
+
+**Même modèle, exécuté par TEI : pertinence inchangée.** Le rerank FR
+utilisait déjà `bge-reranker-v2-m3`, importé par Eland sur le nœud ML.
+Après le passage par TEI, le top 10 est identique (10/10, deux requêtes)
+et la latence passe d'environ 10 s à environ 100 ms (écarts §12). Les seules
+différences possibles sont numériques (float16 sur GPU, float32 sur CPU) ou
+de longueur d'entrée (import Eland limité à 512 tokens), sans effet sur le
+texte court de `rerank_text` (titre + meta_description).
+
+**Changement de modèle : effet non mesuré.**
+
+| Tâche | Avant (nœud ML, CPU) | Maintenant (TEI, GPU) | Effet attendu |
+|---|---|---|---|
+| Rerank EN | `.rerank-v1` (Elastic Rerank) | `bge-reranker-v2-m3` | inconnu : autre modèle |
+| Embedding FR | `e5-multi` (multilingual-e5-small, 384 dimensions, 512 tokens) | `bge-m3` (1024 dimensions, 8 192 tokens) | gain probable (modèle plus grand, contexte plus long), non mesuré |
+| Embedding EN | ELSER (sparse, anglais) | `bge-m3` (dense) | inconnu : ELSER fait de l'expansion lexicale |
+
+Ce n'est pas l'appel externe qui peut améliorer la pertinence, c'est le
+GPU : sur CPU, `bge-m3` serait trop lent pour indexer un corpus réel.
+
+**Gain indirect : la vitesse.** À environ 10 s par rerank, il fallait une
+petite fenêtre (20 documents) et un texte court. À environ 100 ms, la
+fenêtre monte jusqu'à 100 documents (`RERANK_WINDOW_LIMIT`) : le reranker
+voit plus de candidats. Reranker sur des passages du corps plutôt que sur
+titre + meta_description devient aussi envisageable (piste non essayée :
+« Phase d'optimisation de la pertinence » de
+[`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md), dont les latences sur CPU sont
+antérieures au passage par TEI).
+
+**Fonctions perdues ou dégradées :**
+
+- **Taille des lots** : le service `openai` d'Elasticsearch envoie jusqu'à
+  2 048 chunks par appel, sans réglage ; TEI en refuse plus de 64. Ingestion
+  en petits lots (écarts §13).
+- **Disponibilité** : si TEI tombe, l'indexation `semantic_text`, la
+  recherche sémantique et le rerank échouent. Elasticsearch ne supervise ni
+  ne redémarre TEI : c'est un service de plus à exploiter.
+- **Gestion par Elasticsearch** : allocations adaptatives, déploiements
+  gérés et page Trained Models de Kibana ne couvrent pas TEI.
+- **Cache d'inférence** : le déploiement ML en avait un, pas l'appel
+  externe (ce cache faussait de toute façon les mesures répétées, écarts §12).
+- **Sparse** : plus d'ELSER pour l'anglais dans `search_proxy`.
+- **Licence : neutre.** L'inférence tierce exige Enterprise, comme `rrf` et
+  `text_similarity_reranker`, déjà utilisés (écarts §18).
+
+**Autres gains :** latence du rerank divisée par environ 100, ingestion
+d'un corpus réel faisable, mêmes modèles pour les trois moteurs, processeurs
+et mémoire du nœud ML libérés, choix de tout modèle servi par TEI sans
+import Eland.
+
+Les comparaisons qui trancheraient la question de la pertinence sont
+inscrites au lot 5 (§4.6).
 
 ## 3. Matrice des capacités natives
 
@@ -550,7 +610,9 @@ point de départ : [`tests/requetes-test-semantique.md`](tests/requetes-test-sem
 requêtes au vocabulaire disjoint des documents attendus, pensées pour un
 corpus de presse de 75 000 articles),
 mode de constitution des jugements (qrels), métriques, outil (sous-commande
-CLI ou script). Distinct de la mesure du rappel kNN face à une recherche
+CLI ou script). Comparaisons à inclure, pour mesurer l'effet des modèles
+servis par TEI sur Elasticsearch (§2.2) : `e5-multi` sur le nœud ML contre
+`bge-m3` par TEI (FR) ; `.rerank-v1` contre `bge-reranker-v2-m3` (EN). Distinct de la mesure du rappel kNN face à une recherche
 exhaustive (fidélité de l'ANN, pas pertinence), toujours en attente dans
 [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md).
 

@@ -38,7 +38,7 @@ GET /api/indices?lang=fr
 | ----- | -------- | ------------------------ |
 | lang  | yes      | `en` or `fr`             |
 
-Returns a (possibly empty) `index:asc`-sorted list. `503` if the ES client is
+Returns a (possibly empty) `index:asc`-sorted list. `503` if the Elasticsearch client is
 not initialised, `500` on a listing failure.
 
 ## `POST /api/search`
@@ -103,11 +103,11 @@ Per-hit evidence fields (to inspect *why* a document ranked):
 | Field             | Type       | Notes                                                                                                   |
 | ----------------- | ---------- | ------------------------------------------------------------------------------------------------------- |
 | semantic_snippets | string[]   | Passages of `body_semantic` responsible for the match (native `semantic` highlighter, ordered by score). Populated for `semantic`/`hybrid`/`hybrid_rerank`; empty for the lexical `bm25`/`bm25_rerank`. |
-| rerank_score      | float/null | Cross-encoder relevance of the query vs the hit. For `*_rerank` it is the ES `_score`; for other modes it is one extra `_inference/rerank/{rerank-en\|rerank-fr}` pass. Unbounded logit (may be negative). `null` if the reranker endpoint is unavailable — the search still succeeds. |
+| rerank_score      | float/null | Cross-encoder relevance of the query vs the hit. For `*_rerank` it is the Elasticsearch `_score`; for other modes it is one extra `_inference/rerank/{rerank-en\|rerank-fr}` pass. Unbounded logit (may be negative). `null` if the reranker endpoint is unavailable — the search still succeeds. |
 
 ### Modes — what the backend does
 
-| Mode          | ES retriever / query                                                                                    |
+| Mode          | Elasticsearch retriever / query                                                                                    |
 | ------------- | ------------------------------------------------------------------------------------------------------- |
 | `bm25`        | `multi_match` over `title^3, meta_description^2, headings^2, body`                                      |
 | `bm25_rerank` | `text_similarity_reranker` retriever wrapping a BM25 `standard` retriever (top-50 → rerank-en/rerank-fr)|
@@ -182,4 +182,4 @@ marking is deliberately a bit more tolerant than the index scoring (accent
 insensitivity, by design).
 
 Tolerant: any `_analyze` failure returns the snippets **unmarked** (never a 500).
-`503` if the ES client is not initialised.
+`503` if the Elasticsearch client is not initialised.

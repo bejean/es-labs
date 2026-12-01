@@ -14,7 +14,7 @@ All commands assume you have copied `.env.example` to `.env` and set at least `E
 |---|---|
 | `make build-dev` | Build the dev image (base → deps → dev) |
 | `make build-prod` | Build the prod image (base → deps → prod, code baked in) |
-| `make up-dev` | Start ES, Kibana, REST API and Web App in dev mode |
+| `make up-dev` | Start Elasticsearch, Kibana, REST API and Web App in dev mode |
 | `make up-prod` | Same in prod mode (workers + healthchecks) |
 | `make up-dev-proxy` | `up-dev-search` + OpenSearch (9201) + Solr (8983) for `search_proxy` |
 | `make up-prod-proxy` | Same in prod mode |
@@ -23,8 +23,8 @@ All commands assume you have copied `.env.example` to `.env` and set at least `E
 | `make ps` | Show service status |
 | `make shell-api` | Open a bash session inside `rest_api` |
 | `make shell-web` | Open a bash session inside `web_app` |
-| `make stack-reset-elastic` | Wipe ES + Kibana volumes only, restart them (preserves model caches; renews the 30-day trial license) |
-| `make stack-reset-all` | Stop containers **and delete volumes** (loses model cache + ES data) |
+| `make stack-reset-elastic` | Wipe Elasticsearch + Kibana volumes only, restart them (preserves model caches; renews the 30-day trial license) |
+| `make stack-reset-all` | Stop containers **and delete volumes** (loses model cache + Elasticsearch data) |
 
 ### 1.2 Dev vs. prod
 
@@ -34,7 +34,7 @@ All commands assume you have copied `.env.example` to `.env` and set at least `E
 | Code source | Bind-mounted (`./:/app`), live edits | Copied into the image (`COPY . /app`) |
 | REST API server | `python themes/enrichment/start_rest_api.py` (uvicorn embedded) | `python themes/enrichment/start_rest_api.py` |
 | Web app server | `python themes/enrichment/start_web_app.py` (Flask debug) | `python themes/enrichment/start_web_app.py` (Flask) |
-| Healthchecks | Disabled | Enabled on ES, Kibana, API, Web |
+| Healthchecks | Disabled | Enabled on Elasticsearch, Kibana, API, Web |
 | Restart policy | No | `unless-stopped` |
 
 > The prod compose currently runs the same Flask/uvicorn entry-points as dev (no gunicorn / `--reload` flag). Switching the prod web app to gunicorn is a Makefile/compose change tracked separately.
@@ -95,7 +95,7 @@ Backends, all built through `themes/enrichment/ner/modules/nlp_ner/factory.py`:
 - **Transformers** — e.g. `Jean-Baptiste/camembert-ner`
 - **Flair** — `flair/ner-french`, `flair/ner-english`, etc.
 - **SpaCy-LLM** — driven by a `.cfg` config file
-- **Elasticsearch** — for models deployed in an ES cluster
+- **Elasticsearch** — for models deployed in an Elasticsearch cluster
 
 Common filtering rules applied by `themes/enrichment/ner/modules/nlp_ner/base_nlp_ner.py`:
 - Drop entities with only special characters
@@ -256,7 +256,7 @@ make ner-quality INPUT=./data
 
 **Container OOM-killed when loading large models.** Increase the memory allocated to Docker (8 GB or more recommended for `*_lg` SpaCy / large Transformers).
 
-**Elasticsearch refuses connections.** Check that `ES_PASSWORD` in `.env` matches what's in the container env, and that the ES healthcheck passes (`make ps`). Wait ~30 s on first launch.
+**Elasticsearch refuses connections.** Check that `ES_PASSWORD` in `.env` matches what's in the container env, and that the Elasticsearch healthcheck passes (`make ps`). Wait ~30 s on first launch.
 
 **`make crawl` fails with "cannot connect to Docker daemon".** The crawler shell script calls `docker run` directly; make sure your user can talk to the Docker daemon on the host.
 

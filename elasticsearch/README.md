@@ -1,7 +1,7 @@
 # Elasticsearch templates & pipelines
 
 This directory holds the Elasticsearch artefacts used to index crawler output:
-**composable index templates** (the current API, since ES 7.8) decomposed into
+**composable index templates** (the current API, since Elasticsearch 7.8) decomposed into
 **component templates**, the ingest pipelines, and the inference endpoints.
 
 The model is organised as **source (crawl) → feature → index target**, declined
@@ -96,7 +96,7 @@ make crawl-setup-bge-m3      # optional: dense BGE-M3 endpoint (BAAI/bge-m3 via 
   (sparse) and `e5-multi` (dense). The rerankers `rerank-fr` and `rerank-en`
   are external `hugging_face` endpoints calling tei-rerank (`infer-host:8091`,
   `BAAI/bge-reranker-v2-m3`, GPU on laumou) — `make crawl-setup-rerank`. They
-  used to run on the ES ML node (Eland import for FR, `.rerank-v1` for EN): CPU
+  used to run on the Elasticsearch ML node (Eland import for FR, `.rerank-v1` for EN): CPU
   only, ≈10 s for a 30-doc window vs ≈100 ms on TEI, and the same model as
   OpenSearch / Solr now (see `docs/search-proxy-ecarts-moteurs.md` §10).
 - The `crawl-semantic-m3-{en,fr}-*` templates wire `body_semantic` to the dense
