@@ -18,6 +18,8 @@ from typing import Any, Dict, List
 
 from themes.semantic_search.modules.nlp_semantic_search.bm25_rerank import RERANK_INPUTS  # noqa: F401
 
+from .passages import split_sentences
+
 FIRSTP_WORDS = 500
 # Découpage calqué sur le chunking `sentence` d'Elasticsearch (250 mots, 1 phrase de recouvrement).
 CHUNK_WORDS = 250
@@ -26,7 +28,7 @@ BM25_K1, BM25_B = 1.2, 0.75  # valeurs par défaut de Lucene
 
 def chunk_text(text: str, max_words: int = CHUNK_WORDS) -> List[str]:
     """Découpe par phrases, ≤ max_words mots par chunk, 1 phrase de recouvrement."""
-    sentences = [s for s in re.split(r"(?<=[.!?…])\s+", text or "") if s.strip()]
+    sentences = split_sentences(text)
     pieces: List[str] = []
     for s in sentences:  # une phrase plus longue que la limite est coupée en mots
         words = s.split()

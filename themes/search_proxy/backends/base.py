@@ -1,13 +1,17 @@
 """Interface commune des adaptateurs de moteurs (cf. spec §4)."""
+import os
 import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Optional, Set
 
+from .passages import embed, nearest_sentences
 from .rerank_input import RERANK_INPUTS, firstp_text
 
 # Modes communs, mêmes noms que le prototype themes/semantic_search.
 MODES = ("bm25", "semantic", "hybrid", "bm25_rerank", "semantic_rerank", "hybrid_rerank")
+# Modes dont le classement fait intervenir les vecteurs : seuls à recevoir un passage sémantique.
+SEMANTIC_MODES = ("semantic", "semantic_rerank", "hybrid", "hybrid_rerank")
 
 # Valeurs de capacité : la brique est native, remplacée par l'application
 # (marquée `fallback` dans les résultats), ou absente.
@@ -86,10 +90,11 @@ class SearchBackend(ABC):
 
     def search(self, mode: str, query: str, lang: str, index: str, size: int = 10,
                filters: Optional[Dict[str, Any]] = None, window: Optional[int] = None,
-               debug: bool = False, rerank_input: str = "title_meta") -> SearchResult:
+               debug: bool = False, rerank_input: str = "title_meta", passages: bool = False) -> SearchResult:
         """`filters` : {author: [..], section: [..], years: [..]} (présélection, appliquée avant
         la recherche vectorielle) ; `window` : documents soumis au rerank (modes *_rerank) ;
-        `rerank_input` : texte reranké, `title_meta` | `firstp` | `maxp` (spec §4.8)."""
+        `rerank_input` : texte reranké, `title_meta` | `firstp` | `maxp` (spec §4.8) ;
+        `passages` : passage sémantique de chaque hit des SEMANTIC_MODES (spec §4.9), hors `took_ms`."""
         if mode not in MODES:
             raise ValueError(f"mode inconnu : {mode!r} (attendus : {', '.join(MODES)})")
         if rerank_input not in RERANK_INPUTS:
@@ -98,7 +103,34 @@ class SearchBackend(ABC):
         t0 = time.perf_counter()
         result = self._search(mode, query, lang, index, size, filters or None, window, debug, rerank_input)
         result.took_ms = (time.perf_counter() - t0) * 1000
+        if passages and mode in SEMANTIC_MODES and result.hits:
+            self._attach_passages(query, lang, index, result, debug)
         return result
+
+    def _best_chunks(self, query: str, lang: str, index: str, result: SearchResult) -> Dict[str, Dict[str, Any]]:
+        """Meilleur chunk de chaque hit, natif au moteur : {id: {text, score, indicative}}."""
+        return {}
+
+    def _attach_passages(self, query: str, lang: str, index: str, result: SearchResult, debug: bool) -> None:
+        """Étape 1 : meilleur chunk (moteur) ; étape 2 : phrase la plus proche (TEI, application)."""
+        t0 = time.perf_counter()
+        best = self._best_chunks(query, lang, index, result)
+        ids = [h["id"] for h in result.hits if best.get(h["id"], {}).get("text")]
+        url = os.environ.get("TEI_EMBED_URL", "http://host.docker.internal:8090").rstrip("/")
+        near = dict(zip(ids, nearest_sentences(query, [best[i]["text"] for i in ids], lambda texts: embed(url, texts))))
+        for h in result.hits:
+            if h["id"] in near:
+                b, n = best[h["id"]], near[h["id"]]
+                h["semantic_passage"] = {"sentences": n["sentences"], "best": n["best"], "similarity": n["similarity"],
+                                         "chunk_score": b.get("score"), "indicative": bool(b.get("indicative"))}
+        ms = round((time.perf_counter() - t0) * 1000)
+        result.extra["passages_ms"] = ms
+        if debug and result.debug is not None:
+            result.debug.append({"label": "Passages sémantiques : meilleur chunk (moteur), puis phrase la plus "
+                                          f"proche (TEI, application) — {len(ids)}/{len(result.hits)} documents",
+                                 "final": False, "request": result.extra.get("passages_request", "—"),
+                                 "query": result.extra.get("passages_query"), "took_ms": ms,
+                                 "total": len(ids), "hits": []})
 
     @abstractmethod
     def fetch(self, ids: List[str], index: str) -> Dict[str, Dict[str, Any]]:

@@ -29,7 +29,7 @@ class ElasticsearchBackend(SearchBackend):
 
     def capabilities(self) -> Dict[str, str]:
         return {"embedding": NATIVE, "chunking": NATIVE, "query_embedding": NATIVE,
-                "hybrid_rrf": NATIVE, "rerank": NATIVE, "rerank_maxp": NATIVE}
+                "hybrid_rrf": NATIVE, "rerank": NATIVE, "rerank_maxp": NATIVE, "semantic_passage": NATIVE}
 
     def setup(self, lang: str) -> None:
         print("Elasticsearch : schéma et modèles gérés par les cibles existantes —\n"
@@ -50,6 +50,9 @@ class ElasticsearchBackend(SearchBackend):
         kwargs = {"window": window, "rerank_input": rerank_input} if mode.endswith("_rerank") else {}
         hits, total = retriever.search(query=query, lang=lang, size=size, index=index,
                                        filters=filters, debug=debug, **kwargs)
+        # 1er fragment du surligneur `semantic` (chunks triés par score) : le chunk qui a
+        # motivé le match, gardé pour les passages sémantiques (spec §4.9).
+        chunks = {h["id"]: (h.get("semantic_snippets") or [None])[0] for h in hits}
         for h in hits:  # champs internes du prototype, hors format commun
             for k in ("semantic_snippets", "rerank_score", "_rerank_text"):
                 h.pop(k, None)
@@ -57,7 +60,12 @@ class ElasticsearchBackend(SearchBackend):
         if debug:  # même forme que les autres adaptateurs : took_ms au lieu de es_took_ms
             steps = [dict({k: v for k, v in st.items() if k != "es_took_ms"}, took_ms=st.get("es_took_ms"))
                      for st in retriever.debug_steps or []]
-        return SearchResult(self.name, mode, hits, total, 0.0, debug=steps)
+        return SearchResult(self.name, mode, hits, total, 0.0, debug=steps, extra={"semantic_chunks": chunks})
+
+    def _best_chunks(self, query: str, lang: str, index: str, result: SearchResult) -> Dict[str, Dict[str, Any]]:
+        """Surligneur `semantic` de la requête principale : aucune requête de plus."""
+        result.extra["passages_request"] = "surligneur semantic de la requête principale (body_semantic)"
+        return {i: {"text": t, "score": None} for i, t in result.extra.get("semantic_chunks", {}).items() if t}
 
     def fetch(self, ids: List[str], index: str) -> Dict[str, Dict[str, Any]]:
         resp = self.http.request("POST", f"/{index}/_mget?_source=title,url,body", {"ids": ids})

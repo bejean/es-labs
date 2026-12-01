@@ -38,6 +38,7 @@ complète ci-dessous).
 
 | Date | Lot | Sujet | Type | Où |
 |---|---|---|---|---|
+| 2026-12-01 | — | Passage qui a motivé le match : surligneur `semantic` (Elasticsearch), `nested` + `inner_hits` avec filtre dans le `neural` (OpenSearch), aucun en Solr natif | écart | [écarts §23](search-proxy-ecarts-moteurs.md#23-passage-qui-a-motivé-le-match) |
 | 2026-12-01 | — | Connecteur de rerank OpenSearch : double échappement de `"`, `\` et de la requête (ml-commons échappe déjà avant le script) corrigé ; modèle déployé mis à jour | écart | [écarts §11](search-proxy-ecarts-moteurs.md#firstp-et-maxp-2026-12-01), [§15](search-proxy-ecarts-moteurs.md#15-configuration--connecteurs-opensearch) |
 | 2026-12-01 | — | Texte reranké au choix (titre + meta, FirstP, MaxP) : MaxP natif dans Elasticsearch seul (`chunk_rescorer`), fallback ailleurs ; scores Elasticsearch décalés de 1 ; guillemets droits altérés par le connecteur de rerank OpenSearch | écart | [écarts §11](search-proxy-ecarts-moteurs.md#firstp-et-maxp-2026-12-01) |
 | 2026-12-01 | — | Crawler : correctif #579 revu après relecture (seuls les noms de 251 à 255 octets changent, suffixe d'empreinte d'URL ; plus de renommage ni d'écrasement) | infra | [crawler](#2026-11-30--crawler--pages-perdues-sur-nom-de-fichier-trop-long) |

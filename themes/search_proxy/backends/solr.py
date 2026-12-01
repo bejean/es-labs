@@ -111,7 +111,30 @@ class SolrBackend(SearchBackend):
 
     def capabilities(self) -> Dict[str, str]:
         return {"embedding": NATIVE, "chunking": NONE, "query_embedding": NATIVE,
-                "hybrid_rrf": NATIVE, "rerank": FALLBACK, "rerank_maxp": FALLBACK}
+                "hybrid_rrf": NATIVE, "rerank": FALLBACK, "rerank_maxp": FALLBACK, "semantic_passage": FALLBACK}
+
+    def _best_chunks(self, query: str, lang: str, index: str, result: SearchResult) -> Dict[str, Dict[str, Any]]:
+        """Meilleur chunk enfant de chaque hit (spec §4.9) : kNN sur `chunk_vector` limité aux
+        enfants des hits affichés, `topK` = leur nombre, donc exact. Pour `solr-chunks`, c'est le
+        chunk qui a donné le score (`childrenOf`, score max) ; pour `solr` (un vecteur par
+        article), un passage indicatif, qui n'a pas servi au classement."""
+        ids = [h["id"] for h in result.hits]
+        params = {"sp_parents": PARENTS, "sp_pf": "id:(" + " OR ".join(_quote(i) for i in ids) + ")",
+                  "sp_prefilter": "{!child of=$sp_parents v=$sp_pf}"}
+        count = self.http.request("POST", f"/{index}/select?wt=json", {
+            "query": "{!lucene v=$sp_prefilter}", "limit": 0, "params": params})["response"]["numFound"]
+        if not count:
+            return {}
+        body = {"query": f"{{!knn_text_to_vector model={MODEL} f=chunk_vector topK={count} preFilter=$sp_prefilter}}"
+                         + query, "limit": count, "fields": ["id", "chunk_text", "score"], "params": params}
+        result.extra["passages_request"] = f"POST /{index}/select"
+        result.extra["passages_query"] = body
+        out: Dict[str, Dict[str, Any]] = {}
+        for d in self.http.request("POST", f"/{index}/select?wt=json", body)["response"]["docs"]:
+            parent = d["id"].rsplit("#c", 1)[0]
+            if parent not in out:  # réponse triée par score : le 1er enfant est le meilleur
+                out[parent] = {"text": d.get("chunk_text"), "score": d.get("score"), "indicative": not self.chunks}
+        return out
 
     # ---------- setup ----------
 
@@ -330,4 +353,4 @@ class SolrChunksBackend(SolrBackend):
 
     def capabilities(self) -> Dict[str, str]:
         return {"embedding": FALLBACK, "chunking": FALLBACK, "query_embedding": NATIVE,
-                "hybrid_rrf": NATIVE, "rerank": FALLBACK, "rerank_maxp": FALLBACK}
+                "hybrid_rrf": NATIVE, "rerank": FALLBACK, "rerank_maxp": FALLBACK, "semantic_passage": NATIVE}

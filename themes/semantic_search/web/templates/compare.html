@@ -78,6 +78,13 @@
         .hit .ranks .absent { color: #b91c1c; }
         .hit .snippet { font-size: .82rem; color: #1f2937; line-height: 1.35; }
         .hit .snippet mark { background: #fff3a8; padding: 0 .15rem; }
+        .hit .sem-passage { margin-top: .35rem; border-left: 3px solid var(--mode-semantic); background: #f0fdf4; padding: .3rem .5rem; border-radius: 3px; font-size: .8rem; line-height: 1.35; color: #1f2937; }
+        .hit .sem-passage.indicative { border-left-style: dashed; background: #f8fafc; }
+        .hit .sem-passage-head { display: flex; justify-content: space-between; gap: .5rem; font-size: .66rem; text-transform: uppercase; letter-spacing: .03em; color: #15803d; margin-bottom: .15rem; }
+        .hit .sem-passage .ctx { color: #64748b; }
+        .hit .sem-passage mark.sem { background: #bbf7d0; padding: 0 .1rem; }
+        .hit .sem-passage details summary { cursor: pointer; font-size: .7rem; color: #15803d; margin-top: .15rem; }
+        .hit .sem-passage .full { margin-top: .2rem; color: #475569; }
         .empty, .error { padding: 1rem; color: var(--muted); font-size: .9rem; }
         .error { color: #b91c1c; }
         .mode-tag-bm25 { background: var(--mode-bm25) !important; }
@@ -187,6 +194,10 @@
                     <option value="firstp">FirstP : titre + 500 mots</option>
                     <option value="maxp">MaxP : meilleur passage</option>
                 </select></label>
+        </div>
+        <div class="view-row">
+            <strong>Affichage :</strong>
+            <label title="Sous chaque résultat des colonnes semantic et hybrid : le passage qui a motivé le match. Le moteur désigne le meilleur chunk (Elasticsearch : surligneur semantic ; OpenSearch : inner_hits ; Solr : kNN sur les chunks enfants), puis l'application surligne la phrase la plus proche de la requête (embeddings TEI). Pour Solr natif (un vecteur par article), passage indicatif. Hors latence affichée."><input type="checkbox" id="passages"> Passages sémantiques (colonnes semantic et hybrid)</label>
         </div>
         <div class="view-row">
             <strong>Diagnostic :</strong>
@@ -435,6 +446,7 @@ function renderHits(column, data) {
     const parts = [`${data.took_ms} ms`, `${data.total} hits`];
     if (lastSearch.rerank) parts.push(`rerank ${RERANK_INPUT_LABELS[lastSearch.rerankInput]} sur ${lastSearch.rerankWindow || defaultWindow(lastSearch.depth)} docs`);
     if (lastSearch.filters) parts.push("présélection");
+    if (data.passages_ms != null) parts.push(`passages ${data.passages_ms} ms`);
     took.textContent = parts.join(" · ");
     if (data.fallback) {
         column.querySelector(".fb-slot").innerHTML =
@@ -461,7 +473,25 @@ function renderColumnPage(column) {
             <div class="title"><span class="rank">${start + i + 1}.</span>${h.url ? `<a href="${escapeHtml(h.url)}" target="_blank" rel="noopener">${escapeHtml(h.title || h.url)}</a>` : escapeHtml(h.title || h.id)}</div>
             <div class="meta">score=${Number(h.score).toFixed(3)}${h.author && h.author.length ? ` · ${escapeHtml(h.author.join(", "))}` : ""}${h.publication_date ? ` · ${escapeHtml(h.publication_date)}` : ""}</div>
             <div class="snippet">${renderSnippetWithMarks(h.snippet)}</div>
+            ${renderPassage(h.semantic_passage)}
         </div>`).join("") : `<div class="empty">Fin de la liste classée (${hits.length} documents).</div>`);
+}
+
+// Passage sémantique (spec multi-moteurs §4.9) : la phrase la plus proche de la requête,
+// entre ses voisines, dans le chunk qui a motivé le match ; chunk complet dépliable.
+function renderPassage(p) {
+    if (!p || !p.sentences || !p.sentences.length || p.best == null) return "";
+    const s = p.sentences, b = p.best;
+    const mark = (i) => i === b ? `<mark class="sem">${escapeHtml(s[i])}</mark>` : escapeHtml(s[i]);
+    const extract = (b > 0 ? `<span class="ctx">${b > 1 ? "… " : ""}${escapeHtml(s[b - 1])}</span> ` : "")
+        + mark(b) + (b < s.length - 1 ? ` <span class="ctx">${escapeHtml(s[b + 1])}${b < s.length - 2 ? " …" : ""}</span>` : "");
+    const note = p.indicative ? "indicatif : n'a pas servi au classement (un vecteur par article)" : "a motivé le match";
+    return `<div class="sem-passage${p.indicative ? " indicative" : ""}">
+        <div class="sem-passage-head"><span title="${escapeHtml(note)}">Passage sémantique · ${escapeHtml(note)}</span>
+            <span title="Cosinus requête / phrase surlignée (embeddings bge-m3)">${p.similarity != null ? `sim ${Number(p.similarity).toFixed(2)}` : ""}</span></div>
+        <div>${extract}</div>
+        ${s.length > 3 ? `<details><summary>passage complet (${s.length} phrases)</summary><div class="full">${s.map((_, i) => mark(i)).join(" ")}</div></details>` : ""}
+    </div>`;
 }
 
 function pageCount() {
@@ -627,7 +657,8 @@ form.addEventListener("submit", async (e) => {
     }
     const rerankInput = rerank ? document.getElementById("rerank-input").value : "title_meta";
     lastSearch = { query, lang: langSelect.value, index: indexSelect.value, size, depth: d, rerank, rerankWindow,
-                   rerankInput, filters: buildFilters(), debug: document.getElementById("debug-mode").checked };
+                   rerankInput, filters: buildFilters(), debug: document.getElementById("debug-mode").checked,
+                   passages: document.getElementById("passages").checked };
     lastCols = cols;
     currentPage = 0;
     columnHits.clear();
@@ -649,6 +680,7 @@ form.addEventListener("submit", async (e) => {
             if (lastSearch.filters) req.filters = lastSearch.filters;
             if (lastSearch.rerankWindow) req.rerank_window = lastSearch.rerankWindow;
             if (lastSearch.rerank) req.rerank_input = lastSearch.rerankInput;
+            if (lastSearch.passages) req.passages = true;
             data = await postJson("/api/proxy/search-proxy", req);
         }
         if (!data.error) columnHits.set(colKey(c), data.hits);

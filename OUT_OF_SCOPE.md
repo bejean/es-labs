@@ -48,13 +48,7 @@ natives (cf. [`docs/specs-search-multi-backend.md`](docs/specs-search-multi-back
     compatible Lucene 10.4) ; il faudrait rester en 10.0.x.
 - **Évaluation quantitative (qrels, nDCG@10, recall)** — *réintégrée* le 2026-11-30 comme lot 5, 3ᵉ dans l'ordre de réalisation ([`docs/specs-search-multi-backend.md`](docs/specs-search-multi-backend.md) §4.6).
 - **Sous-commande CLI `search-proxy rag`** — *réintégrée* le 2026-11-30 comme lot 8, 4ᵉ dans l'ordre de réalisation ([`docs/specs-search-multi-backend.md`](docs/specs-search-multi-backend.md) §4.7).
-- **Correspondance sémantique dans `/compare`** — *écartée* (2026-11-29).
-  - Raison : la correspondance sémantique (`semantic_snippets`,
-    `/api/mark-semantic`) est propre au prototype Elasticsearch ; les autres moteurs
-    n'ont pas d'équivalent direct. La page Elasticsearch `/` la garde.
-  - Note (2026-11-30) : les filtres et le debug de requête, écartés en même
-    temps, sont réintégrés au lot 7
-    ([`docs/specs-search-multi-backend.md`](docs/specs-search-multi-backend.md) §4.5).
+- **Correspondance sémantique dans `/compare`** — *réintégrée* le 2026-12-01 : option « Passages sémantiques », dans les trois moteurs ([`docs/specs-search-multi-backend.md`](docs/specs-search-multi-backend.md) §4.9).
 - **Rappel kNN des trois moteurs face à une recherche exhaustive** — *en attente* (2026-11-27).
   - Contexte : après l'alignement de la file de candidats kNN de Solr
     (`topK = 3 × k`, cf. §7 de

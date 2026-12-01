@@ -58,7 +58,30 @@ class OpenSearchBackend(SearchBackend):
 
     def capabilities(self) -> Dict[str, str]:
         return {"embedding": NATIVE, "chunking": NATIVE, "query_embedding": NATIVE,
-                "hybrid_rrf": NATIVE, "rerank": NATIVE, "rerank_maxp": FALLBACK}
+                "hybrid_rrf": NATIVE, "rerank": NATIVE, "rerank_maxp": FALLBACK, "semantic_passage": NATIVE}
+
+    def _best_chunks(self, query: str, lang: str, index: str, result: SearchResult) -> Dict[str, Dict[str, Any]]:
+        """Chunk qui a donné le score sémantique : `nested` sur les chunks du champ `semantic`,
+        `score_mode: max`, `inner_hits` de taille 1 (spec §4.9). Le filtre des `_id` est dans la
+        requête `neural` (filtrage efficace) : hors du `nested`, le kNN global en perdrait."""
+        ids = [h["id"] for h in result.hits]
+        path = "body_semantic_semantic_info.chunks"
+        if not hasattr(self, "_embed_model"):
+            self._embed_model = self._model_id(EMBED_MODEL)
+        body = {"size": len(ids), "_source": False, "query": {"nested": {
+            "path": path, "score_mode": "max",
+            "query": {"neural": {f"{path}.embedding": {"query_text": query, "model_id": self._embed_model,
+                                                     "k": len(ids), "filter": {"ids": {"values": ids}}}}},
+            "inner_hits": {"size": 1, "_source": [f"{path}.text"]}}}}
+        result.extra["passages_request"] = f"POST /{index}/_search"
+        result.extra["passages_query"] = body
+        resp = self.http.request("POST", f"/{index}/_search", body)
+        out: Dict[str, Dict[str, Any]] = {}
+        for h in resp["hits"]["hits"]:
+            inner = h.get("inner_hits", {}).get(path, {}).get("hits", {}).get("hits", [])
+            if inner:
+                out[h["_id"]] = {"text": inner[0].get("_source", {}).get("text"), "score": inner[0].get("_score")}
+        return out
 
     # ---------- setup ----------
 

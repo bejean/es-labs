@@ -660,7 +660,8 @@ dans l'UI, pas un RAG multi-moteurs en CLI. Décisions : router monté dans le
     `make infer-remote`, comme les moteurs. La CLI, lancée hors `labs-net`,
     garde ses défauts `host.docker.internal` (à surcharger vers l'hôte GPU
     distant, ex. `TEI_EMBED_URL=http://laumou:8090`).
-- **Page `/compare`** (`themes/semantic_search/web/templates/compare.html`,
+- **Page `/compare`** (guide d'utilisation : [`guide-search-multi-backend.md`](guide-search-multi-backend.md) ;
+  `themes/semantic_search/web/templates/compare.html`,
   proxys Flask `/api/proxy/<nom>-proxy`) :
   - deux vues : *Comparer les approches d'un moteur* (un moteur, colonnes
     bm25 / semantic / hybrid) et *Comparer les moteurs sur une approche* (une
@@ -1032,6 +1033,57 @@ dans l'en-tête des colonnes) ; page `/` du prototype inchangée.
 
 Le choix du texte par défaut attend les mesures du lot 5 (§4.6).
 
+### 4.9 Passages sémantiques qui ont motivé le match (fait le 2026-12-01)
+
+Demande du 2026-12-01 : afficher dans `/compare`, derrière une option
+désactivée par défaut, le passage sémantique qui a motivé le match, au plus
+près. Réintègre la « correspondance sémantique », écartée au lot 4 (§4.3).
+Modes concernés : `semantic` et `hybrid`, avec ou sans rerank ; rien en `bm25`
+(le match est lexical, l'extrait lexical le montre déjà).
+
+**Étape 1, native : le meilleur chunk** (`_best_chunks` des adaptateurs)
+
+| Moteur | Mécanisme | Statut |
+|---|---|---|
+| Elasticsearch | surligneur `semantic` déjà présent dans les requêtes du prototype (`HIGHLIGHT_CFG_SEMANTIC`, chunks triés par score) : 1er fragment ; aucune requête de plus | natif |
+| OpenSearch | 2e requête : `nested` sur `body_semantic_semantic_info.chunks`, `neural` sur `.embedding`, `score_mode: max`, `inner_hits` de taille 1 ; filtre des `_id` affichés **dans** le `neural` (hors du `nested`, le kNN global en perdait 3 sur 6) | natif |
+| `solr-chunks` | 2e requête : `knn_text_to_vector` sur `chunk_vector`, `preFilter` = enfants des hits affichés, `topK` = leur nombre (compté avant), meilleur enfant par parent | natif |
+| `solr` | même requête que `solr-chunks` | **indicatif** : le match vient du vecteur de l'article |
+
+Vérifié : en `semantic`, le score du chunk est celui du document dans
+OpenSearch et `solr-chunks` (0,7677 / 0,7677 sur le blog, 0,8270 / 0,8270
+sur franceinfo). Le surligneur d'Elasticsearch ne donne pas de score.
+
+**Étape 2, applicative : la phrase la plus proche**
+(`themes/search_proxy/backends/passages.py`). Le chunk est découpé en
+phrases (`split_sentences`, aussi utilisé par `chunk_text`), requête et
+phrases sont vectorisées par TEI `bge-m3` (un appel groupé par colonne, lots
+de 32), la phrase de plus fort cosinus est retenue. Identique pour les trois
+moteurs.
+
+**Sortie** : chaque hit reçoit `semantic_passage = {sentences, best,
+similarity, chunk_score, indicative}` ; la réponse donne `passages_ms`,
+**hors** `took_ms` (la latence de recherche reste comparable). Capacité
+`semantic_passage` : `native` pour Elasticsearch, OpenSearch et `solr-chunks`,
+`fallback` pour `solr`. Étape de debug « Passages sémantiques ».
+
+**Accès** : API `POST /api/proxy/search`, champ `passages` (défaut `false`) ;
+UI `/compare`, case « Passages sémantiques » (ligne « Affichage ») : sous
+chaque résultat, la phrase surlignée entre ses voisines, chunk complet
+dépliable, mention « indicatif » pour `solr`. Pas d'option CLI.
+
+**Mesures** (2026-12-01, API, 4 moteurs) : passage présent pour 100 % des
+hits des modes concernés, aucun en `bm25`, aucun sans l'option. Coût de
+l'option : 200 à 450 ms pour 10 documents, 2,6 à 3,7 s pour une profondeur
+de 100 (environ 1 000 phrases à vectoriser). UI vérifiée dans Chromium
+headless.
+
+**Nuance** : en `hybrid`, un document peut venir de la seule jambe BM25 ; son
+passage est alors le chunk sémantiquement le plus proche, pas forcément celui
+qui l'a fait entrer dans la liste.
+
+Écarts entre moteurs : [écarts §23](search-proxy-ecarts-moteurs.md#23-passage-qui-a-motivé-le-match).
+
 ## 5. Lots
 ## 5. Lots
 
@@ -1047,6 +1099,7 @@ Le choix du texte par défaut attend les mesures du lot 5 (§4.6).
 | 5 | Évaluation quantitative (qrels, nDCG@10, rappel@k) | **planifié, prochain**, contenu à définir (réintégré le 2026-11-30), §4.6 |
 | 8 | Sous-commande CLI `rag` : réponses RAG des moteurs comparées en lot | **planifié, 4ᵉ** (2026-11-30), §4.7 |
 | — | Choix du texte reranké à la requête : titre + meta, FirstP, MaxP | **fait** (2026-12-01), §4.8 |
+| — | Passages sémantiques qui ont motivé le match (option de `/compare`) | **fait** (2026-12-01), §4.9 |
 
 Les lots restants sont listés dans leur **ordre de réalisation** (décidé le
 2026-11-30) : 7, 6, 5, 8. Les numéros sont conservés pour les références

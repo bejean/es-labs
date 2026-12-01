@@ -5,7 +5,7 @@ from themes.search_proxy.backends import ENGINES, MODES, build_backend
 from themes.search_proxy.backends.base import FALLBACK, NATIVE, NONE, make_hit
 from themes.search_proxy.rag import build_passages
 
-BRICKS = {"embedding", "chunking", "query_embedding", "hybrid_rrf", "rerank", "rerank_maxp"}
+BRICKS = {"embedding", "chunking", "query_embedding", "hybrid_rrf", "rerank", "rerank_maxp", "semantic_passage"}
 
 
 def test_make_hit_normalise():
@@ -23,9 +23,9 @@ def test_modes():
     ("es", {b: NATIVE for b in BRICKS}),
     ("os", dict({b: NATIVE for b in BRICKS}, rerank_maxp=FALLBACK)),
     ("solr", {"embedding": NATIVE, "chunking": NONE, "query_embedding": NATIVE,
-              "hybrid_rrf": NATIVE, "rerank": FALLBACK, "rerank_maxp": FALLBACK}),
+              "hybrid_rrf": NATIVE, "rerank": FALLBACK, "rerank_maxp": FALLBACK, "semantic_passage": FALLBACK}),
     ("solr-chunks", {"embedding": FALLBACK, "chunking": FALLBACK, "query_embedding": NATIVE,
-                     "hybrid_rrf": NATIVE, "rerank": FALLBACK, "rerank_maxp": FALLBACK}),
+                     "hybrid_rrf": NATIVE, "rerank": FALLBACK, "rerank_maxp": FALLBACK, "semantic_passage": NATIVE}),
 ])
 def test_capabilities(engine, expected):
     if engine == "es":
@@ -230,3 +230,67 @@ def test_opensearch_rerank_input(monkeypatch):
     assert b.http.calls[-1][1].endswith("search_pipeline=search-proxy-hybrid")   # RRF seul
     with pytest.raises(ValueError):
         b.search("bm25_rerank", "q", "fr", "idx", 10, rerank_input="autre")
+
+
+# ---------- passages sémantiques (spec §4.9) ----------
+
+from themes.search_proxy.backends.base import SearchResult  # noqa: E402
+from themes.search_proxy.backends.passages import nearest_sentences, split_sentences  # noqa: E402
+
+
+def test_nearest_sentences():
+    vectors = {"q": [1.0, 0.0], "Loin du sujet.": [0.0, 1.0], "Tout proche.": [0.9, 0.1], "Seule.": [0.5, 0.5]}
+    out = nearest_sentences("q", ["Loin du sujet. Tout proche.", "Seule.", ""],
+                            lambda texts: [vectors[t] for t in texts])
+    assert out[0]["sentences"] == ["Loin du sujet.", "Tout proche."] and out[0]["best"] == 1
+    assert out[1]["best"] == 0 and out[2] == {"sentences": [], "best": None, "similarity": None}
+    assert split_sentences("Un. Deux ! Trois") == ["Un.", "Deux !", "Trois"]
+
+
+class InnerHitsHttp(RecordingHttp):
+    def request(self, method, path, body=None, **kw):
+        self.calls.append((method, path, body))
+        return {"hits": {"hits": [{"_id": "a", "_score": 0.8, "inner_hits": {"body_semantic_semantic_info.chunks": {
+            "hits": {"hits": [{"_score": 0.8, "_source": {"text": "Chunk A."}}]}}}}]}}
+
+
+def test_opensearch_best_chunks():
+    pytest.importorskip("elasticsearch")
+    b = build_backend("os")
+    b.http, b._embed_model = InnerHitsHttp(), "m1"
+    out = b._best_chunks("q", "fr", "idx", SearchResult("os", "semantic", [{"id": "a"}, {"id": "b"}], 2, 0.0))
+    nested = b.http.calls[-1][2]["query"]["nested"]
+    neural = nested["query"]["neural"]["body_semantic_semantic_info.chunks.embedding"]
+    assert neural["filter"] == {"ids": {"values": ["a", "b"]}} and neural["k"] == 2  # filtre dans le kNN
+    assert nested["score_mode"] == "max" and nested["inner_hits"]["size"] == 1
+    assert out == {"a": {"text": "Chunk A.", "score": 0.8}}
+
+
+class SolrChildrenHttp(RecordingHttp):
+    def request(self, method, path, body=None, **kw):
+        self.calls.append((method, path, body))
+        if body.get("limit") == 0:
+            return {"response": {"numFound": 3}}
+        return {"response": {"docs": [{"id": "a#c2", "chunk_text": "A2", "score": 0.9},
+                                      {"id": "a#c0", "chunk_text": "A0", "score": 0.7},
+                                      {"id": "b#c1", "chunk_text": "B1", "score": 0.6}]}}
+
+
+@pytest.mark.parametrize("engine, indicative", [("solr", True), ("solr-chunks", False)])
+def test_solr_best_chunks(engine, indicative):
+    b = build_backend(engine)
+    b.http = SolrChildrenHttp()
+    out = b._best_chunks("q", "fr", "idx", SearchResult(engine, "semantic", [{"id": "a"}, {"id": "b"}], 2, 0.0))
+    body = b.http.calls[-1][2]
+    assert "topK=3" in body["query"] and "preFilter=$sp_prefilter" in body["query"]
+    assert body["params"]["sp_pf"] == 'id:("a" OR "b")'
+    assert out == {"a": {"text": "A2", "score": 0.9, "indicative": indicative},
+                   "b": {"text": "B1", "score": 0.6, "indicative": indicative}}
+
+
+def test_passages_only_for_semantic_modes():
+    pytest.importorskip("elasticsearch")
+    b = build_backend("os")
+    b.http = HitsHttp()
+    r = b.search("bm25", "q", "fr", "idx", 10, passages=True)
+    assert "passages_ms" not in r.extra and all("semantic_passage" not in h for h in r.hits)

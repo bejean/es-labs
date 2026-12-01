@@ -68,6 +68,8 @@ class ProxySearchRequest(BaseModel):
     rerank_window: Optional[int] = Field(None, ge=1, le=100)
     # Texte soumis au reranker : titre + meta_description, FirstP ou MaxP.
     rerank_input: RerankInput = "title_meta"
+    # Passage sémantique qui a motivé le match (modes semantic / hybrid), hors took_ms.
+    passages: bool = False
     debug: bool = False
 
 
@@ -131,7 +133,7 @@ def search(req: ProxySearchRequest):
         _check_index(backend, req.lang, req.index)
         r = backend.search(mode, req.query, req.lang, req.index, req.size,
                            filters=filters, window=req.rerank_window, debug=req.debug,
-                           rerank_input=req.rerank_input)
+                           rerank_input=req.rerank_input, passages=req.passages)
     except HTTPException:
         raise
     except ValueError as exc:  # fenêtre de rerank hors bornes
@@ -140,10 +142,13 @@ def search(req: ProxySearchRequest):
         raise _engine_error(req.engine, exc) from exc
     out = {"engine": r.engine, "mode": r.mode, "hits": r.hits, "total": r.total,
            "took_ms": round(r.took_ms), "fallback": r.fallback}
+    if "passages_ms" in r.extra:
+        out["passages_ms"] = r.extra["passages_ms"]
     if req.debug:
         out["debug"] = {"steps": r.debug or [], "filters": filters,
                         "rerank_window": req.rerank_window if req.rerank else None,
-                        "rerank_input": req.rerank_input if req.rerank else None}
+                        "rerank_input": req.rerank_input if req.rerank else None,
+                        "passages": req.passages}
     return out
 
 

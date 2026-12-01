@@ -63,6 +63,7 @@
 | 20 | Sémantique | Elasticsearch : la requête `semantic` limite le kNN au `size` de la requête, pas à la fenêtre du rerank ou du RRF | oui | **corrigé** (requête `knn`, `k` explicite) |
 | 21 | Filtres | Pré-filtrage de la recherche vectorielle : syntaxe et pièges propres à chaque moteur | oui | **aligné** (pré-filtre dans les 4 moteurs) |
 | 22 | Pagination | Paginer un classement kNN, hybride ou reranké : mécanisme différent dans chaque moteur | oui | **aligné** : liste figée une fois, paginée dans l'UI |
+| 23 | Sémantique | Passage qui a motivé le match : surligneur natif (Elasticsearch), `inner_hits` (OpenSearch), aucun en Solr natif | oui | **aligné** sauf Solr natif (passage indicatif) |
 
 ## 1. BM25 : requête centrée sur les termes ou sur les champs
 
@@ -1435,6 +1436,49 @@ sens qu'en BM25 seul.
 - Vespa, [Phased ranking](https://docs.vespa.ai/en/ranking/phased-ranking.html)
   (`rerank-count`) ; [Query API](https://docs.vespa.ai/en/reference/api/query.html)
   (`offset`, `hits`).
+
+## 23. Passage qui a motivé le match
+
+Retrouver, pour un document classé par la recherche vectorielle, le chunk
+dont la similarité a donné son score (option « Passages sémantiques » de
+`/compare`, spec §4.9).
+
+| | Elasticsearch | OpenSearch | Solr (`solr`) | Solr (`solr-chunks`) |
+|---|---|---|---|---|
+| Mécanisme | surligneur `semantic` sur le champ `semantic_text` : chunks triés par score, dans la requête elle-même | pas de surligneur sans modèle dédié ; requête `nested` + `inner_hits` sur les chunks du champ `semantic` | **aucun** : un vecteur par article, pas de passage | kNN sur les chunks enfants des hits, meilleur enfant par parent |
+| Requête de plus | non | oui | oui (passage indicatif) | oui |
+| Score du chunk | non renvoyé | oui, égal au score du document | — | oui, égal au score du document |
+
+- **Elasticsearch** : le surligneur `semantic` renvoie directement les chunks
+  les mieux alignés avec la requête, sans score. Il est déjà dans les
+  requêtes du prototype.
+- **OpenSearch** : le surligneur sémantique exige un modèle de surlignage de
+  phrases (inférence dans le moteur ou modèle distant dédié), contraire au
+  §2.1 de la spec. **Contournement** : réécrire la requête `neural` du champ
+  `semantic` en `nested` sur `body_semantic_semantic_info.chunks`
+  (`score_mode: max`, `inner_hits` de taille 1). Vérifié : mêmes scores que la
+  requête `semantic`. **Piège** : le filtre des documents affichés doit être
+  dans le `neural` (filtrage efficace) ; placé à l'extérieur du `nested`, le kNN
+  global sur les chunks ne retrouvait que 3 documents sur 6 (ceux éloignés de
+  la requête manquaient). Les vecteurs des chunks ne sont pas dans `_source`
+  (valeur de remplacement à la place) : impossible de recalculer côté
+  application.
+- **Solr natif** : la chaîne `textToVector` produit un vecteur par article ;
+  aucun passage n'a motivé le match. `/compare` affiche le meilleur chunk de
+  `solr-chunks` (même core), marqué « indicatif ».
+- **Implémentation** : `_best_chunks` de `themes/search_proxy/backends/elasticsearch.py`,
+  `opensearch.py`, `solr.py` ; réduction à la phrase la plus proche, commune,
+  dans `passages.py` (TEI, application).
+- **Sources** (2026-12-01) : Elasticsearch,
+  [highlighting, semantic highlighter](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/highlighting) ;
+  OpenSearch, [nested k-NN, `inner_hits` et `score_mode: max`](https://docs.opensearch.org/latest/vector-search/specialized-operations/nested-search-knn/)
+  et [Highlight](https://docs.opensearch.org/latest/search-plugins/searching-data/highlight/)
+  (surligneur `semantic` avec un modèle de « sentence highlighting ») ;
+  `inner_hits` sur les chunks d'un champ `semantic` et vecteurs absents de
+  `_source` : constatés, non décrits dans la doc du champ
+  [`semantic`](https://docs.opensearch.org/latest/mappings/supported-field-types/semantic/) ;
+  Solr, [Dense Vector Search](https://solr.apache.org/guide/solr/latest/query-guide/dense-vector-search.html)
+  (`childrenOf`). Aucune issue trouvée sur ces points.
 
 ## Pistes pour la synthèse
 
