@@ -125,8 +125,9 @@ Configuration de référence : `docs/specs-plan-prototype-blog-search.md` §3
   - Pistes : reranker sur le titre et le début du corps, ou sur le meilleur
     chunk sémantique du document. C'est probablement le gain de précision le
     plus direct.
-  - Mesure réintégrée (2026-12-01) : la comparaison des deux textes rerankés
-    (ordre et latence) est inscrite au lot 5,
+  - Mesure réintégrée (2026-12-01) : la comparaison de `rerank_text`, FirstP
+    et MaxP (ordre et latence) est inscrite au lot 5, avec la littérature et
+    des mesures préalables,
     [`docs/specs-search-multi-backend.md`](docs/specs-search-multi-backend.md)
     §4.6. Les latences ci-dessus datent du rerank sur CPU (nœud ML) ; depuis le
     2026-11-29, le rerank passe par TEI sur GPU (≈ 100 ms pour la fenêtre).

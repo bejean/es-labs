@@ -756,12 +756,71 @@ mode de constitution des jugements (qrels), métriques, outil (sous-commande
 CLI ou script). Comparaisons à inclure, pour mesurer l'effet des modèles
 servis par TEI sur Elasticsearch (§2.2) : `e5-multi` sur le nœud ML contre
 `bge-m3` par TEI (FR) ; `.rerank-v1` contre `bge-reranker-v2-m3` (EN) ;
-rerank sur `rerank_text` (titre + meta_description) contre rerank sur des
-passages du corps (début du corps, ou meilleur chunk sémantique), ordre et
-latence, sur des requêtes dont la réponse est dans le corps (réintégré le
-2026-12-01 : le passage par TEI sur GPU rend la latence acceptable). Distinct de la mesure du rappel kNN face à une recherche
+rerank sur `rerank_text` (titre + meta_description) contre rerank sur le
+contenu, en FirstP (titre + début du corps, borné à environ 1 024 tokens)
+et en MaxP (meilleur passage), ordre et latence, sur des requêtes dont la
+réponse est dans le corps (réintégré le 2026-12-01 : le passage par TEI sur
+GPU rend la latence acceptable ; littérature et mesures préalables
+ci-dessous). Distinct de la mesure du rappel kNN face à une recherche
 exhaustive (fidélité de l'ANN, pas pertinence), toujours en attente dans
 [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md).
+
+**Texte soumis au reranker : littérature** (recherche du 2026-12-01).
+Un reranker lit le contenu du document ; aucun travail de référence ne
+reranke sur le seul titre + résumé (`rerank_text` est un compromis de
+latence de l'époque du CPU). Deux façons de faire tenir un document long
+dans la fenêtre du modèle :
+
+- **FirstP** (titre + début du corps) et **MaxP** (meilleur passage) :
+  Dai et Callan découpent en passages de 150 mots, MaxP l'emporte sur
+  Robust04 et ClueWeb09 ([Dai & Callan, SIGIR 2019](https://arxiv.org/pdf/1905.09217)),
+  ordre confirmé sur GOV2 ([Lin et al., ECIR 2021](https://cs.uwaterloo.ca/~jimmylin/publications/978-3-030-72240-1_11.pdf)).
+- **FirstP reste une base solide** : aucun modèle de documents longs ne le
+  dépasse de plus de 5 % (nDCG, MRR) sur MS MARCO, TREC DL et Robust04, à
+  cause d'un **biais de position** de ces jeux (information utile en début
+  de document) ; quand elle est plus loin, FirstP s'effondre
+  ([Boytsov et al., 2022, « Positional Bias »](https://arxiv.org/html/2207.01262v4)).
+- **Sélection de passages avant le cross-encoder** : IDCM, efficacité
+  comparable à BERT sur tous les passages, latence divisée par plus de 4
+  ([Hofstätter et al., SIGIR 2021](https://arxiv.org/abs/2105.09816)) ;
+  KeyB, blocs choisis par BM25 ou modèle appris ([arXiv 2111.09852](https://arxiv.org/pdf/2111.09852)) ;
+  état de l'art : [arXiv 2509.07759](https://arxiv.org/pdf/2509.07759).
+- **Fournisseurs** : Elasticsearch, `chunk_rescorer` du
+  `text_similarity_reranker` (passages notés par BM25 dans un index Lucene
+  temporaire, seuls les meilleurs vont au reranker ; gain annoncé pour les
+  rerankers qui tronquent, presque nul pour Jina ;
+  [doc](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/retrievers/text-similarity-reranker-retriever),
+  [Search Labs](https://www.elastic.co/search-labs/blog/llm-chunking-snippet-extraction)) ;
+  Cohere, troncature à `max_tokens_per_doc` (4 096 en v5), découpage
+  conseillé côté client, champs structurés en YAML
+  ([bonnes pratiques](https://docs.cohere.com/docs/reranking-best-practices)) ;
+  `bge-reranker-v2-m3`, fenêtre de 8 192 tokens mais **affiné à 1 024**,
+  `max_length=1024` recommandé par les mainteneurs
+  ([discussion HF](https://huggingface.co/BAAI/bge-reranker-v2-m3/discussions/9),
+  [FlagEmbedding#740](https://github.com/FlagOpen/FlagEmbedding/issues/740)).
+
+Natif par moteur : Elasticsearch `chunk_rescorer` (MaxP par BM25) ;
+OpenSearch, `document_fields` concaténés sans sélection ni troncature ;
+Solr, rerank applicatif (FirstP par troncature, ou MaxP par les chunks de
+`solr-chunks`).
+
+**Mesures préalables** (2026-12-01, TEI `bge-reranker-v2-m3` sur GPU,
+une requête par corpus, `--auto-truncate` à 8 192 tokens) :
+
+| Corpus (corps, médiane) | Texte | 30 docs | 100 docs | Top 10 commun avec `rerank_text` (30 / 100) |
+|---|---|---|---|---|
+| franceinfo (174 mots) | `rerank_text` | 52 ms | 130 ms | — |
+| | corps complet | 145 ms | 464 ms | 4/10, 3/10 |
+| | titre + 300 mots | 154 ms | 482 ms | 6/10, 5/10 |
+| blog Elastic FR (1 853 mots) | `rerank_text` | 46 ms | 127 ms | — |
+| | corps complet | 2 491 ms | 8 147 ms | 2/10, 1/10 |
+| | titre + 300 mots | 246 ms | 803 ms | 5/10, 3/10 |
+
+Lecture : le texte reranké change fortement le classement ; le corps
+complet est trop lent sur des articles longs et dépasse la longueur
+d'affinage du modèle. Hypothèse à vérifier par le lot 5 : FirstP suffit pour
+la presse (pyramide inversée : franceinfo, RFI), MaxP vaut mieux pour les
+articles techniques longs (blog Elastic).
 
 ### 4.7 Lot 8 (planifié, non commencé) : sous-commande CLI `rag`
 
