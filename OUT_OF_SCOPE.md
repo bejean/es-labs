@@ -123,9 +123,15 @@ Configuration de référence : `docs/specs-plan-prototype-blog-search.md` §3
     Quand la réponse est dans le corps de l'article et pas dans le titre, le
     reranker juge mal et peut faire descendre le bon document.
   - Pistes : reranker sur le titre et le début du corps, ou sur le meilleur
-    chunk sémantique du document ; comparer latence et ordre obtenu sur des
-    requêtes dont la réponse est dans le corps. C'est probablement le gain de
-    précision le plus direct.
+    chunk sémantique du document. C'est probablement le gain de précision le
+    plus direct.
+  - Mesure réintégrée (2026-12-01) : la comparaison des deux textes rerankés
+    (ordre et latence) est inscrite au lot 5,
+    [`docs/specs-search-multi-backend.md`](docs/specs-search-multi-backend.md)
+    §4.6. Les latences ci-dessus datent du rerank sur CPU (nœud ML) ; depuis le
+    2026-11-29, le rerank passe par TEI sur GPU (≈ 100 ms pour la fenêtre).
+    Reste ici : le changement du texte reranké lui-même, à décider après la
+    mesure.
 - **Fenêtre du reranker** — *à optimiser*.
   - Constat : le reranker ne voit que `rerank_window(size) = min(100,
     max(20, size × 3))` candidats (30 pour `size = 10`), le pool RRF de

@@ -188,10 +188,8 @@ GPU : sur CPU, `bge-m3` serait trop lent pour indexer un corpus réel.
 petite fenêtre (20 documents) et un texte court. À environ 100 ms, la
 fenêtre monte jusqu'à 100 documents (`RERANK_WINDOW_LIMIT`) : le reranker
 voit plus de candidats. Reranker sur des passages du corps plutôt que sur
-titre + meta_description devient aussi envisageable (piste non essayée :
-« Phase d'optimisation de la pertinence » de
-[`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md), dont les latences sur CPU sont
-antérieures au passage par TEI).
+titre + meta_description devient aussi envisageable : la comparaison est
+inscrite au lot 5 (§4.6).
 
 **Fonctions perdues ou dégradées :**
 
@@ -216,6 +214,151 @@ import Eland.
 
 Les comparaisons qui trancheraient la question de la pertinence sont
 inscrites au lot 5 (§4.6).
+
+### 2.3 Ce que l'inférence externe change pour OpenSearch
+
+Analyse du 2026-12-01. Le projet n'a **jamais utilisé de modèle local**
+OpenSearch : il appelle TEI depuis le POC du lot 1. Rien n'est mesuré ;
+l'analyse s'appuie sur la documentation ml-commons et sur les constats des
+écarts §13 à §15.
+
+**Pertinence.** Avec le même modèle, l'endroit d'exécution ne change pas
+le classement (constat Elasticsearch du §2.2). Mais `bge-m3` et
+`bge-reranker-v2-m3` ne font pas partie des modèles préentraînés
+d'OpenSearch : les exécuter en local demanderait de les convertir en
+TorchScript ou ONNX et de les importer comme modèles locaux personnalisés
+(non essayé). Les modèles préentraînés sont plus petits : deux
+cross-encoders seulement, `ms-marco-MiniLM-L-6-v2` et `-L-12-v2`
+(entraînés en anglais), et pour le multilingue deux modèles d'embedding,
+`paraphrase-multilingual-MiniLM-L12-v2` (384 dimensions) et
+`distiluse-base-multilingual-cased-v1` (512). Les adopter ferait
+probablement perdre en qualité sur le français (non mesuré).
+
+**Différence avec Elasticsearch : le GPU existe en local.** Les nœuds ML
+d'OpenSearch acceptent les GPU NVIDIA (CUDA 11.6) et AWS Inferentia. La
+motivation GPU du §2.1 pèse donc moins ici. Le prix : une version ancienne
+de CUDA, des bibliothèques natives dans le nœud, le GPU à transmettre au
+conteneur, et l'inférence dans le processus du nœud (mémoire, disjoncteurs
+à régler). Ici, le GPU est sur une autre machine (`infer-host`) : il
+faudrait un nœud ML OpenSearch sur cette machine.
+
+**Coûts des modèles distants (constatés) :**
+
+- **Connecteurs** (écarts §15) : `credential` obligatoire même sans
+  authentification, `description` limitée, scripts Painless de pré- et
+  post-traitement pour le format de TEI (rerank), réglages de sécurité à
+  ouvrir (`only_run_on_ml_node`, `private_ip_enabled`,
+  `trusted_connector_endpoints_regex`).
+- **Lots et délais** (écarts §13) : `input_docs_processed_step_size`
+  plafonné à la limite de TEI ; `read_timeout` de 30 s par défaut, porté à
+  300 s.
+- **Disponibilité** : si TEI tombe, l'indexation `semantic`, la recherche
+  `neural` et le rerank échouent.
+- **Inférence par lots hors ligne** (`_batch_predict`) : réservée aux
+  modèles distants, mais vérifiée seulement avec SageMaker, Cohere et
+  OpenAI ; pas utilisable avec TEI.
+- Commun au local et au distant : le champ `semantic` impose de créer
+  l'index explicitement et d'attendre l'état `DEPLOYED` (écarts §14).
+
+**Gains des modèles distants :** mêmes modèles que les deux autres moteurs ;
+rien à exécuter dans le nœud (ni CUDA, ni mémoire native pour le modèle),
+TEI dimensionné à part ; tout modèle servi par TEI, sans conversion ;
+rerank en 80 à 160 ms avec TEI sur GPU (écarts §12). **Licence : neutre**
+(Apache 2.0).
+
+Synthèse des trois moteurs : §2.4. Pour OpenSearch, l'inférence externe est donc moins nécessaire que pour
+Elasticsearch (le GPU local existe) mais plus coûteuse à configurer. Elle se
+justifie ici d'abord par l'équité de la comparaison, et parce que le GPU
+est sur une autre machine.
+
+Sources (consultées le 2026-12-01) : OpenSearch,
+[GPU acceleration](https://docs.opensearch.org/latest/ml-commons-plugin/gpu-acceleration/)
+(« ML nodes support … NVIDIA instances with CUDA 11.6, AWS Inferentia »),
+[Custom local models](https://docs.opensearch.org/latest/ml-commons-plugin/custom-local-models/)
+(TorchScript et ONNX seulement ; embedding, sparse, cross-encoder,
+question-réponse),
+[Pretrained models](https://docs.opensearch.org/latest/ml-commons-plugin/pretrained-models/),
+[Batch predict](https://docs.opensearch.org/latest/ml-commons-plugin/api/model-apis/batch-predict/)
+(« Amazon SageMaker, Cohere, and OpenAI are the only verified external
+servers »).
+
+### 2.4 Ce que l'inférence externe change pour Solr
+
+Analyse du 2026-12-01. Solr n'a **aucune inférence locale** (ni nœud ML,
+ni modèle exécuté dans son processus) : l'appel à un service externe est
+sa **seule option native**. Le choix porte donc sur qui appelle TEI : Solr
+lui-même (natif) ou l'application (fallback).
+
+**Ce que Solr sait faire :**
+
+- **Embedding** : le module `language-models` (LangChain4j) ne documente
+  que quatre classes, toutes distantes : `HuggingFaceEmbeddingModel`,
+  `MistralAiEmbeddingModel`, `OpenAiEmbeddingModel` (utilisée ici, vers
+  TEI) et `CohereEmbeddingModel`.
+- **Rerank par cross-encoder** : absent (écarts §10) ; LTR ou
+  late-interaction seulement. Rerank applicatif vers TEI.
+- **ONNX en local** : seulement pour la classification de documents
+  (OpenNLP, `DocumentCategorizerUpdateProcessorFactory`), pas pour
+  l'embedding.
+- **Évolution possible** : SOLR-18127, interface `TextToVectorModel`
+  découplée de LangChain4j (écarts §13), qui ouvrirait la voie à d'autres
+  implémentations, dont locales.
+- **GPU** : seulement l'indexation vectorielle (cuVS), inopérante en 10.1
+  (écarts §17) ; pas d'inférence.
+
+**Pertinence.** Un vecteur calculé par Solr via TEI est celui que TEI
+renvoie ; il n'existe pas d'alternative locale à comparer. Les écarts de
+qualité observés viennent de deux limites de Solr, pas de l'appel externe :
+l'absence de découpage natif (un vecteur par article, TEI tronque au-delà
+de 8 192 tokens ; fallback `solr-chunks`, écarts §5) et l'absence de
+cross-encoder natif (rerank applicatif, top 5 identique au rerank natif des
+autres moteurs en `bm25_rerank`, écarts §10).
+
+**Risque qualité propre au mode natif** (écarts §13) : si l'appel à TEI
+échoue à l'indexation (délai, 422), Solr journalise l'erreur et **indexe le
+document sans vecteur**. Le document disparaît de la recherche sémantique
+sans erreur côté client.
+
+**Coûts constatés de l'appel natif :**
+
+- **Un document par appel** à l'indexation, sans regroupement (écarts §13).
+- **Model store en mémoire**, perdu au redémarrage quand le configset est
+  en lecture seule ; l'adaptateur le réenregistre avant chaque usage
+  (écarts §16).
+- **Deux chemins vers TEI** : Solr par `infer-host` (`dns-infer`),
+  l'application par `host.docker.internal`.
+- **Requête** : `knn_text_to_vector` documenté comme expérimental ; un
+  appel à TEI par requête.
+- **Disponibilité** : TEI arrêté, la recherche sémantique échoue et
+  l'indexation produit des documents sans vecteur.
+
+**Gains :** mêmes modèles que les deux autres moteurs, sur GPU, sans rien
+exécuter dans la JVM de Solr ; configuration simple (un JSON de modèle,
+`baseUrl` compatible OpenAI, sans script de pré- ou post-traitement).
+**Licence : neutre** (Apache 2.0).
+
+**Synthèse des trois moteurs :**
+
+| | Elasticsearch | OpenSearch | Solr |
+|---|---|---|---|
+| Inférence locale possible | oui, CPU seulement | oui, CPU ou GPU (lourd) | non |
+| Nos modèles en local | import Eland (utilisé par le passé) | conversion TorchScript ou ONNX, non essayée | impossible |
+| Rerank par cross-encoder natif | oui | oui | non (fallback applicatif) |
+| Le passage par TEI est | un choix (GPU, équité) | un choix (surtout l'équité) | la seule option native |
+| Coût principal de l'appel externe | taille des lots | connecteurs, Painless | un document par appel, échec silencieux, model store en mémoire |
+| Pertinence local / distant | identique (mesuré) | non mesuré | sans objet |
+
+Sources (consultées le 2026-12-01) : Solr,
+[Text to Vector](https://solr.apache.org/guide/solr/latest/query-guide/text-to-vector.html)
+(« Supported Models », quatre classes LangChain4j) ;
+[tutoriel OpenNLP](https://solr.apache.org/guide/solr/latest/getting-started/tutorial-opennlp.html)
+(modèle ONNX local pour la classification) ;
+[discussion dev@solr](https://mail-archive.com/dev@solr.apache.org/msg06564.html)
+(modèles HuggingFace via ONNX dans la chaîne d'indexation) ;
+[SOLR-18127](https://issues.apache.org/jira/browse/SOLR-18127)
+([PR apache/solr#4161](https://github.com/apache/solr/pull/4161), état non
+revérifié depuis le 2026-11-30). Aucune page ni aucun ticket trouvé sur un
+modèle d'embedding local dans le module `language-models`.
 
 ## 3. Matrice des capacités natives
 
@@ -612,7 +755,11 @@ corpus de presse de 75 000 articles),
 mode de constitution des jugements (qrels), métriques, outil (sous-commande
 CLI ou script). Comparaisons à inclure, pour mesurer l'effet des modèles
 servis par TEI sur Elasticsearch (§2.2) : `e5-multi` sur le nœud ML contre
-`bge-m3` par TEI (FR) ; `.rerank-v1` contre `bge-reranker-v2-m3` (EN). Distinct de la mesure du rappel kNN face à une recherche
+`bge-m3` par TEI (FR) ; `.rerank-v1` contre `bge-reranker-v2-m3` (EN) ;
+rerank sur `rerank_text` (titre + meta_description) contre rerank sur des
+passages du corps (début du corps, ou meilleur chunk sémantique), ordre et
+latence, sur des requêtes dont la réponse est dans le corps (réintégré le
+2026-12-01 : le passage par TEI sur GPU rend la latence acceptable). Distinct de la mesure du rappel kNN face à une recherche
 exhaustive (fidélité de l'ANN, pas pertinence), toujours en attente dans
 [`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md).
 
