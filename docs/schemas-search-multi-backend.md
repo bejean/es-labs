@@ -24,6 +24,17 @@ Ces schémas décrivent l'état du code au 2026-12-01. Les choix, mesures et
 Couleurs : bleu, natif du moteur ; orange, fallback applicatif (code de
 `themes/search_proxy`) ; vert, modèles.
 
+Les trois schémas de moteur (§3 à §5) suivent la même disposition, pour
+la lecture comparative :
+
+| | Gauche | Centre | Droite |
+|---|---|---|---|
+| Haut | départ de l'indexation | moteur : indexation | modèles d'embedding et de reranking |
+| Bas | départ de la recherche | moteur : recherche, reranking (natif pour l'ES et OpenSearch, applicatif pour Solr), lecture du texte complet | génération RAG |
+
+Mermaid place lui-même les blocs : la disposition est obtenue par l'ordre
+des déclarations et le sens des flux, sans garantie au pixel près.
+
 Les modèles tournent dans la stack `llamacpp/`, sur l'hôte GPU désigné par
 `infer-host` (résolu par le service `dns-infer` de la stack) :
 
@@ -95,50 +106,60 @@ Tout est natif. L'ES appelle TEI lui-même, par ses endpoints d'inférence :
 servis par TEI sur GPU (écarts §10, §12).
 
 ```mermaid
-flowchart TB
+flowchart LR
   classDef native fill:#dbeafe,stroke:#1d4ed8,color:#0b1f4d
   classDef fallback fill:#ffedd5,stroke:#c2410c,color:#4a1d05
   classDef model fill:#dcfce7,stroke:#15803d,color:#052e16
+  classDef start fill:#f3f4f6,stroke:#374151,color:#111827
 
-  clean[("data/output-clean")]
-  api["search_api :8001<br/>adaptateur es → retrievers du prototype"]
-  emb{{"TEI bge-m3<br/>infer-host:8090"}}:::model
-  rr{{"TEI bge-reranker-v2-m3<br/>infer-host:8091"}}:::model
-  llm{{"llama.cpp<br/>infer-host:8080"}}:::model
-
-  subgraph ES["Elasticsearch :9200"]
+  subgraph GAUCHE["Départs"]
     direction TB
+    idx0["1. Départ de l'indexation<br/>data/output-clean → search-proxy ingest"]:::start
+    q0["2. Départ de la recherche<br/>search_api :8001, adaptateur es<br/>(retrievers du prototype)"]:::start
+  end
+
+  subgraph ENG["Elasticsearch :9200"]
     subgraph IDX["1. Indexation"]
       bulk(["_bulk"]):::native
-      pipe(["default_pipeline rerank-text<br/>rerank_text = titre + meta_description"]):::native
-      st(["semantic_text body_semantic<br/>découpage par phrases, 250 mots, 1 phrase de recouvrement"]):::native
-      index[("index crawl-semantic-m3-{lang}-*<br/>BM25 + chunks nested en bbq_hnsw")]:::native
+      pipe(["pipeline rerank-text<br/>rerank_text = titre + meta_description"]):::native
+      st(["semantic_text body_semantic<br/>phrases, 250 mots, 1 phrase de recouvrement"]):::native
+      index[("crawl-semantic-m3-{lang}-*<br/>BM25 + chunks nested, bbq_hnsw")]:::native
     end
     subgraph SRCH["2. Recherche"]
-      bm25(["bm25 : multi_match"]):::native
-      knn(["semantic : knn, query_vector_builder bge-m3"]):::native
-      rrf(["hybrid : retriever rrf (bm25 + knn)"]):::native
+      q(["bm25 : multi_match<br/>semantic : knn + query_vector_builder<br/>hybrid : retriever rrf"]):::native
     end
     subgraph RR["3. Reranking"]
-      tsr(["retriever text_similarity_reranker<br/>endpoint rerank-fr / rerank-en, champ rerank_text"]):::native
+      rer(["retriever text_similarity_reranker<br/>endpoint rerank-fr / rerank-en, champ rerank_text"]):::native
     end
-    mget(["_mget : texte complet"]):::native
+    fetch(["_mget : texte complet"]):::native
   end
 
-  subgraph RAG["4. Génération RAG (search_api)"]
-    gen["build_passages + generate_answer"]
+  subgraph DROITE["Modèles (infer-host) et génération"]
+    direction TB
+    emb{{"TEI bge-m3<br/>:8090 — embeddings"}}:::model
+    rrm{{"TEI bge-reranker-v2-m3<br/>:8091 — reranking"}}:::model
+    subgraph RAG["4. Génération RAG (search_api)"]
+      gen["build_passages + generate_answer"]
+      llm{{"llama.cpp :8080 — LLM"}}:::model
+    end
   end
 
-  clean -- "search-proxy ingest" --> bulk --> pipe --> st --> index
-  st -. "chunks → embeddings (endpoint bge-m3)" .-> emb
-  api --> bm25 & knn & rrf
-  knn -. "requête → embedding" .-> emb
-  bm25 & knn & rrf --> index
-  bm25 & knn & rrf -- "fenêtre de rerank" --> tsr
-  tsr -. "(requête, rerank_text) × fenêtre" .-> rr
-  tsr --> api
-  api -- "hits affichés" --> mget --> gen
+  idx0 --> bulk --> pipe --> st --> index
+  st -. "chunks → embeddings<br/>(endpoint bge-m3)" .-> emb
+  q0 --> q
+  q -. "requête → embedding" .-> emb
+  q -- "candidats (fenêtre)" --> rer
+  rer -. "(requête, rerank_text)" .-> rrm
+  rer -- "hits affichés" --> fetch --> gen
   gen -. "/v1/chat/completions" .-> llm
+
+  style GAUCHE fill:#f9fafb,stroke:#9ca3af
+  style ENG fill:#eff6ff,stroke:#93c5fd
+  style DROITE fill:#f0fdf4,stroke:#86efac
+  style IDX fill:#ffffff,stroke:#9ca3af
+  style SRCH fill:#ffffff,stroke:#9ca3af
+  style RR fill:#ffffff,stroke:#9ca3af
+  style RAG fill:#ffffff,stroke:#9ca3af
 ```
 
 Points propres à l'ES :
@@ -155,56 +176,67 @@ Tout est natif, par ml-commons : deux modèles distants (connecteurs vers
 TEI), un pipeline d'ingestion et trois search pipelines.
 
 ```mermaid
-flowchart TB
+flowchart LR
   classDef native fill:#dbeafe,stroke:#1d4ed8,color:#0b1f4d
   classDef fallback fill:#ffedd5,stroke:#c2410c,color:#4a1d05
   classDef model fill:#dcfce7,stroke:#15803d,color:#052e16
+  classDef start fill:#f3f4f6,stroke:#374151,color:#111827
 
-  clean[("data/output-clean")]
-  api["search_api :8001<br/>adaptateur os"]
-  emb{{"TEI bge-m3<br/>infer-host:8090"}}:::model
-  rr{{"TEI bge-reranker-v2-m3<br/>infer-host:8091"}}:::model
-  llm{{"llama.cpp<br/>infer-host:8080"}}:::model
-
-  subgraph OS["OpenSearch :9201"]
+  subgraph GAUCHE["Départs"]
     direction TB
-    subgraph ML["ml-commons : modèles distants"]
-      memb(["modèle bge-m3<br/>connecteur bge-m3-embedding.json"]):::native
-      mrr(["modèle bge-reranker-v2-m3<br/>connecteur bge-reranker-v2-m3.json"]):::native
-    end
+    idx0["1. Départ de l'indexation<br/>data/output-clean → search-proxy ingest"]:::start
+    q0["2. Départ de la recherche<br/>search_api :8001, adaptateur os"]:::start
+  end
+
+  subgraph ENG["OpenSearch :9201"]
     subgraph IDX["1. Indexation"]
-      bulk(["_bulk (index créé par le template)"]):::native
+      bulk(["_bulk"]):::native
       pipe(["pipeline search-proxy-ingest<br/>rerank_text = titre + meta_description"]):::native
-      sem(["champ semantic body_semantic<br/>fixed_token_length 250 tokens, 10 % de recouvrement"]):::native
-      index[("index crawl-semantic-m3-{lang}-*<br/>BM25 + chunks nested, faiss HNSW float32")]:::native
+      st(["champ semantic body_semantic<br/>250 tokens fixes, 10 % de recouvrement"]):::native
+      index[("crawl-semantic-m3-{lang}-*<br/>BM25 + chunks nested, faiss float32")]:::native
     end
     subgraph SRCH["2. Recherche"]
-      bm25(["bm25 : multi_match"]):::native
-      neural(["semantic : neural (kNN faiss)"]):::native
-      hyb(["hybrid : requête hybrid<br/>+ pipeline search-proxy-hybrid (RRF)"]):::native
+      q(["bm25 : multi_match<br/>semantic : neural (kNN faiss)<br/>hybrid : hybrid + pipeline RRF"]):::native
     end
     subgraph RR["3. Reranking"]
-      proc(["processeur de réponse rerank (ml_opensearch)<br/>pipelines search-proxy-rerank / -hybrid-rerank"]):::native
+      rer(["processeur de réponse rerank (ml_opensearch)<br/>pipelines search-proxy-rerank / -hybrid-rerank, champ rerank_text"]):::native
     end
-    mget(["_mget : texte complet"]):::native
+    subgraph ML["ml-commons : modèles distants (connecteurs)"]
+      memb(["modèle bge-m3"]):::native
+      mrr(["modèle bge-reranker-v2-m3"]):::native
+    end
+    fetch(["_mget : texte complet"]):::native
   end
 
-  subgraph RAG["4. Génération RAG (search_api)"]
-    gen["build_passages + generate_answer"]
+  subgraph DROITE["Modèles (infer-host) et génération"]
+    direction TB
+    emb{{"TEI bge-m3<br/>:8090 — embeddings"}}:::model
+    rrm{{"TEI bge-reranker-v2-m3<br/>:8091 — reranking"}}:::model
+    subgraph RAG["4. Génération RAG (search_api)"]
+      gen["build_passages + generate_answer"]
+      llm{{"llama.cpp :8080 — LLM"}}:::model
+    end
   end
 
-  clean -- "search-proxy ingest" --> bulk --> pipe --> sem --> index
-  sem -- "chunks" --> memb
+  idx0 --> bulk --> pipe --> st --> index
+  st -- "chunks" --> memb
+  q0 --> q
+  q -- "requête" --> memb
   memb -. "embeddings" .-> emb
-  api --> bm25 & neural & hyb
-  neural -- "requête" --> memb
-  bm25 & neural & hyb --> index
-  bm25 & neural & hyb -- "fenêtre de rerank" --> proc
-  proc --> mrr
-  mrr -. "(requête, rerank_text) × fenêtre" .-> rr
-  proc --> api
-  api -- "hits affichés" --> mget --> gen
+  q -- "candidats (fenêtre)" --> rer
+  rer --> mrr
+  mrr -. "(requête, rerank_text)" .-> rrm
+  rer -- "hits affichés" --> fetch --> gen
   gen -. "/v1/chat/completions" .-> llm
+
+  style GAUCHE fill:#f9fafb,stroke:#9ca3af
+  style ENG fill:#eff6ff,stroke:#93c5fd
+  style DROITE fill:#f0fdf4,stroke:#86efac
+  style IDX fill:#ffffff,stroke:#9ca3af
+  style SRCH fill:#ffffff,stroke:#9ca3af
+  style RR fill:#ffffff,stroke:#9ca3af
+  style RAG fill:#ffffff,stroke:#9ca3af
+  style ML fill:#ffffff,stroke:#9ca3af
 ```
 
 Points propres à OpenSearch :
@@ -229,62 +261,77 @@ Un même core sert deux variantes, alimentées par la même ingestion :
   enfants ; la requête reste native (`knn_text_to_vector` + `childrenOf`).
 
 Le reranking par cross-encoder n'existe pas dans Solr : l'adaptateur
-appelle TEI directement, après la recherche.
+appelle TEI directement, après la recherche. Dans le schéma, ce reranking
+applicatif (en orange) occupe la même place que le reranking natif de l'ES
+et d'OpenSearch, pour la comparaison ; il s'exécute dans `search_api`, pas
+dans Solr.
 
 ```mermaid
-flowchart TB
+flowchart LR
   classDef native fill:#dbeafe,stroke:#1d4ed8,color:#0b1f4d
   classDef fallback fill:#ffedd5,stroke:#c2410c,color:#4a1d05
   classDef model fill:#dcfce7,stroke:#15803d,color:#052e16
+  classDef start fill:#f3f4f6,stroke:#374151,color:#111827
 
-  clean[("data/output-clean")]
-  emb{{"TEI bge-m3<br/>infer-host:8090"}}:::model
-  rr{{"TEI bge-reranker-v2-m3<br/>infer-host:8091"}}:::model
-  llm{{"llama.cpp<br/>infer-host:8080"}}:::model
-
-  subgraph APPI["search_api :8001 : ingestion (adaptateur solr)"]
+  subgraph GAUCHE["Départs (search_api :8001, adaptateur solr / solr-chunks)"]
     direction TB
-    prep["préparation : rerank_text = titre + meta_description"]:::fallback
-    chunk["solr-chunks : découpage par phrases (250 mots)<br/>+ embeddings TEI par lots"]:::fallback
+    subgraph APPI["1. Départ de l'indexation"]
+      idx0["data/output-clean → search-proxy ingest"]:::start
+      prep["rerank_text = titre + meta_description"]:::fallback
+      chunk["solr-chunks : découpage par phrases (250 mots)<br/>+ embeddings TEI par lots"]:::fallback
+    end
+    subgraph APPQ["2. Départ de la recherche"]
+      q0["requête /compare"]:::start
+    end
   end
 
-  subgraph APPQ["search_api :8001 : requête (adaptateur solr / solr-chunks)"]
-    direction TB
-    qry["requête /compare : bm25, semantic ou hybrid"]
-    rerank["3. Reranking applicatif<br/>TEI /rerank sur rerank_text, tri"]:::fallback
-    gen["4. build_passages + generate_answer"]
-  end
-
-  subgraph SOLR["Solr 10.1 :8983 (module language-models)"]
-    direction TB
+  subgraph ENG["Solr 10.1 :8983 (module language-models)"]
     subgraph IDX["1. Indexation"]
-      upd(["/update?update.chain=textToVector"]):::native
-      t2v(["TextToVectorUpdateProcessor<br/>body → body_vector (1 vecteur par article)"]):::native
-      store(["text-to-vector-model-store<br/>modèle bge-m3 (OpenAI langchain4j)"]):::native
-      core[("core crawl-semantic-m3-{lang}-*<br/>parents : BM25 + body_vector<br/>enfants : chunk_vector")]:::native
+      upd(["/update, chaîne textToVector"]):::native
+      t2v(["body → body_vector<br/>(1 vecteur par article)"]):::native
+      store(["text-to-vector-model-store<br/>modèle bge-m3"]):::native
+      index[("core crawl-semantic-m3-{lang}-*<br/>parents : BM25 + body_vector<br/>enfants : chunk_vector")]:::native
     end
     subgraph SRCH["2. Recherche"]
-      bm25(["bm25 : edismax par champ (disjonction)"]):::native
-      knn(["semantic : knn_text_to_vector<br/>solr → body_vector ; solr-chunks → chunk_vector + childrenOf"]):::native
-      hyb(["hybrid : /hybrid<br/>CombinedQuery, combiner RRF"]):::native
+      q(["bm25 : edismax par champ<br/>semantic : knn_text_to_vector (solr-chunks : + childrenOf)<br/>hybrid : /hybrid, combiner RRF"]):::native
     end
-    get(["/get : texte complet"]):::native
+    subgraph RR["3. Reranking (search_api, applicatif)"]
+      rer["TEI /rerank sur rerank_text, tri"]:::fallback
+    end
+    fetch(["/get : texte complet"]):::native
   end
 
-  clean -- "search-proxy ingest" --> prep
-  prep --> chunk
+  subgraph DROITE["Modèles (infer-host) et génération"]
+    direction TB
+    emb{{"TEI bge-m3<br/>:8090 — embeddings"}}:::model
+    rrm{{"TEI bge-reranker-v2-m3<br/>:8091 — reranking"}}:::model
+    subgraph RAG["4. Génération RAG (search_api)"]
+      gen["build_passages + generate_answer"]
+      llm{{"llama.cpp :8080 — LLM"}}:::model
+    end
+  end
+
+  idx0 --> prep --> chunk
   chunk -. "chunks → embeddings" .-> emb
-  chunk -- "parent + enfants (bloc)" --> upd
-  upd --> t2v --> core
+  chunk -- "parent + enfants (bloc)" --> upd --> t2v --> index
   t2v --> store
-  store -. "body → embedding" .-> emb
-  qry --> bm25 & knn & hyb
-  knn --> store
-  bm25 & knn & hyb --> core
-  bm25 & knn & hyb -- "fenêtre de rerank" --> rerank
-  rerank -. "(requête, rerank_text) × fenêtre" .-> rr
-  rerank -- "hits affichés" --> get --> gen
+  q0 --> q
+  q -- "requête" --> store
+  store -. "body, requête → embedding" .-> emb
+  q -- "candidats (fenêtre)" --> rer
+  rer -. "(requête, rerank_text)" .-> rrm
+  rer -- "hits affichés" --> fetch --> gen
   gen -. "/v1/chat/completions" .-> llm
+
+  style GAUCHE fill:#f9fafb,stroke:#9ca3af
+  style ENG fill:#eff6ff,stroke:#93c5fd
+  style DROITE fill:#f0fdf4,stroke:#86efac
+  style IDX fill:#ffffff,stroke:#9ca3af
+  style SRCH fill:#ffffff,stroke:#9ca3af
+  style RR fill:#ffffff,stroke:#9ca3af
+  style RAG fill:#ffffff,stroke:#9ca3af
+  style APPI fill:#ffffff,stroke:#9ca3af
+  style APPQ fill:#ffffff,stroke:#9ca3af
 ```
 
 Points propres à Solr :
