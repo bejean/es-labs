@@ -11,7 +11,7 @@ under `themes/`:
 2. **`semantic_search`** — bilingual EN/FR blog search prototype with
    4 retrieval modes (`bm25`, `bm25_rerank`, `semantic`, `hybrid`).
 3. **`search_proxy`** (lots 2-4 and 7: Elasticsearch, OpenSearch and Solr adapters, CLI
-   `python -m themes.search_proxy`, UI page `/compare` with RAG per result
+   `python -m themes.search_proxy`, UI page `/` (formerly `/compare`, Elasticsearch-only page now `/elasticsearch`) with RAG per result
    list, preselection, rerank window and debug via `/api/proxy/*`) — multi-engine
    (Elasticsearch / OpenSearch / Solr 10.1) vector search & RAG test
    tool, native features of each engine; see

@@ -24,8 +24,9 @@ Ce qui reste différent est le comportement propre de chaque moteur : les
 
 ## Accès
 
-- URL : `http://<hôte>:5001/compare` (service `search_ui`), lien depuis la
-  page Elasticsearch `/`.
+- URL : `http://<hôte>:5001/` (service `search_ui`) ; l'ancienne adresse
+  `/compare` y redirige. La page Elasticsearch seule (5 modes, facettes) est
+  à `/elasticsearch`, liée depuis l'en-tête.
 - Prérequis : la stack de recherche avec OpenSearch et Solr
   (`make up-dev-proxy`), et les services de modèles (TEI, llama.cpp).
 - Index proposés : `crawl-semantic-m3-{langue}-<corpus>` (blog Elastic FR,

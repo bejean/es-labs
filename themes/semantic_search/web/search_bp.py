@@ -7,7 +7,7 @@ keeps a single auth surface inside the container network.
 import os
 
 import httpx
-from flask import Blueprint, current_app, jsonify, render_template, request
+from flask import Blueprint, current_app, jsonify, redirect, render_template, request, url_for
 
 
 SEARCH_API_URL = os.environ.get("SEARCH_API_URL", "http://search_api:8001")
@@ -81,14 +81,20 @@ def _rag_context():
 
 
 @search_bp.route("/")
-def index():
-    return render_template("index.html", api_base=SEARCH_API_URL, **_rag_context())
-
-
-@search_bp.route("/compare")
 def compare():
     """Multi-engine comparison page (ES / OpenSearch / Solr, search_proxy adapters)."""
     return render_template("compare.html", **_rag_context())
+
+
+@search_bp.route("/compare")
+def compare_legacy():
+    """Former URL of the comparison page, kept for existing links."""
+    return redirect(url_for("search.compare"))
+
+
+@search_bp.route("/elasticsearch")
+def index():
+    return render_template("index.html", api_base=SEARCH_API_URL, **_rag_context())
 
 
 # /api/proxy/* endpoints of the search API (multi-engine comparison) → method, timeout.

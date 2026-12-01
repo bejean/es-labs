@@ -181,7 +181,7 @@ into a `crawl-semantic-en-*` or `crawl-semantic-fr-*` index.
 **Ports**
 
 - search-api (FastAPI): http://localhost:8001 — `/api/search`, `/api/health`, `/docs`
-- search-ui  (Flask) : http://localhost:5001 — side-by-side comparison page
+- search-ui  (Flask) : http://localhost:5001 — multi-engine comparison page (`/`) ; Elasticsearch-only page (5 modes) at `/elasticsearch`
 
 **End-to-end commands**
 
@@ -192,7 +192,7 @@ make crawl-setup-rerank     # rerank-fr / rerank-en → tei-rerank (infer-host:8
 make index INPUT=<dir-EN> INDEX=crawl-semantic-en-elastic-search-labs   # ingest EN (embeddings auto via semantic_text)
 make index INPUT=<dir-FR> INDEX=crawl-semantic-fr-elastic-search-labs   # ingest FR
 make crawl-status           # simulate patterns + list templates
-open http://localhost:5001
+open http://localhost:5001/elasticsearch
 ```
 
 **API**

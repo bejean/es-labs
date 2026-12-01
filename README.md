@@ -219,8 +219,8 @@ ElasticStack_ia/labs/
 │   │   │   └── API_DOCUMENTATION.md
 │   │   ├── sample_web_app/app.py        # Flask shell that registers search_bp
 │   │   ├── web/search_bp.py             # Blueprint + comparison page + /api/search-proxy
-│   │   ├── web/templates/index.html     # Side-by-side comparison UI (port 5001)
-│   │   ├── web/templates/compare.html   # Multi-engine comparison page /compare (Elasticsearch / OpenSearch / Solr)
+│   │   ├── web/templates/index.html     # Elasticsearch-only search page /elasticsearch (5 modes, facets)
+│   │   ├── web/templates/compare.html   # Multi-engine comparison page / (formerly /compare; Elasticsearch / OpenSearch / Solr)
 │   │   ├── web/templates/_rag_*.html    # RAG options / rendering partials shared by both pages
 │   │   └── scripts/normalize_blog_input.py  # Quick sanity check of crawler output
 │   │
@@ -316,8 +316,9 @@ make index INPUT=<dir-EN> INDEX=crawl-semantic-en-elastic-search-labs   # ingest
 make index INPUT=<dir-FR> INDEX=crawl-semantic-fr-elastic-search-labs   # ingest the FR corpus
 ```
 
-Open <http://localhost:5001>; multi-engine comparison on
-<http://localhost:5001/compare> (needs `make up-dev-proxy`). Functional details: see
+Open <http://localhost:5001> for the multi-engine comparison page (needs
+`make up-dev-proxy`; `/compare` redirects there); the Elasticsearch-only page
+is <http://localhost:5001/elasticsearch>. Functional details: see
 [`themes/semantic_search/rest_api/API_DOCUMENTATION.md`](themes/semantic_search/rest_api/API_DOCUMENTATION.md)
 and `REFERENCE_GUIDE.md` §2.5.
 

@@ -624,6 +624,11 @@ dans l'UI, pas un RAG multi-moteurs en CLI. Décisions : router monté dans le
 `search_api` (pas de nouveau service), nouvelle page `/compare` (la page Elasticsearch
 `/` reste en l'état), moteurs cochables.
 
+URL (décision du 2026-12-01) : la page de comparaison est servie à la
+racine `/` de `search_ui` ; `/compare` redirige vers `/` (liens existants) ;
+la page Elasticsearch seule, conservée, passe à `/elasticsearch`. Le reste
+de la documentation garde le nom « page `/compare` ».
+
 - **Mode `semantic_rerank`** : le rerank est une option des trois approches
   (bm25, semantic, hybrid). Mode = approche + `_rerank`.
   - Elasticsearch : retriever `semantic_rerank.py` du prototype
@@ -1100,6 +1105,7 @@ qui l'a fait entrer dans la liste.
 | 8 | Sous-commande CLI `rag` : réponses RAG des moteurs comparées en lot | **planifié, 4ᵉ** (2026-11-30), §4.7 |
 | — | Choix du texte reranké à la requête : titre + meta, FirstP, MaxP | **fait** (2026-12-01), §4.8 |
 | — | Passages sémantiques qui ont motivé le match (option de `/compare`) | **fait** (2026-12-01), §4.9 |
+| — | Page de comparaison à la racine `/`, page Elasticsearch à `/elasticsearch` | **fait** (2026-12-01), §4.3 |
 
 Les lots restants sont listés dans leur **ordre de réalisation** (décidé le
 2026-11-30) : 7, 6, 5, 8. Les numéros sont conservés pour les références
