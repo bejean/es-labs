@@ -222,3 +222,19 @@ identique dans les trois moteurs ; choix retenus dans
   *écartées* au profit d'un recrawl complet figé.
   - Raison : un corpus daté et figé est reproductible ; l'incrémental
     mélange deux dates de crawl, la fenêtre perd la profondeur historique.
+
+## Changement des modèles d'embedding, de rerank et sparse anglais (2026-12-01)
+
+- **Remplacer `bge-m3`, `bge-reranker-v2-m3`, ou ajouter un sparse type ELSER
+  pour l'anglais** — *écarté pour l'instant* (rien à implémenter à ce stade).
+  - Raison : aucune mesure de pertinence ne permet de choisir ; les gains
+    annoncés viennent surtout des fournisseurs. Les jugements du lot 5
+    (spec multi-moteurs §4.6) sont un prérequis.
+  - Contexte : analyse des raisons des choix actuels, des alternatives
+    (Qwen3-Embedding-0.6B, Qwen3-Reranker-0.6B, ELSER, sparse multilingue
+    ouvert…), de leurs coûts (réindexation, service TEI, licence, GPU de
+    8 Go) et des pistes par coût croissant :
+    [`docs/specs-search-multi-backend.md`](docs/specs-search-multi-backend.md)
+    §2.5, qui fait autorité. Un modèle asymétrique (Qwen3-Embedding) relève
+    aussi de l'entrée « Préfixes des modèles d'embedding asymétriques »
+    ci-dessus.

@@ -360,6 +360,97 @@ Sources (consultées le 2026-12-01) : Solr,
 revérifié depuis le 2026-11-30). Aucune page ni aucun ticket trouvé sur un
 modèle d'embedding local dans le module `language-models`.
 
+### 2.5 Choix des modèles : raisons, alternatives, coûts d'amélioration
+
+Analyse du 2026-12-01. **Rien n'est planifié** : cette section garde les
+raisons des choix, les pistes et leur coût (entrée correspondante dans
+[`OUT_OF_SCOPE.md`](../OUT_OF_SCOPE.md)). **Aucune mesure de pertinence ne
+compare les modèles entre eux** : les chiffres ci-dessous sont ceux des
+fournisseurs ou de leurs articles, pas des mesures sur nos corpus.
+
+**Raisons des choix actuels :**
+
+- **`bge-reranker-v2-m3`** : choisi pour le prototype parce qu'il fallait un
+  cross-encoder **multilingue** pour le français, `.rerank-v1` (Elastic
+  Rerank) étant surtout anglais ([`specs-plan-prototype-blog-search.md`](specs-plan-prototype-blog-search.md#6-limitations-connues-à-documenter)
+  §6). Apache 2.0, environ 570 M de paramètres. D'abord importé par Eland
+  sur le nœud ML, puis servi par TEI (§2.2), et repris pour les trois
+  moteurs, en français comme en anglais (règle d'équité).
+- **`bge-m3`** : choisi pour sortir l'embedding d'Elasticsearch vers un
+  service compatible OpenAI ([`archives/spec-embedding-externe-llamacpp.md`](archives/spec-embedding-externe-llamacpp.md)).
+  Multilingue, 8 192 tokens, MIT, servi par llama.cpp et TEI, et surtout
+  **symétrique** : pas de préfixe `query:` / `passage:`. C'est décisif ici,
+  car ni le service `openai` d'Elasticsearch, ni `OpenAiEmbeddingModel` de
+  Solr n'ajoutent de préfixe (les connecteurs OpenSearch le pourraient). Il
+  remplaçait `multilingual-e5-small` (384 dimensions, 512 tokens).
+
+**Contraintes pour toute alternative :** GPU de 8 Go partagé avec le LLM
+(gemma-3-4b), TEI 1.9.3, requêtes sans préfixe ni instruction.
+
+**Alternatives pour l'embedding :**
+
+| Modèle | Avantage annoncé | Contraintes pour le projet |
+|---|---|---|
+| `bge-m3` (actuel) | référence de 2024 | — |
+| Qwen3-Embedding-0.6B | MTEB multilingue ≈ 64,3 contre 59,6 pour `bge-m3` ; Apache 2.0, 1 024 dimensions, 32 k tokens | **asymétrique** : instruction attendue devant la requête, sinon perte de qualité ; à ajouter dans les trois moteurs (connecteur OpenSearch : simple ; Elasticsearch et Solr : à vérifier). Servi par TEI. |
+| EmbeddingGemma-300M | petit (768 dimensions) | classements contradictoires selon les sources ; licence Gemma |
+| Qwen3-Embedding-4B / 8B et plus | en tête des classements | ne tiennent pas dans 8 Go à côté du LLM |
+
+Coût d'un changement de modèle d'embedding : **réindexation de tous les
+corpus dans les trois moteurs** (environ 1 h 30 à 2 h par corpus pour
+Elasticsearch et OpenSearch, 4 à 5 h pour Solr, mesures du lot 6), mesures
+d'écart à refaire, instruction de requête à gérer si le modèle est
+asymétrique.
+
+**Alternatives pour le rerank :**
+
+| Modèle | Avantage annoncé | Contraintes pour le projet |
+|---|---|---|
+| `bge-reranker-v2-m3` (actuel) | — | jugé daté face aux suivants |
+| Qwen3-Reranker-0.6B / 4B | MIRACL ≈ 76,6 pour le 4B ; Apache 2.0 | **non servi par TEI officiel** (issue #643) : conversion « seq-cls » (prise en charge par TEI à vérifier) ou vLLM ; le 4B ne tient pas à côté du LLM |
+| jina-reranker-v3.5 (0,6B) | BEIR 63,2, au niveau d'un 4B (chiffres Jina) | licence à vérifier (modèles Jina récents souvent CC BY-NC) ; architecture « listwise » non servie par TEI |
+| mxbai-rerank-large-v2 (1,5B) | BEIR 62,5 ; Apache 2.0 | lourd ; prise en charge par TEI non vérifiée |
+
+Coût d'un changement de reranker : **pas de réindexation**, seul le service
+change. C'est la piste la moins coûteuse ; la difficulté est que TEI ne sert
+pas les meilleurs candidats en l'état.
+
+**Anglais et ELSER.** Rien n'est mesuré dans le projet. Qu'ELSER, modèle
+sparse anglais à expansion lexicale (+18 % de nDCG@10 en moyenne face à BM25
+sur BEIR selon Elastic), fasse mieux que `bge-m3`, modèle dense multilingue
+généraliste, est plausible mais non vérifié ; aucune comparaison directe
+trouvée. Options :
+
+| Option | Effet attendu | Coût et impact |
+|---|---|---|
+| A. `bge-m3` + hybride (actuel) | le BM25 du mode `hybrid` couvre une partie de l'apport d'ELSER (termes exacts) | aucun |
+| B. ELSER pour l'anglais, Elasticsearch seul | qualité ELSER en anglais | inférence de retour sur le nœud ML (CPU ; 110 M de paramètres, supportable) : exception au §2.1 ; licence Platinum ou Enterprise (écarts §18, cas non tranché) ; **hors axe commun** (OpenSearch a son propre sparse, Solr aucun, écarts §17) |
+| C. Sparse ouvert multilingue (opensearch-neural-sparse-encoding-multilingual-v1 : nDCG@10 0,575 en anglais, 0,558 en français ; Milco) | expansion lexicale en FR et EN | natif dans OpenSearch ; Elasticsearch par le service `custom` (non essayé) ; **impossible dans Solr** ; réindexation |
+| D. Meilleur dense (Qwen3-Embedding-0.6B) | gain multilingue annoncé, anglais compris | voir le coût de l'embedding ci-dessus |
+
+**Pistes, par coût croissant** (non planifiées) : 1) mesurer
+`bge-reranker-v2-m3` contre Qwen3-Reranker-0.6B (pas de réindexation) ;
+2) mesurer ELSER contre `bge-m3` en anglais, dans Elasticsearch ;
+3) mesurer `bge-m3` contre Qwen3-Embedding-0.6B (réindexation). Toutes
+supposent les jugements de pertinence du lot 5 (§4.6).
+
+Sources (consultées le 2026-12-01 ; chiffres surtout des fournisseurs) :
+comparatifs d'embeddings [Tiger Data](https://www.tigerdata.com/blog/finding-the-best-open-source-embedding-model-for-rag),
+[supermemory](https://supermemory.ai/blog/best-open-source-embedding-models-benchmarked-and-ranked/),
+[Aight](https://getaight.ai/blog/best-embedding-models/),
+[maximem](https://www.maximem.ai/blog/best-embedding-models-2026),
+[MMTEB](https://arxiv.org/pdf/2502.13595) ;
+rerankers : [jina-reranker-v3.5](https://jina.ai/en-US/news/jina-reranker-v3-5-faster-listwise-reranking-hybrid-attention-self-distillation/),
+[Querit-Reranker](https://arxiv.org/html/2606.19037v3) ;
+service : [TEI, modèles pris en charge](https://huggingface.co/docs/text-embeddings-inference/supported_models),
+[TEI issue #643](https://github.com/huggingface/text-embeddings-inference/issues/643) (Qwen3-Reranker, sans correctif trouvé),
+[Qwen3-Reranker-0.6B-seq-cls](https://huggingface.co/tomaarsen/Qwen3-Reranker-0.6B-seq-cls),
+[vLLM PR #19260](https://github.com/vllm-project/vllm/pull/19260) ;
+ELSER : [benchmarks Elastic](https://www.elastic.co/guide/en/machine-learning/8.11/elser-benchmarks.html),
+[comparaison MTEB](https://www.elastic.co/search-labs/blog/elasticsearch-elser-relevance-mteb-comparison) ;
+sparse ouvert : [opensearch-neural-sparse-encoding-multilingual-v1](https://huggingface.co/opensearch-project/opensearch-neural-sparse-encoding-multilingual-v1),
+[Milco](https://arxiv.org/html/2510.00671v1).
+
 ## 3. Matrice des capacités natives
 
 | Brique | Elasticsearch 9.x | OpenSearch 3.10 | Solr 10.1 |
