@@ -17,8 +17,12 @@
             </div>
             <textarea id="rag-system" rows="6"
                 placeholder="Prompt système (requis). {lang_name} = langue auto.">{{ default_system_prompt }}</textarea>
+            <div class="rag-opt-fields">
+            <div class="rag-opt-field">
             <label for="rag-size" class="rag-opt-label">Passages utilisés (RAG)</label>
             <input type="number" id="rag-size" min="1" value="5">
+            </div>
+            <div class="rag-opt-field">
             <label for="rag-server" class="rag-opt-label">Serveur LLM</label>
             <select id="rag-server">
                 {% set kind_labels = {"llamacpp": "llama.cpp (local)", "remote": "Distant"} %}
@@ -33,6 +37,8 @@
                 {% endif %}
                 {% endfor %}
             </select>
+            </div>
+            <div class="rag-opt-field">
             <label for="rag-model" class="rag-opt-label">Modèle LLM</label>
             <select id="rag-model">
                 <option value="">Défaut (env)</option>
@@ -48,5 +54,7 @@
                 {% endif %}
                 {% endfor %}
             </select>
+            </div>
+            </div>
         </div>
     </details>

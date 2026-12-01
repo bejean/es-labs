@@ -215,3 +215,39 @@ identique dans les trois moteurs ; choix retenus dans
     §2.5, qui fait autorité. Un modèle asymétrique (Qwen3-Embedding) relève
     aussi de l'entrée « Préfixes des modèles d'embedding asymétriques »
     ci-dessus.
+
+## Pages `/opensearch` et `/solr` équivalentes à `/elasticsearch` (2026-12-01)
+
+- **Pages de recherche mono-moteur pour OpenSearch et Solr**, sur le modèle
+  de `/elasticsearch` (modes en colonnes, facettes, debug, RAG) —
+  *repoussé* (« pour plus tard », plan demandé mais pas d'implémentation).
+  - Raison : peu de valeur ajoutée immédiate ; la vue « les approches d'un
+    moteur » de la page de comparaison `/` couvre déjà ce besoin pour chaque
+    moteur, sauf l'affichage simultané d'un mode avec et sans rerank (la case
+    Rerank vaut pour toutes les colonnes).
+  - Contexte : `/elasticsearch` n'utilise pas `/api/proxy/*` mais l'API
+    d'origine du prototype (`/api/search`, `/api/facets`, `/api/indices`,
+    `/api/rag`, `/api/mark-semantic` de `search_router.py`, via les relais
+    Flask `/api/*-proxy`) ; `/api/proxy/*` couvre déjà presque tout. Écarts
+    à combler : facette « Web site » (`url_host`) absente des adaptateurs ;
+    RAG par colonne à partir des hits affichés (la page Elasticsearch relance
+    la recherche) ; passages sémantiques (spec §4.9) au lieu de
+    `/api/mark-semantic` ; badges `fallback`.
+  - Plan proposé (effort ½ à 1 jour) :
+    - **Variante A (recommandée)** : gabarit générique `engine.html` dérivé de
+      `index.html`, branché sur `/api/proxy/*` et paramétré par moteur ;
+      routes `/opensearch`, `/solr` (et `/solr-chunks` ou sélecteur de
+      variante) ; colonnes cochables des 5 modes plus `semantic_rerank` ;
+      options de `/compare` (texte reranké, documents avant rerank,
+      profondeur) ; présélection, debug, passages, RAG par colonne via les
+      partials existants ; liens croisés entre les pages ; doc (spec §4.10,
+      tableau des lots, guide, README, écarts éventuels) ; vérification
+      Chromium headless (blog, franceinfo) et classements identiques à `/`
+      pour un même moteur et un même mode. `/elasticsearch` reste inchangée
+      (décision du 2026-12-01 de la garder) ; risque : ~400 lignes de JS
+      dupliquées avec `index.html`.
+    - **Variante B** : le même gabarit sert aussi `/elasticsearch`, qui
+      bascule sur `/api/proxy/*`, et `index.html` est retiré. Plus de
+      duplication, mais la page Elasticsearch change (RAG par colonne,
+      passages sémantiques au lieu des correspondances actuelles, facette
+      « Web site » à ajouter).
