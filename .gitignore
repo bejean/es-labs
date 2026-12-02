@@ -1,5 +1,7 @@
 data/
-docs/illustrations/
+docs/illustrations/*
+# Schémas générés par make docs-schemas, référencés par docs/search-multi-backend-schemas.md
+!docs/illustrations/search-multi-backend-schemas-*.png
 ca.crt
 scripts/nlp_ner/__pycache__/
 

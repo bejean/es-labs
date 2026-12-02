@@ -374,8 +374,8 @@ crawl-reset-inference: ## DELETE the 5 inference endpoints (force=true) — used
 	@echo "Now run: make crawl-setup-semantic && make crawl-setup-rerank && make crawl-setup-bge-m3"
 
 # === Documentation ==============================================================
-docs-schemas:      ## Render the Mermaid diagrams of docs/schemas-search-multi-backend.md to PNG (needs mmdc + Chromium)
-	python3 docs/tools/render_mermaid.py docs/schemas-search-multi-backend.md
+docs-schemas:      ## Render the Mermaid diagrams of docs/search-multi-backend-schemas.md to PNG (needs mmdc + Chromium)
+	python3 docs/tools/render_mermaid.py docs/search-multi-backend-schemas.md
 
 # === Cleanup ====================================================================
 stack-reset-elastic: ## Wipe ONLY es-data + kibana-data volumes (preserves model caches) and restart ES + Kibana to renew the 30-day trial license

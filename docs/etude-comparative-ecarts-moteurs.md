@@ -8,7 +8,7 @@
 > la synthèse finale et à un article de blog. Il est complété à chaque lot.
 >
 > Récit daté des problèmes et contournements, lot par lot :
-> [`journal-etude-comparative.md`](journal-etude-comparative.md).
+> [`etude-comparative-journal.md`](etude-comparative-journal.md).
 > Contexte, architecture et résultats chiffrés par lot :
 > [`specs-search-multi-backend.md`](specs-search-multi-backend.md).
 > Dernière mise à jour : 2026-11-30 (sources citées pour chaque section, et

@@ -43,9 +43,9 @@ implémentation, consigner dans le même lot de modifications que le code :
 Chaque information n'est écrite qu'à un seul endroit, sans doublon :
 - **écart entre moteurs** (constat, cause, contournement, implémentation,
   impossibilités) : uniquement dans
-  [`docs/search-proxy-ecarts-moteurs.md`](docs/search-proxy-ecarts-moteurs.md),
+  [`docs/etude-comparative-ecarts-moteurs.md`](docs/etude-comparative-ecarts-moteurs.md),
   plus une ligne datée (titre + lien §n) dans la chronologie de
-  [`docs/journal-etude-comparative.md`](docs/journal-etude-comparative.md) ;
+  [`docs/etude-comparative-journal.md`](docs/etude-comparative-journal.md) ;
 - **problème hors moteurs** (infra, outillage, environnement) : entrée
   complète uniquement dans le journal.
 

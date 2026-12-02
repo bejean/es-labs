@@ -62,7 +62,7 @@ Sortie : liste de hits `{id, title, url, snippet, score, publication_date, autho
 
 - **EN sémantique** : ELSER v2 — sparse embeddings
 - **FR sémantique** : multilingual-E5-small (`.multilingual-e5-small`) — dense embeddings
-- **EN / FR rerank** : `BAAI/bge-reranker-v2-m3` servi par TEI (`tei-rerank`), endpoints externes `rerank-en` / `rerank-fr` (service `hugging_face`) — décision du 2026-11-29, voir `docs/search-proxy-ecarts-moteurs.md` §10. Historique : Elastic Rerank (`.rerank-v1`) en EN puis import Eland en FR, sur le nœud ML.
+- **EN / FR rerank** : `BAAI/bge-reranker-v2-m3` servi par TEI (`tei-rerank`), endpoints externes `rerank-en` / `rerank-fr` (service `hugging_face`) — décision du 2026-11-29, voir `docs/etude-comparative-ecarts-moteurs.md` §10. Historique : Elastic Rerank (`.rerank-v1`) en EN puis import Eland en FR, sur le nœud ML.
 - **Détection langue** : `lang_ident_model_1`
 
 ### Inference endpoints à créer

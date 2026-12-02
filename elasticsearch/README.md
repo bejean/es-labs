@@ -98,7 +98,7 @@ make crawl-setup-bge-m3      # optional: dense BGE-M3 endpoint (BAAI/bge-m3 via 
   `BAAI/bge-reranker-v2-m3`, GPU on laumou) — `make crawl-setup-rerank`. They
   used to run on the Elasticsearch ML node (Eland import for FR, `.rerank-v1` for EN): CPU
   only, ≈10 s for a 30-doc window vs ≈100 ms on TEI, and the same model as
-  OpenSearch / Solr now (see `docs/search-proxy-ecarts-moteurs.md` §10).
+  OpenSearch / Solr now (see `docs/etude-comparative-ecarts-moteurs.md` §10).
 - The `crawl-semantic-m3-{en,fr}-*` templates wire `body_semantic` to the dense
   multilingual `bge-m3` endpoint (Eland import of `BAAI/bge-m3`, trained model
   id `baai__bge-m3`, `num_threads=2`). It is **additive**: the existing

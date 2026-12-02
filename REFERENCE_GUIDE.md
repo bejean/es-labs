@@ -154,7 +154,7 @@ The crawler image is `eslabs/crawler:1.1-fix579`, built locally from the fork
 on filenames of 251–255 characters). Build it once before crawling; override
 with `CRAWLER_IMAGE=...` (e.g. the official image once a 1.1.x includes the fix).
 The build uses the crawler's public `Dockerfile` and requires BuildKit (`docker buildx`).
-Context and status: [`docs/journal-etude-comparative.md`](docs/journal-etude-comparative.md#2026-11-30--crawler--pages-perdues-sur-nom-de-fichier-trop-long).
+Context and status: [`docs/etude-comparative-journal.md`](docs/etude-comparative-journal.md#2026-11-30--crawler--pages-perdues-sur-nom-de-fichier-trop-long).
 
 ```bash
 make crawler-image                       # CRAWLER_SRC=../../ElasticStack/crawler by default

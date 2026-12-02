@@ -8,7 +8,7 @@ Ces schémas décrivent l'état du code au 2026-12-01. Les choix, mesures et
 écarts font autorité ailleurs :
 
 - spec de l'outil : [`specs-search-multi-backend.md`](specs-search-multi-backend.md) ;
-- écarts entre moteurs : [`search-proxy-ecarts-moteurs.md`](search-proxy-ecarts-moteurs.md) (renvois §n ci-dessous).
+- écarts entre moteurs : [`etude-comparative-ecarts-moteurs.md`](etude-comparative-ecarts-moteurs.md) (renvois §n ci-dessous).
 
 ## Légende
 
@@ -62,8 +62,8 @@ Le même dossier nettoyé alimente les quatre moteurs (`es`, `os`, `solr`,
 `solr-chunks`) ; `search-proxy check` vérifie qu'ils contiennent les
 mêmes id.
 
-<!-- mermaid-png: illustrations/schemas-search-multi-backend-1-corpus.png -->
-![Préparation du corpus](illustrations/schemas-search-multi-backend-1-corpus.png)
+<!-- mermaid-png: illustrations/search-multi-backend-schemas-1-corpus.png -->
+![Préparation du corpus](illustrations/search-multi-backend-schemas-1-corpus.png)
 
 <details>
 <summary>Source Mermaid (fait foi ; image régénérée par <code>make docs-schemas</code>)</summary>
@@ -102,8 +102,8 @@ Commun aux trois moteurs : l'UI lance une requête par colonne, en
 parallèle ; le RAG d'une colonne part des hits déjà affichés, sans relancer
 la recherche.
 
-<!-- mermaid-png: illustrations/schemas-search-multi-backend-2-requete.png -->
-![Chemin d'une requête depuis /compare](illustrations/schemas-search-multi-backend-2-requete.png)
+<!-- mermaid-png: illustrations/search-multi-backend-schemas-2-requete.png -->
+![Chemin d'une requête depuis /compare](illustrations/search-multi-backend-schemas-2-requete.png)
 
 <details>
 <summary>Source Mermaid (fait foi ; image régénérée par <code>make docs-schemas</code>)</summary>
@@ -134,8 +134,8 @@ externes : `bge-m3` (service `openai`) et `rerank-fr` / `rerank-en`
 ces index : l'inférence a été sortie du nœud ML, qui n'exécute les modèles
 que sur CPU (spec §2.1, écarts §12).
 
-<!-- mermaid-png: illustrations/schemas-search-multi-backend-3-elasticsearch.png -->
-![Elasticsearch : indexation, recherche, reranking, RAG](illustrations/schemas-search-multi-backend-3-elasticsearch.png)
+<!-- mermaid-png: illustrations/search-multi-backend-schemas-3-elasticsearch.png -->
+![Elasticsearch : indexation, recherche, reranking, RAG](illustrations/search-multi-backend-schemas-3-elasticsearch.png)
 
 <details>
 <summary>Source Mermaid (fait foi ; image régénérée par <code>make docs-schemas</code>)</summary>
@@ -223,8 +223,8 @@ TEI), un pipeline d'ingestion et trois search pipelines. Un modèle distant
 n'est qu'un connecteur HTTP : OpenSearch ne calcule rien lui-même (spec
 §2.1).
 
-<!-- mermaid-png: illustrations/schemas-search-multi-backend-4-opensearch.png -->
-![OpenSearch : indexation, recherche, reranking, RAG](illustrations/schemas-search-multi-backend-4-opensearch.png)
+<!-- mermaid-png: illustrations/search-multi-backend-schemas-4-opensearch.png -->
+![OpenSearch : indexation, recherche, reranking, RAG](illustrations/search-multi-backend-schemas-4-opensearch.png)
 
 <details>
 <summary>Source Mermaid (fait foi ; image régénérée par <code>make docs-schemas</code>)</summary>
@@ -328,8 +328,8 @@ applicatif (en orange) occupe la même place que le reranking natif d'Elasticsea
 et d'OpenSearch, pour la comparaison ; il s'exécute dans `search_api`, pas
 dans Solr.
 
-<!-- mermaid-png: illustrations/schemas-search-multi-backend-5-solr.png -->
-![Solr : indexation, recherche, reranking, RAG](illustrations/schemas-search-multi-backend-5-solr.png)
+<!-- mermaid-png: illustrations/search-multi-backend-schemas-5-solr.png -->
+![Solr : indexation, recherche, reranking, RAG](illustrations/search-multi-backend-schemas-5-solr.png)
 
 <details>
 <summary>Source Mermaid (fait foi ; image régénérée par <code>make docs-schemas</code>)</summary>

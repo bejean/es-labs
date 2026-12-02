@@ -28,7 +28,7 @@ usage() {
 # Crawler image built locally (-b) from the fork bejean/crawler, branch lab/1.1-fix579:
 # upstream 1.1 + fix of elastic/crawler#579 (filenames too long, pages lost).
 # Go back to docker.elastic.co/integrations/crawler once a 1.1.x release includes the fix.
-# See docs/journal-etude-comparative.md (2026-11-30, pages perdues).
+# See docs/etude-comparative-journal.md (2026-11-30, pages perdues).
 CRAWLER_IMAGE="${CRAWLER_IMAGE:-eslabs/crawler:1.1-fix579}"
 
 # Initialize variables

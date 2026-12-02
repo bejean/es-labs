@@ -2,7 +2,7 @@
 
 usage (depuis la racine) : python3 themes/search_proxy/poc/knn-recall-solr.py <libellé>
 Prérequis : core Solr crawl-semantic-m3-fr-elastic-blog-fr ingéré (lot 3), tei-embed sur :8090.
-Résultats commentés : docs/search-proxy-ecarts-moteurs.md §7.
+Résultats commentés : docs/etude-comparative-ecarts-moteurs.md §7.
 """
 import json, math, os, sys, urllib.parse, urllib.request
 

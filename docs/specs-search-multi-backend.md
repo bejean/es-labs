@@ -476,7 +476,7 @@ Nouvel outil à côté du prototype : **`themes/search_proxy/`**. Les routes
 Elasticsearch du `search_api` existant restent intactes ; le lot 4 n'y fait
 que des ajouts (router `/api/proxy/*`, retriever `semantic_rerank`, §4.3).
 Schémas par moteur (indexation, recherche, reranking, RAG, services et
-modèles) : [`schemas-search-multi-backend.md`](schemas-search-multi-backend.md).
+modèles) : [`search-multi-backend-schemas.md`](search-multi-backend-schemas.md).
 
 - **Interface `SearchBackend`** (une classe par moteur, en natif) :
   - `setup(profile)` : schéma / mapping, enregistrement des modèles,
@@ -597,7 +597,7 @@ qui lisent le **même core** :
   une disjonction `maxscore` (`tie: 0`) d'un `edismax` par champ (`title^3`,
   `meta_description^2`, `headings^2`, `body`). Un `edismax` multi-champs
   serait centré sur les termes et classerait autrement (cf.
-  [écarts §1](search-proxy-ecarts-moteurs.md#1-bm25--requête-centrée-sur-les-termes-ou-sur-les-champs)).
+  [écarts §1](etude-comparative-ecarts-moteurs.md#1-bm25--requête-centrée-sur-les-termes-ou-sur-les-champs)).
 - **Hybride** : `/hybrid` (CombinedQuerySearchHandler, RRF,
   `combiner.rrf.k` = `RRF_RANK_CONSTANT`). Il n'y a pas de paramètre de
   fenêtre : chaque sous-requête rend `limit` documents, donc `limit` sert de
@@ -605,7 +605,7 @@ qui lisent le **même core** :
 - **File de candidats kNN** : `topK = 3 × k` puis troncature à `k`, pour
   examiner autant de candidats qu'Elasticsearch avec `bbq_hnsw` (`num_candidates`
   porté à `k × oversample`, oversample 3). Mesure et explication :
-  [écarts §7](search-proxy-ecarts-moteurs.md).
+  [écarts §7](etude-comparative-ecarts-moteurs.md).
 - **Rerank** : fallback applicatif, appel direct de TEI `/rerank` sur
   `rerank_text` des `rerank_window(size)` premiers documents (même champ et
   même fenêtre qu'Elasticsearch).
@@ -665,7 +665,7 @@ de la documentation garde le nom « page `/compare` ».
     `make infer-remote`, comme les moteurs. La CLI, lancée hors `labs-net`,
     garde ses défauts `host.docker.internal` (à surcharger vers l'hôte GPU
     distant, ex. `TEI_EMBED_URL=http://laumou:8090`).
-- **Page `/compare`** (guide d'utilisation : [`guide-search-multi-backend.md`](guide-search-multi-backend.md) ;
+- **Page `/compare`** (guide d'utilisation : [`search-multi-backend-guide.md`](search-multi-backend-guide.md) ;
   `themes/semantic_search/web/templates/compare.html`,
   proxys Flask `/api/proxy/<nom>-proxy`) :
   - deux vues : *Comparer les approches d'un moteur* (un moteur, colonnes
@@ -765,7 +765,7 @@ résultats au §5.6.
    est déjà dans le schéma Solr (lot 7) : la réingestion le remplit.
 5. **Suppression des anciens index franceinfo**, après `check` et accord.
 6. **Documentation**, dans le même lot de modifications : résultats (§5.x),
-   journal (`journal-etude-comparative.md`), README (corpus disponibles,
+   journal (`etude-comparative-journal.md`), README (corpus disponibles,
    commande `check`).
 
 ### 4.5 Implémentation (lot 7 : `/compare` enrichi depuis la page Elasticsearch)
@@ -789,13 +789,13 @@ requête, écartés du lot 4, sont réintégrés).
     prototype Elasticsearch.
 - **Filtres appliqués avant la recherche vectorielle** dans les quatre
   moteurs : tableau et pièges dans
-  [écarts §21](search-proxy-ecarts-moteurs.md#21-filtres--pré-filtrage-de-la-recherche-vectorielle).
+  [écarts §21](etude-comparative-ecarts-moteurs.md#21-filtres--pré-filtrage-de-la-recherche-vectorielle).
 - **Elasticsearch** : réutilise le prototype ; clé de filtre `section` ajoutée,
   paramètre `window` des retrievers `bm25_rerank`, `semantic_rerank`,
   `hybrid_rerank`. Correctif découvert en route : la jambe sémantique des
   retrievers parents (rerank, RRF) passe de la requête `semantic` à `knn`
   avec `k` explicite, la requête `semantic` limitant le kNN au `size` de la
-  requête ([écarts §20](search-proxy-ecarts-moteurs.md#20-sémantique--fenêtre-réelle-de-la-jambe-sémantique-dans-elasticsearch)).
+  requête ([écarts §20](etude-comparative-ecarts-moteurs.md#20-sémantique--fenêtre-réelle-de-la-jambe-sémantique-dans-elasticsearch)).
   Effet aussi sur la page `/` (hybride et rerank), voulu.
 - **OpenSearch** : clauses de filtre du prototype dans le `bool` lexical et
   dans le `filter` de `neural` ; fenêtre dans `k` et `size` ; debug : la
@@ -828,7 +828,7 @@ requête, écartés du lot 4, sont réintégrés).
     liste classée » à W ; recouvrement et rangs portent sur les W
     documents, le RAG sur les premiers du classement. Choix et
     comparaison des mécanismes natifs :
-    [écarts §22](search-proxy-ecarts-moteurs.md#22-pagination--paginer-un-classement-knn-hybride-ou-reranké) ;
+    [écarts §22](etude-comparative-ecarts-moteurs.md#22-pagination--paginer-un-classement-knn-hybride-ou-reranké) ;
   - sous chaque résultat, son **rang dans les autres colonnes** (« ailleurs ·
     os : 3 · solr : — », — = absent de la liste), en plus du surlignage au
     survol (lot 4) ; libellé court : l'approche ou le moteur selon la vue ;
@@ -1098,7 +1098,7 @@ headless.
 passage est alors le chunk sémantiquement le plus proche, pas forcément celui
 qui l'a fait entrer dans la liste.
 
-Écarts entre moteurs : [écarts §23](search-proxy-ecarts-moteurs.md#23-passage-qui-a-motivé-le-match).
+Écarts entre moteurs : [écarts §23](etude-comparative-ecarts-moteurs.md#23-passage-qui-a-motivé-le-match).
 
 ### 4.10 Historique des requêtes (fait le 2026-12-02)
 
@@ -1233,9 +1233,9 @@ top 5 :
 Les latences sont mesurées côté client, sur une seule requête : elles sont
 indicatives. Au moment de cette mesure, les deux rerankers tournaient sur CPU
 (Eland dans Elasticsearch, TEI pour OpenSearch). Depuis le 2026-11-29, Elasticsearch appelle aussi
-TEI (voir [`search-proxy-ecarts-moteurs.md`](search-proxy-ecarts-moteurs.md) §10).
+TEI (voir [`etude-comparative-ecarts-moteurs.md`](etude-comparative-ecarts-moteurs.md) §10).
 
-Constats (analyse détaillée des écarts : [`search-proxy-ecarts-moteurs.md`](search-proxy-ecarts-moteurs.md)) :
+Constats (analyse détaillée des écarts : [`etude-comparative-ecarts-moteurs.md`](etude-comparative-ecarts-moteurs.md)) :
 
 - **Sémantique pur : 1/5 malgré le même modèle.** Ce n'est pas un problème
   de `k` : le classement OpenSearch est identique de k=5 à k=200. Les scores
@@ -1290,10 +1290,10 @@ premier passage) et restent à vérifier.
 
 Les causes de chaque écart, les solutions essayées et ce qui reste
 impossible sont consignés dans
-[`search-proxy-ecarts-moteurs.md`](search-proxy-ecarts-moteurs.md), qui fait
+[`etude-comparative-ecarts-moteurs.md`](etude-comparative-ecarts-moteurs.md), qui fait
 autorité sur ce sujet. Le récit daté des problèmes, écarts et contournements,
 lot par lot, est tenu dans
-[`journal-etude-comparative.md`](journal-etude-comparative.md).
+[`etude-comparative-journal.md`](etude-comparative-journal.md).
 
 ### 5.4 Résultats du lot 4
 
@@ -1305,10 +1305,10 @@ Nouveau mode `semantic_rerank`, top 5 (CLI `compare`) : recouvrement avec
 Elasticsearch de 2/5 (OS) et 1/5 (Solr), contre 5/5 en `hybrid_rerank`. Le reranker
 est le même ; l'écart vient du pool de candidats sémantique, qui ne se
 recouvre qu'à 12/20 (OS) et 8/20 (Solr) avec Elasticsearch. Analyse :
-[écarts §10](search-proxy-ecarts-moteurs.md#10-rerank--pas-de-cross-encoder-dans-solr).
+[écarts §10](etude-comparative-ecarts-moteurs.md#10-rerank--pas-de-cross-encoder-dans-solr).
 Biais découvert au lot 7 : le reranker Elasticsearch ne recevait alors que `size`
 candidats, et la jambe sémantique de l'hybride Elasticsearch `size` documents
-([écarts §20](search-proxy-ecarts-moteurs.md#20-sémantique--fenêtre-réelle-de-la-jambe-sémantique-dans-elasticsearch)) ;
+([écarts §20](etude-comparative-ecarts-moteurs.md#20-sémantique--fenêtre-réelle-de-la-jambe-sémantique-dans-elasticsearch)) ;
 ces recouvrements sont à remesurer.
 
 Latence observée dans la page : trois colonnes Solr rerankées en parallèle
@@ -1372,7 +1372,7 @@ limite de 100 000 URL par site atteinte pour les deux sites) :
 Le corpus RFI est déséquilibré (44 % de sport) et peu signé ; la
 comparaison entre moteurs n'en souffre pas, les quatre recevant les mêmes
 documents. Problèmes rencontrés et corrections : journal de l'étude
-(`journal-etude-comparative.md`, entrées infra du 2026-11-30 : nom de
+(`etude-comparative-journal.md`, entrées infra du 2026-11-30 : nom de
 fichier trop long, elastic/crawler#579 ; post-traitement).
 
 **Ingestion** (`search-proxy ingest`, lots de 5 pour Elasticsearch et OpenSearch,

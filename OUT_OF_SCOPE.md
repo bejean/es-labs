@@ -52,7 +52,7 @@ natives (cf. [`docs/specs-search-multi-backend.md`](docs/specs-search-multi-back
 - **Rappel kNN des trois moteurs face à une recherche exhaustive** — *en attente* (2026-11-27).
   - Contexte : après l'alignement de la file de candidats kNN de Solr
     (`topK = 3 × k`, cf. §7 de
-    [`docs/search-proxy-ecarts-moteurs.md`](docs/search-proxy-ecarts-moteurs.md)),
+    [`docs/etude-comparative-ecarts-moteurs.md`](docs/etude-comparative-ecarts-moteurs.md)),
     seul Solr a une mesure de rappel contre un calcul exact
     (`themes/search_proxy/poc/knn-recall-solr.py`). L'écart sémantique entre
     moteurs n'est connu que par recouvrement avec Elasticsearch, qui mélange découpage

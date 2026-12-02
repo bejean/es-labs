@@ -20,7 +20,7 @@ Les conditions communes sont fixées en amont :
 
 Ce qui reste différent est le comportement propre de chaque moteur : les
 écarts constatés, leurs causes et leurs contournements sont dans
-[`search-proxy-ecarts-moteurs.md`](search-proxy-ecarts-moteurs.md).
+[`etude-comparative-ecarts-moteurs.md`](etude-comparative-ecarts-moteurs.md).
 
 ## Accès
 
@@ -106,7 +106,7 @@ figé : ni doublon ni trou entre les pages, et un seul rerank par colonne.
 - Avec rerank, la fenêtre de rerank est au moins égale à la profondeur.
 
 Pourquoi ce choix plutôt que la pagination native de chaque moteur :
-[écarts §22](search-proxy-ecarts-moteurs.md#22-pagination--paginer-un-classement-knn-hybride-ou-reranké).
+[écarts §22](etude-comparative-ecarts-moteurs.md#22-pagination--paginer-un-classement-knn-hybride-ou-reranké).
 
 ## Présélection
 
@@ -157,7 +157,7 @@ rerank), un bloc vert montre le passage qui a motivé le match :
   profondeur de 100.
 
 Détails : [spec §4.9](specs-search-multi-backend.md#49-passages-sémantiques-qui-ont-motivé-le-match-fait-le-2026-12-01),
-[écarts §23](search-proxy-ecarts-moteurs.md#23-passage-qui-a-motivé-le-match).
+[écarts §23](etude-comparative-ecarts-moteurs.md#23-passage-qui-a-motivé-le-match).
 
 ## Debug
 
@@ -210,7 +210,7 @@ l'article relu dans le moteur, **tronqué à 2 000 caractères**
 
 - API utilisée par la page (`/api/proxy/*`) et implémentation :
   [spec §4.3, §4.5, §4.8](specs-search-multi-backend.md).
-- Écarts entre moteurs : [`search-proxy-ecarts-moteurs.md`](search-proxy-ecarts-moteurs.md).
-- Schémas des flux par moteur : [`schemas-search-multi-backend.md`](schemas-search-multi-backend.md).
+- Écarts entre moteurs : [`etude-comparative-ecarts-moteurs.md`](etude-comparative-ecarts-moteurs.md).
+- Schémas des flux par moteur : [`search-multi-backend-schemas.md`](search-multi-backend-schemas.md).
 - Même comparaison en ligne de commande : `python -m themes.search_proxy compare`
   ([spec §4.1](specs-search-multi-backend.md)).

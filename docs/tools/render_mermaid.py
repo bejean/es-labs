@@ -9,7 +9,7 @@ marqueur est rendu dans ce fichier par mermaid-cli (`mmdc`), qui pilote
 Chromium. Le source Mermaid du document fait foi : l'image n'est qu'un rendu
 figé, identique quel que soit l'outil de lecture (navigateur, GitHub, IDE).
 
-Usage : python3 docs/tools/render_mermaid.py docs/schemas-search-multi-backend.md
+Usage : python3 docs/tools/render_mermaid.py docs/search-multi-backend-schemas.md
 """
 import json
 import os
@@ -52,4 +52,4 @@ def main(doc: str) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1] if len(sys.argv) > 1 else "docs/schemas-search-multi-backend.md"))
+    sys.exit(main(sys.argv[1] if len(sys.argv) > 1 else "docs/search-multi-backend-schemas.md"))
