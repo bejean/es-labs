@@ -99,6 +99,7 @@
         #rerank-window { width: 7.5rem; }
         .facets-note { grid-column: 1 / -1; font-size: .78rem; color: var(--muted); }
         {% include "_search_shared.css.html" %}
+        {% include "_query_history.css.html" %}
         {% include "_rag_shared.css.html" %}
     </style>
 </head>
@@ -114,7 +115,7 @@
     <form class="search-form" id="search-form">
         <div>
             <label for="q">Requête</label>
-            <input type="text" id="q" placeholder="ex. quantification vectorielle, recherche hybride, RAG…" autofocus>
+            <input type="text" id="q" autocomplete="off" placeholder="ex. quantification vectorielle, recherche hybride, RAG…" autofocus>
         </div>
         <div>
             <label for="lang">Langue</label>
@@ -254,6 +255,8 @@ const columnDebug = new Map(); // clé colonne → HTML du debug
 
 {% include "_rag_shared.js.html" %}
 {% include "_search_shared.js.html" %}
+{% include "_query_history.js.html" %}
+initQueryHistory(queryInput);
 
 // Présélection (appliquée à la prochaine recherche), même logique que la page ES.
 const sel = { author: new Set(), section: new Set(), years: new Set() };

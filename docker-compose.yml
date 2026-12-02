@@ -220,6 +220,8 @@ services:
       - ES_HOST=${ES_HOST:-http://elasticsearch:9200}
       - ES_PASSWORD=${ES_PASSWORD:-changeme}
       - SEARCH_API_URL=${SEARCH_API_URL:-http://search_api:8001}
+    volumes:
+      - ./data:/app/data   # data/search-history.txt (saved queries of the search pages)
     ports:
       - "${SEARCH_UI_PORT:-5001}:5001"
     networks:

@@ -1100,6 +1100,37 @@ qui l'a fait entrer dans la liste.
 
 Écarts entre moteurs : [écarts §23](search-proxy-ecarts-moteurs.md#23-passage-qui-a-motivé-le-match).
 
+### 4.10 Historique des requêtes (fait le 2026-12-02)
+
+Demande du 2026-12-02 : mémoriser des requêtes et les reproposer dans le
+champ de saisie. Commun à la page de comparaison `/` et à la page
+`/elasticsearch`, qui partagent un seul historique.
+
+- **Mémoriser** : bouton « + » à droite du champ de requête. La requête
+  (espaces normalisés) est ajoutée en fin de fichier ; déjà présente, elle
+  n'est pas ajoutée une seconde fois et garde sa place.
+- **Proposer** : dès que le champ a le focus, une liste de 5 lignes visibles
+  (défilement au-delà) affiche les requêtes dans l'ordre chronologique
+  inverse de leur ajout. Un clic met la requête dans le champ sans lancer la
+  recherche ; le « − » en bout de ligne la supprime. La liste se ferme à la
+  perte du focus, sur Échap et à la soumission.
+  Le champ porte `autocomplete="off"` : la saisie automatique du navigateur
+  se superposait à cette liste ; l'historique de référence est le fichier.
+- **Filtrer** : pendant la saisie, la liste est filtrée par expression
+  régulière, sans casse ni accents (texte saisi et requêtes repliés par
+  `normalize("NFD")` sans diacritiques). Une saisie qui n'est pas une
+  expression valide (`c++`) est cherchée telle quelle.
+- **Stockage** : fichier texte, une requête par ligne,
+  `data/search-history.txt` (variable `SEARCH_HISTORY_FILE`), lu et écrit
+  par le Flask `search_ui` (`themes/semantic_search/web/search_bp.py`) ;
+  `GET` / `POST` / `DELETE /api/search-history` (corps `{"query": …}`),
+  réponse `{"queries": […]}` dans l'ordre d'affichage. Le service
+  `search_ui` monte `./data` pour que le fichier persiste hors du mode dev.
+- **Client** : `web/templates/_query_history.{css,js}.html`, inclus par les
+  deux pages (`initQueryHistory(queryInput)`).
+
+Pas d'écart entre moteurs : fonctionnalité d'interface seulement.
+
 ## 5. Lots
 ## 5. Lots
 

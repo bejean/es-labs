@@ -318,7 +318,11 @@ make index INPUT=<dir-FR> INDEX=crawl-semantic-fr-elastic-search-labs   # ingest
 
 Open <http://localhost:5001> for the multi-engine comparison page (needs
 `make up-dev-proxy`; `/compare` redirects there); the Elasticsearch-only page
-is <http://localhost:5001/elasticsearch>. Functional details: see
+is <http://localhost:5001/elasticsearch>. Both pages share a query history
+("+" next to the query field, suggestions on focus) stored in
+`data/search-history.txt` (`SEARCH_HISTORY_FILE`), see
+[`docs/specs-search-multi-backend.md`](docs/specs-search-multi-backend.md) §4.10.
+Functional details: see
 [`themes/semantic_search/rest_api/API_DOCUMENTATION.md`](themes/semantic_search/rest_api/API_DOCUMENTATION.md)
 and `REFERENCE_GUIDE.md` §2.5.
 

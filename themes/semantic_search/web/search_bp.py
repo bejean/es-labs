@@ -5,6 +5,9 @@ FastAPI backend (port 8001) — avoids exposing the backend cross-origin and
 keeps a single auth surface inside the container network.
 """
 import os
+import tempfile
+import threading
+from pathlib import Path
 
 import httpx
 from flask import Blueprint, current_app, jsonify, redirect, render_template, request, url_for
@@ -14,6 +17,11 @@ SEARCH_API_URL = os.environ.get("SEARCH_API_URL", "http://search_api:8001")
 PROXY_TIMEOUT_SECONDS = 60.0
 RAG_PROXY_TIMEOUT_SECONDS = 120.0
 DEFAULT_PROMPT_TIMEOUT_SECONDS = 5.0
+# Saved queries, one per line in order of addition (shared by / and /elasticsearch).
+SEARCH_HISTORY_FILE = Path(os.environ.get(
+    "SEARCH_HISTORY_FILE",
+    Path(__file__).resolve().parents[3] / "data" / "search-history.txt"))
+_history_lock = threading.Lock()
 
 
 search_bp = Blueprint(
@@ -220,3 +228,41 @@ def facets_proxy():
     except httpx.RequestError as exc:
         return jsonify({"success": False, "message": f"search-api unreachable: {exc}"}), 502
     return (resp.text, resp.status_code, {"Content-Type": resp.headers.get("Content-Type", "application/json")})
+
+
+def _read_history() -> list:
+    """Saved queries in file order (oldest first); empty when the file is absent."""
+    try:
+        text = SEARCH_HISTORY_FILE.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return []
+    return [line for line in text.splitlines() if line.strip()]
+
+
+def _write_history(queries: list) -> None:
+    """Rewrite the history file atomically (temp file + rename)."""
+    SEARCH_HISTORY_FILE.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=SEARCH_HISTORY_FILE.parent, prefix=".search-history-")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write("".join(q + "\n" for q in queries))
+    os.chmod(tmp, 0o644)   # mkstemp creates 0600: keep the file readable from the host
+    os.replace(tmp, SEARCH_HISTORY_FILE)
+
+
+@search_bp.route("/api/search-history", methods=["GET", "POST", "DELETE"])
+def search_history():
+    """List (newest first), add (appended if absent) or delete a saved query."""
+    with _history_lock:
+        queries = _read_history()
+        if request.method != "GET":
+            payload = request.get_json(silent=True) or {}
+            query = " ".join(str(payload.get("query", "")).split())
+            if not query:
+                return jsonify({"success": False, "message": "empty query"}), 400
+            if request.method == "POST" and query not in queries:
+                queries.append(query)
+                _write_history(queries)
+            elif request.method == "DELETE" and query in queries:
+                queries = [q for q in queries if q != query]
+                _write_history(queries)
+    return jsonify({"queries": queries[::-1]})

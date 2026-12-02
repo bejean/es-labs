@@ -54,6 +54,7 @@
         .modes strong { font-size: .85rem; color: var(--muted); }
         .modes label { font-size: .9rem; display: inline-flex; align-items: center; gap: .35rem; cursor: pointer; }
         {% include "_search_shared.css.html" %}
+        {% include "_query_history.css.html" %}
         {% include "_rag_shared.css.html" %}
         .results { margin-top: 1rem; display: grid; gap: .75rem; grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); }
         .column {
@@ -114,7 +115,7 @@
     <form class="search-form" id="search-form">
         <div>
             <label for="q">Query</label>
-            <input type="text" id="q" name="q" placeholder="e.g. vector quantization, ES|QL geospatial, RAG…" autofocus>
+            <input type="text" id="q" name="q" autocomplete="off" placeholder="e.g. vector quantization, ES|QL geospatial, RAG…" autofocus>
         </div>
         <div>
             <label for="lang">Language</label>
@@ -288,6 +289,8 @@ function bestSemanticExtract(snippets, query) {
 }
 
 {% include "_search_shared.js.html" %}
+{% include "_query_history.js.html" %}
+initQueryHistory(queryInput);
 
 function renderHits(column, data) {
     const took = column.querySelector(".took");

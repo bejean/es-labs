@@ -1,0 +1,65 @@
+// Saved queries (shared by index.html and compare.html, included inside their <script>).
+// "+" next to the query field saves it (data/search-history.txt via /api/search-history);
+// on focus, a 5-row list proposes the saved queries, newest first, filtered while typing by a
+// case- and accent-insensitive regex. "−" removes a query. Needs escapeHtml (_rag_shared.js.html).
+function initQueryHistory(input) {
+    const wrap = document.createElement("div");
+    wrap.className = "qh-wrap";
+    input.parentNode.insertBefore(wrap, input);
+    wrap.appendChild(input);
+    wrap.insertAdjacentHTML("beforeend",
+        `<button type="button" class="qh-add" title="Mémoriser la requête">+</button><ul class="qh-list" hidden></ul>`);
+    const addBtn = wrap.querySelector(".qh-add");
+    const list = wrap.querySelector(".qh-list");
+    let queries = [];   // newest first, as returned by the server
+    let shown = [];
+
+    const fold = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+    function matcher(typed) {
+        const t = fold(typed.trim());
+        if (!t) return () => true;
+        try {
+            const re = new RegExp(t, "i");
+            return q => re.test(fold(q));
+        } catch (_) {   // not a valid regex (e.g. "c++"): literal match
+            return q => fold(q).includes(t);
+        }
+    }
+    function render() {
+        const match = matcher(input.value);
+        shown = queries.filter(match);
+        list.innerHTML = shown.map((q, i) => `<li data-i="${i}"><span class="qh-text">${escapeHtml(q)}</span>` +
+            `<button type="button" class="qh-del" title="Supprimer de l'historique">−</button></li>`).join("");
+        list.hidden = !shown.length || document.activeElement !== input;
+    }
+    async function call(method, query) {
+        try {
+            const r = await fetch("/api/search-history", method === "GET" ? {} : {
+                method, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query }),
+            });
+            if (r.ok) queries = (await r.json()).queries || [];
+        } catch (_) { /* history is best-effort */ }
+        render();
+    }
+
+    // mousedown + preventDefault keeps the focus in the field while clicking the list or "+".
+    list.addEventListener("mousedown", e => {
+        e.preventDefault();
+        const li = e.target.closest("li");
+        if (!li) return;
+        const q = shown[+li.dataset.i];
+        if (e.target.closest(".qh-del")) { call("DELETE", q); return; }
+        input.value = q;
+        list.hidden = true;
+    });
+    addBtn.addEventListener("mousedown", e => e.preventDefault());
+    addBtn.addEventListener("click", () => {
+        if (input.value.trim()) call("POST", input.value.trim());
+    });
+    input.addEventListener("focus", render);
+    input.addEventListener("input", render);
+    input.addEventListener("blur", () => { list.hidden = true; });
+    input.addEventListener("keydown", e => { if (e.key === "Escape") list.hidden = true; });
+    if (input.form) input.form.addEventListener("submit", () => { list.hidden = true; });
+    call("GET");
+}
