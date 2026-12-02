@@ -251,3 +251,32 @@ identique dans les trois moteurs ; choix retenus dans
       duplication, mais la page Elasticsearch change (RAG par colonne,
       passages sémantiques au lieu des correspondances actuelles, facette
       « Web site » à ajouter).
+
+## Montée Elasticsearch 9.4.1 → 9.5.x (repoussé 2026-12-02)
+
+- **Montée de version maintenant** — *repoussée au début du lot 5
+  (évaluation nDCG)*, en une étape dédiée, pour que toutes les mesures de
+  référence soient prises sur une seule version : 9.4.latest (correctifs
+  seuls) ou 9.5.7 si sa version de Lucene (non vérifiée) rejoint celle
+  d'OpenSearch 3.10 (10.6.0 ; Elasticsearch 9.4.1 : 10.4.0, cf. écarts §7).
+  - Raison : apports 9.5 quasi sans effet sur le périmètre (corpus texte,
+    inférence via TEI, pas d'ES|QL ni d'EIS) ; la montée rendrait caducs les
+    mesures et les lectures de code faites en 9.4.1 dans
+    `docs/etude-comparative-ecarts-moteurs.md` ; pas de nouvel essai de
+    licence pour une version mineure (un par majeure, écarts §18).
+  - Correctifs 9.5.x utiles en principe : #155099 (déjà en 9.4.5, contourné
+    dans `_rerank_search`, écarts §21) ; #161156 (surlignage des champs
+    d'inférence alimentés par `copy_to`, notre cas, mais aucun défaut
+    observé, écarts §23), #162532, #165645 — rétroportage en 9.4.x à
+    vérifier. À vérifier aussi : plafond de retrievers imbriqués (#154814)
+    face à `text_similarity_reranker` ⊃ `rrf`.
+- **Fonctions 9.5 écartées** : champ `semantic` multimodal
+  (jina-embeddings-v5-omni via EIS : inférence hors TEI, contraire à la
+  spec §2.1, corpus sans images) ; mode d'index `vectordb_document` et
+  auto-calibration DiskBBQ (technical preview, Enterprise, pensés pour de
+  gros volumes ; piste d'article éventuelle pour l'écart §6) ; `FUSE` GA
+  (pas d'ES|QL) ; tâche EMBEDDING OpenAI (le `text_embedding` actuel
+  suffit).
+  - Contexte : question « intérêt d'intégrer Elasticsearch 9.5 à ce stade »,
+    à partir d'un résumé des notes de version 9.5.0–9.5.7 (notes 9.5.1,
+    9.5.2 et 9.4.5 non lues).
