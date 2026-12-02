@@ -1,7 +1,7 @@
 # Étude d'architecture — RAG documentaire d'entreprise
 
 > **Cible** : extension conceptuelle du prototype
-> [`themes/semantic_search/`](../themes/semantic_search/) vers un outil
+> [`themes/semantic_search/`](../../themes/semantic_search/) vers un outil
 > RAG "type Claude.ai" sur **documentation interne hétérogène**
 > d'entreprise (docs techniques, projets clients, e-mails, wikis, CRM,
 > Drive), **100 % on-premise**.
@@ -9,7 +9,7 @@
 > n'est modifié par ce livrable. Les évolutions du prototype feront
 > l'objet de plans dédiés.
 > **Référence amont** :
-> [`docs/specs-plan-prototype-blog-search.md`](specs-plan-prototype-blog-search.md).
+> [`docs/specs-plan-prototype-blog-search.md`](../specs-plan-prototype-blog-search.md).
 
 ---
 
@@ -218,7 +218,7 @@ flowchart TD
 ### 5.3 Normalisation
 
 Réutilisation immédiate de
-[`shared/post_process/crawler_post_process.py`](../shared/post_process/crawler_post_process.py)
+[`shared/post_process/crawler_post_process.py`](../../shared/post_process/crawler_post_process.py)
 qui dispose déjà de `parse_french_date` (dates FR
 littérales — leçon retenue du prototype blog, cf. plan, §"Avancement").
 À étendre pour :
@@ -259,15 +259,15 @@ voir §6 (relation parent/child).
 
 | Tâche                | Source du composant                                              | Champ Elasticsearch cible                       |
 |----------------------|------------------------------------------------------------------|--------------------------------------|
-| NER (PER/ORG/LOC)    | [`themes/enrichment/ner/`](../themes/enrichment/ner/)            | `entities.persons`, `.orgs`, `.locs` |
-| Keywords             | [`themes/enrichment/keywords/`](../themes/enrichment/keywords/)  | `keywords`                           |
+| NER (PER/ORG/LOC)    | [`themes/enrichment/ner/`](../../themes/enrichment/ner/)            | `entities.persons`, `.orgs`, `.locs` |
+| Keywords             | [`themes/enrichment/keywords/`](../../themes/enrichment/keywords/)  | `keywords`                           |
 | Détection `doc_type` | Règles fichier/extension/header en v1 + **ML léger** (scikit-learn / fastText) en v2 | `doc_type` (`mail`, `brief`, `spec`, `slides`, `email_reply`, `crm_note`, …) |
 | `client_id` / `project_id` | Extrait des chemins, métadonnées CRM, ou tag manuel ; règle de priorité documentée par source. | `client_id`, `project_id`            |
 
 ### 5.7 Indexation
 
 Réutilisation directe de
-[`shared/indexer/elasticsearch_indexer.py`](../shared/indexer/elasticsearch_indexer.py)
+[`shared/indexer/elasticsearch_indexer.py`](../../shared/indexer/elasticsearch_indexer.py)
 (bulk avec retry/backoff) — déjà éprouvé sur le prototype blog. Les
 embeddings ELSER/E5 restent générés **inline** par `semantic_text` au
 moment de l'indexation (pas de double passe), comme dans le blog.
@@ -408,14 +408,14 @@ Avantages :
 
 | Mode             | Fichier de référence                                                                                  | Conservation |
 |------------------|--------------------------------------------------------------------------------------------------------|--------------|
-| `bm25`           | [`modules/nlp_semantic_search/bm25.py`](../themes/semantic_search/modules/nlp_semantic_search/bm25.py) | ✓            |
+| `bm25`           | [`modules/nlp_semantic_search/bm25.py`](../../themes/semantic_search/modules/nlp_semantic_search/bm25.py) | ✓            |
 | `semantic`       | `semantic.py`                                                                                          | ✓            |
 | `hybrid`         | `hybrid.py` (RRF)                                                                                      | ✓            |
 | `bm25_rerank`    | `bm25_rerank.py` (`text_similarity_reranker`)                                                          | ✓            |
 | `hybrid_rerank`  | `hybrid_rerank.py` (RRF puis reranker)                                                                 | ✓            |
 
 Le pattern factory
-[`NlpSemanticSearchFactory`](../themes/semantic_search/modules/nlp_semantic_search/factory.py)
+[`NlpSemanticSearchFactory`](../../themes/semantic_search/modules/nlp_semantic_search/factory.py)
 est conservé et étendu (ajout des modes ci-dessous via le même
 `registry`).
 
@@ -457,7 +457,7 @@ flowchart TD
 ### 8.1 Pipeline étendu
 
 Évolution de
-[`themes/semantic_search/rest_api/rag.py`](../themes/semantic_search/rest_api/rag.py) :
+[`themes/semantic_search/rest_api/rag.py`](../../themes/semantic_search/rest_api/rag.py) :
 
 ```mermaid
 flowchart TD
@@ -504,7 +504,7 @@ Le mode est sélectionné dans `rag_config.yaml` (`compression.strategy`).
 ### 8.4 Prompt template par cas d'usage
 
 Pattern déjà éprouvé sur le prototype (cf.
-[`themes/semantic_search/rest_api/prompts/`](../themes/semantic_search/rest_api/prompts/)
+[`themes/semantic_search/rest_api/prompts/`](../../themes/semantic_search/rest_api/prompts/)
 et la migration vers `rag_config.yaml`). Exemple `rag_brief.j2` :
 
 ```yaml
@@ -543,7 +543,7 @@ prompts:
 Tous restent **OpenAI-compatibles** (`/v1/chat/completions`), donc
 la signature du client `openai.OpenAI(base_url=..., api_key=...)`
 déjà dans
-[`rag.py`](../themes/semantic_search/rest_api/rag.py) **ne change
+[`rag.py`](../../themes/semantic_search/rest_api/rag.py) **ne change
 pas**. Le sélecteur de modèle UI éprouvé sur le prototype est réutilisé
 tel quel ; le catalogue distant (OpenAI/Gemini/Anthropic) est
 **désactivable** par configuration (gros bouton "production
@@ -670,7 +670,7 @@ tableau comparatif :
 ### 10.1 Évolution depuis l'UI comparateur
 
 L'UI actuelle
-[`themes/semantic_search/web/templates/index.html`](../themes/semantic_search/web/templates/index.html)
+[`themes/semantic_search/web/templates/index.html`](../../themes/semantic_search/web/templates/index.html)
 est un **comparateur** (5 colonnes côte-à-côte, un panneau RAG par
 mode). Pour le RAG d'entreprise, on bascule vers une **UI chat
 classique**, mais on **garde** le comparateur en mode "diagnostic
@@ -823,16 +823,16 @@ JWT à **chaque** requête (pas de cache : les groupes peuvent changer).
 
 | Composant                                                                                                                          | Statut         | Fichier(s) source / cible                                                                                  |
 |------------------------------------------------------------------------------------------------------------------------------------|----------------|-----------------------------------------------------------------------------------------------------------|
-| Factory retrieval `NlpSemanticSearchFactory`                                                                                       | Réutilisable   | [`modules/nlp_semantic_search/factory.py`](../themes/semantic_search/modules/nlp_semantic_search/factory.py) |
-| 5 modes (`bm25`, `semantic`, `hybrid`, `bm25_rerank`, `hybrid_rerank`)                                                             | Réutilisable   | [`modules/nlp_semantic_search/`](../themes/semantic_search/modules/nlp_semantic_search/)                  |
-| Indexer bulk partagé                                                                                                               | Réutilisable   | [`shared/indexer/elasticsearch_indexer.py`](../shared/indexer/elasticsearch_indexer.py)                   |
-| Normalisation dates FR (`parse_french_date`)                                                                                       | Réutilisable   | [`shared/post_process/crawler_post_process.py`](../shared/post_process/crawler_post_process.py)           |
-| Config RAG YAML + `pydantic-settings`                                                                                              | Réutilisable   | [`rest_api/rag_config.py`](../themes/semantic_search/rest_api/rag_config.py) + `resources/rag_config.yaml`|
-| Client OpenAI-compatible avec cache par `base_url`                                                                                 | Réutilisable   | [`rest_api/rag.py`](../themes/semantic_search/rest_api/rag.py) (`_clients`, `_client_for`, `resolve_model`) |
-| UI citations cliquables `[n]`                                                                                                       | Réutilisable   | [`web/templates/index.html`](../themes/semantic_search/web/templates/index.html)                          |
+| Factory retrieval `NlpSemanticSearchFactory`                                                                                       | Réutilisable   | [`modules/nlp_semantic_search/factory.py`](../../themes/semantic_search/modules/nlp_semantic_search/factory.py) |
+| 5 modes (`bm25`, `semantic`, `hybrid`, `bm25_rerank`, `hybrid_rerank`)                                                             | Réutilisable   | [`modules/nlp_semantic_search/`](../../themes/semantic_search/modules/nlp_semantic_search/)                  |
+| Indexer bulk partagé                                                                                                               | Réutilisable   | [`shared/indexer/elasticsearch_indexer.py`](../../shared/indexer/elasticsearch_indexer.py)                   |
+| Normalisation dates FR (`parse_french_date`)                                                                                       | Réutilisable   | [`shared/post_process/crawler_post_process.py`](../../shared/post_process/crawler_post_process.py)           |
+| Config RAG YAML + `pydantic-settings`                                                                                              | Réutilisable   | [`rest_api/rag_config.py`](../../themes/semantic_search/rest_api/rag_config.py) + `resources/rag_config.yaml`|
+| Client OpenAI-compatible avec cache par `base_url`                                                                                 | Réutilisable   | [`rest_api/rag.py`](../../themes/semantic_search/rest_api/rag.py) (`_clients`, `_client_for`, `resolve_model`) |
+| UI citations cliquables `[n]`                                                                                                       | Réutilisable   | [`web/templates/index.html`](../../themes/semantic_search/web/templates/index.html)                          |
 | Sélecteur de modèle LLM (Ollama auto-découverts ∪ catalogue distant)                                                               | Réutilisable   | `rag_config.yaml` + `rag.py` (`list_models`/`resolve_model`)                                              |
 | Mode debug (steps + JSON `_search` + prompts envoyés)                                                                              | Réutilisable   | `search_router.py` + `index.html`                                                                          |
-| NER + Keywords                                                                                                                     | Réutilisable   | [`themes/enrichment/ner/`](../themes/enrichment/ner/), [`themes/enrichment/keywords/`](../themes/enrichment/keywords/) |
+| NER + Keywords                                                                                                                     | Réutilisable   | [`themes/enrichment/ner/`](../../themes/enrichment/ner/), [`themes/enrichment/keywords/`](../../themes/enrichment/keywords/) |
 | Mapping Elasticsearch (`semantic_text` + `rerank_text` + pipeline `rerank-text` `default_pipeline`)                                           | À étendre      | + `acl_principals`, `parent_id`/`chunk_id`, champs spécifiques par famille (mail/CRM/projet)              |
 | Endpoint `/api/rag`                                                                                                                | À étendre      | + routeur cas d'usage, + endpoint `/api/rag/with-attachment`, + JSON structuré pour brief                  |
 | UI                                                                                                                                 | À étendre      | + mode chat plein écran, + upload PJ glisser-déposer, + panneau citations latéral                          |
@@ -912,8 +912,8 @@ plan amont si :
    bonus (§7.3, §8.1, §11.2) sont prêts à rendre (syntaxe Mermaid
    compatible CommonMark + extension Mermaid).
 4. La §14 trace chaque composant à un fichier existant de
-   [`themes/semantic_search/`](../themes/semantic_search/) ou
-   [`themes/enrichment/`](../themes/enrichment/) (liens cliquables).
+   [`themes/semantic_search/`](../../themes/semantic_search/) ou
+   [`themes/enrichment/`](../../themes/enrichment/) (liens cliquables).
 5. La §13 contient **8 solutions** comparées avec **un critère
    discriminant par solution**.
 

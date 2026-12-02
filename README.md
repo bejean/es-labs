@@ -249,7 +249,7 @@ ElasticStack_ia/labs/
 ├── solr/                                # search_proxy : configset search-proxy (Solr 10.1) + model store bge-m3
 ├── elastic-start-local/                 # Standalone Elasticsearch/Kibana stack (kept for reference)
 ├── data/                                # Input / processed data (gitignored)
-├── docs/                                # Architecture references and illustrations (archives/ : obsolete documents)
+├── docs/                                # Architecture references and illustrations (archives/ : obsolete documents ; prospective/ : studies for future projects)
 │
 ├── config.py                            # Centralized Python path wiring for themed modules
 ├── requirements-batch.txt               # Dependencies for batch scripts (NER + Keywords)
