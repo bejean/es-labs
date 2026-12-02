@@ -1,18 +1,30 @@
-# Prototype moteur de recherche — Blog Elastic FR/EN
+# Prototype de recherche Elasticsearch — blog Elastic FR/EN
 
-> **Cible** : Claude Code
-> **Stack** : Elasticsearch **9.4.1** mono-node (tous rôles), modèles ML natifs Elastic.
+> **Rôle** : spec et plan vivant du prototype `themes/semantic_search` : API
+> `search_api` et page `/elasticsearch` (Elasticsearch seul). L'outil
+> multi-moteurs (page `/`, routes `/api/proxy/*`) a sa propre spec :
+> [`specs-search-multi-backend.md`](specs-search-multi-backend.md). Spec
+> d'origine (mai 2026) :
+> [`archives/spec-prototype-blog-search.md`](archives/spec-prototype-blog-search.md).
+> **Stack** : Elasticsearch **9.4.1** mono-nœud (tous rôles) ; modèles natifs
+> (ELSER, e5) sur le nœud ML, modèles externes servis par TEI (bge-m3,
+> bge-reranker-v2-m3).
 
 ## 1. Objectif
 
-Démontrer 4 stratégies de recherche sur un corpus d'articles de blog Elastic bilingue (FR + EN), avec API (et optionnellement UI) permettant la comparaison des stratégies.
+Comparer 5 stratégies de recherche (§3) sur des corpus crawlés bilingues FR/EN
+(blog Elastic, puis presse : franceinfo, RFI), et générer une réponse RAG à
+partir de chaque liste de résultats. Une API et une page de comparaison côte à
+côte.
 
 ## Statut et avancement
 
 > Document vivant : mis à jour après **chaque demande traitée**
 > (cf. règle mémoire projet `feedback-spec-plan-update`).
 >
-> Dernière mise à jour : 2026-07-27 — `feat_external_embedings` (+ **sur-échantillonnage de la fenêtre de reranking** : la fenêtre soumise au cross-encoder est désormais `rerank_window(size) = min(100, max(20, size×3))` (helper module-level dans `bm25_rerank.py`, réutilisé par `hybrid_rerank.py`) au lieu de `max(20, size)` qui s'alignait sur `n` dès `n ≥ 20` et dégradait le reranking en simple réordonnancement ; le sur-échantillonnage ×3 (plancher 20, plafond 100) laisse le reranker **promouvoir** des documents classés sous le top-n par la 1ʳᵉ étape → gain de *recall@n*. Pour `hybrid_rerank`, le pool RRF est ajusté à `max(50, rerank_window(size))` pour rester **≥** la fenêtre du reranker. Le champ court `rerank_text` (~0,3 s/20 docs) garde une fenêtre de 100 loin sous la limite Elasticsearch 30 s. `hybrid` (sans reranker) **inchangé** : sa fenêtre RRF `max(50, size)` relève de la fusion, pas du reranking) (+ **correctif 503 « temperature is deprecated » en RAG + profils de modèle tous backends** : la table glob `local_models` du YAML est généralisée en **`model_profiles`** (s'applique à TOUS les backends, local + distant) et gagne le champ `send_sampling_params: bool = true` ; `rag.py` n'envoie plus `temperature=0` aveuglément — nouveau `_send_sampling_params(model)` (glob 1er-gagnant) gate le paramètre, mis à `false` pour les modèles Anthropic récents (Opus 4.7/4.8, Sonnet 5, Fable 5) qui renvoient HTTP 400 si présent ; var d'env `RAG_LOCAL_MODELS`→`RAG_MODEL_PROFILES`) (+ **correctif collision d'id serveur LLM + listing modèles kind-aware** : le sélecteur RAG dispatche désormais le listing des modèles par `(kind, id)` — un id partagé entre backends locaux (Ollama/vLLM/llama.cpp) ne peut plus masquer la branche llama.cpp ; `.env` ids distincts + défaut env repointé sur llama.cpp `:8080`) (+ **surlignage lexical autoritatif via Elasticsearch `_analyze`, à la demande par document** : dans le bloc « Correspondance sémantique », une **icône loupe** (à droite du titre) **remplace** l'ancien lien `<details>` « Passage complet » ; au clic, **un seul** `POST /api/mark-semantic` pour ce document analyse `[query, *snippets]` avec la chaîne lenient `standard`+`lowercase`+`asciifolding`+`stop`+`stemmer` (+`elision` FR), remappe les offsets globaux → spans de surface, masque l'extrait partiel et affiche le passage complet avec les `<mark>` + **légende** *« termes communs avec la requête surlignés ; aucun surlignage = correspondance purement sémantique »* ; résultat **mis en cache** (repli au re-clic, échec → extrait partiel conservé, jamais de 500). `_analyze` ne consomme **pas de ML** ; endpoint sans `index` (chaîne autonome), proxy Flask `/api/mark-semantic-proxy`, `/api/search` inchangé. **Supersède** la partie « matching lexical JS » du raffinement précédent (`condenseMark`/`deburr`), qui **reste** comme **aperçu partiel** non autoritatif — nuance assumée : `asciifolding` rend le marquage un peu plus tolérant que le scoring d'index) (+ **condensation à l'affichage des passages sémantiques** : extrait court à la phrase avec termes surlignés (`condenseSemantic`, JS pur), repli gracieux sur la tête du chunk si match purement sémantique) (+ **mise en évidence des rapprochements sémantiques** : semantic highlighter natif (`semantic_snippets`) sur les modes sémantiques + **score reranker par hit** (`rerank_score`) pour comprendre/évaluer les résultats) (+ **renommage env `BLOG_INDEX_*` → `CRAWL_INDEX_*`** : follow-up de la rationalisation `blog`→`crawler` traité, retiré d'`OUT_OF_SCOPE.md`) (+ **cible `make crawl-diagnosis`** : vérifie que les endpoints d'inférence requis par les index `CRAWL_INDEX_{EN,FR}` — `semantic_text` déclarés + rerankers des modes — sont disponibles) (+ **sélection explicite de l'index dans l'UI** : `CRAWL_INDEX_*` en tableau JSON de patterns, endpoint `GET /api/indices`, facettes plein-index figées, `size` en liste fermée 10…100) (+ indexation `semantic_text` **BGE-M3** en parallèle d'e5 : endpoint dense `bge-m3` + composants/templates `crawl-semantic-m3-{en,fr}-*` sélectionnés par pattern d'index, e5-multi rebudgétisé 4→2) (+ 3ᵉ moteur LLM `llama.cpp` : profil docker `llamacpp` + 4ᵉ type de serveur découvrable dans le sélecteur RAG) (+ mode debug UI + facettes multi-select + parsing dates FR au post-process + backfill `rerank_text` FR + 5ᵉ mode `hybrid_rerank` + recherche RAG `/api/rag` + stack Ollama dédiée (`ollama/`) + prompt système RAG par défaut externalisé + sélecteur de modèle LLM dans l'UI RAG (Ollama auto-découverts ∪ catalogue distant OpenAI/Gemini/Anthropic, clés côté serveur) + config RAG centralisée dans une ressource YAML (`resources/rag_config.yaml`, chargée via `pydantic-settings`) + **rationalisation des artefacts Elasticsearch `blog` → `crawler` générique**, non commités)
+> Dernière mise à jour : 2026-12-02 — remise au propre des §1 à §8 pour
+> décrire l'état réel (modes, modèles, index, cibles make). L'historique
+> détaillé est dans « Avancement » et dans git.
 >
 > **Priorité des dettes `followups-out-of-scope`** : les items archivés
 > comme « hors périmètre » sont **différés par défaut, non prioritaires** ;
@@ -21,19 +33,25 @@ Démontrer 4 stratégies de recherche sur un corpus d'articles de blog Elastic b
 > `bm25_rerank` FR ci-dessous a été traité en exception car critique.
 
 ### Avancement
+
+> Les entrées datées décrivent l'état à leur date. Depuis : cibles et index
+> `blog-*` renommés en `crawl-*` (2026-06-14, variables `CRAWL_INDEX_*` le
+> 2026-07-02), rerankers passés sur TEI (2026-11-29), Ollama et vLLM retirés au
+> profit de llama.cpp (2026-11-30). L'état courant est décrit aux §2 à §8.
+
 - Mode `bm25` (FR/EN) : **livré** — `themes/semantic_search/modules/nlp_semantic_search/bm25.py` (`multi_match` sur `title^3, meta_description^2, headings^2, body`).
-- Mode `semantic` (EN ELSER / FR E5) : **livré** — `semantic.py` (clause `semantic` sur `body_semantic`, inference auto via `semantic_text`).
-- Mode `hybrid` (RRF) : **livré** — `hybrid.py` (`retriever.rrf` BM25 + semantic, `rank_window_size=50`, `rank_constant=60`).
+- Mode `semantic` : **livré** — `semantic.py` (requête `semantic` sur `body_semantic` ; la requête est vectorisée par l'endpoint du `semantic_text` de l'index : ELSER sur `crawl-semantic-en-*`, e5 sur `crawl-semantic-fr-*`, bge-m3 sur `crawl-semantic-m3-*`).
+- Mode `hybrid` (RRF) : **livré** — `hybrid.py` (`retriever.rrf` BM25 + jambe sémantique, `rank_window_size=max(50, size)`, `rank_constant=60` ; jambe sémantique en `knn` sur les index denses depuis le 2026-11-30, cf. entrée dédiée).
 - Mode `bm25_rerank` EN : **livré** — `bm25_rerank.py` (`text_similarity_reranker`, `inference_id=rerank-en`, `rank_window_size=rerank_window(size)=min(100, max(20, size×3))`). La fenêtre **sur-échantillonne** la taille demandée (facteur ×3, plancher 20, plafond 100) pour que le cross-encoder puisse **promouvoir** des documents que la 1ʳᵉ étape avait classés sous le top-n (gain de *recall@n*, pas seulement de réordonnancement) : `size=10`→30, `20`→60, `50`/`100`→100. Le reranker note le champ court **`rerank_text`** (titre + meta_description), plus le `body` entier → ≈ 0,3 s mesuré pour 20 docs (au lieu de ≈ 6,5 s), une fenêtre de 100 courts documents restant loin sous la limite serveur Elasticsearch de 30 s. La réduction de fenêtre antérieure (50→10) avait déjà fait passer le rerank EN de ≈ 29,7 s à ≈ 6,5 s ; sur texte court, l'argument latence qui imposait de petites fenêtres a disparu.
-- Mode `bm25_rerank` FR : **livré / fonctionnel** — endpoint `rerank-fr` (BAAI/bge-reranker-v2-m3) répond 200 en ≈ 15–17 s (à chaud), sous la limite serveur Elasticsearch de 30 s. **Cause racine identifiée** (mesurée, pas supposée) : le modèle était importé avec `max_sequence_length: 8192` et notait les `body` d'articles entiers (4,7k–26,7k caractères) → ≈ 6–12 s/doc en CPU ; ni `num_threads` ni la réduction de fenêtre seuls ne suffisaient. **Déblocage serveur appliqué** : (1) ré-import Eland avec `--max-model-input-length 512` (troncature `truncate:second` du body à ≈ 512 tokens → ≈ 1,5 s/doc) ; (2) `rerank-fr` recréé à `num_threads=4` (après arrêt du déploiement orphelin `baai__bge-reranker-v2-m3` créé par `--start`, et du défaut inutilisé `.elser-2-elasticsearch`, pour tenir le budget ML 16/16) ; (3) `RERANK_WINDOW` 50→10. **Amélioration ultérieure (2026-05-25)** : le reranker note désormais le champ court **`rerank_text`** (titre + meta_description) au lieu du `body` entier → **mesuré ≈ 0,3 s à chaud** (EN et FR), fenêtre relevée à 20 (depuis 2026-07-27 **sur-échantillonnée** `min(100, max(20, size×3))`, cf. ligne « Mode `bm25_rerank` EN » faisant autorité), plus de risque de timeout serveur et le caveat cold-start ci-dessous s'efface largement (texte court à charger/JIT ; cold-start FR mesuré ≈ 5 s, sous 30 s). **Caveat opérationnel** : `text_similarity_reranker` lit `rerank_text` dans le `_source` et **écarte des résultats les documents qui n'ont pas ce champ**. Depuis 2026-05-25 ce champ est **dérivé d'office à l'index** par le pipeline `rerank-text` (`index.default_pipeline`), donc tout **nouvel** index `*-blog-{en,fr}` est complet sans intervention. Le caveat ne vaut plus que pour un corpus **indexé avant** ce câblage : les index actuels (sans `default_pipeline`) restent incomplets tant que `make blog-setup-rerank-text` (backfill) n'a pas peuplé l'intégralité du champ. Caveat historique : la **toute première** inférence après (re)déploiement (chargement/JIT du modèle) dépassait 30 s et échouait une fois ; les requêtes suivantes passent (cf. [[rerank-fr-client-timeout]]).
+- Mode `bm25_rerank` FR : **livré / fonctionnel** — *historique : rerank sur le nœud ML jusqu'au 2026-11-29, puis sur TEI (entrée suivante)* — endpoint `rerank-fr` (BAAI/bge-reranker-v2-m3) répond 200 en ≈ 15–17 s (à chaud), sous la limite serveur Elasticsearch de 30 s. **Cause racine identifiée** (mesurée, pas supposée) : le modèle était importé avec `max_sequence_length: 8192` et notait les `body` d'articles entiers (4,7k–26,7k caractères) → ≈ 6–12 s/doc en CPU ; ni `num_threads` ni la réduction de fenêtre seuls ne suffisaient. **Déblocage serveur appliqué** : (1) ré-import Eland avec `--max-model-input-length 512` (troncature `truncate:second` du body à ≈ 512 tokens → ≈ 1,5 s/doc) ; (2) `rerank-fr` recréé à `num_threads=4` (après arrêt du déploiement orphelin `baai__bge-reranker-v2-m3` créé par `--start`, et du défaut inutilisé `.elser-2-elasticsearch`, pour tenir le budget ML 16/16) ; (3) `RERANK_WINDOW` 50→10. **Amélioration ultérieure (2026-05-25)** : le reranker note désormais le champ court **`rerank_text`** (titre + meta_description) au lieu du `body` entier → **mesuré ≈ 0,3 s à chaud** (EN et FR), fenêtre relevée à 20 (depuis 2026-07-27 **sur-échantillonnée** `min(100, max(20, size×3))`, cf. ligne « Mode `bm25_rerank` EN » faisant autorité), plus de risque de timeout serveur et le caveat cold-start ci-dessous s'efface largement (texte court à charger/JIT ; cold-start FR mesuré ≈ 5 s, sous 30 s). **Caveat opérationnel** : `text_similarity_reranker` lit `rerank_text` dans le `_source` et **écarte des résultats les documents qui n'ont pas ce champ**. Depuis 2026-05-25 ce champ est **dérivé d'office à l'index** par le pipeline `rerank-text` (`index.default_pipeline`), donc tout **nouvel** index `*-blog-{en,fr}` est complet sans intervention. Le caveat ne vaut plus que pour un corpus **indexé avant** ce câblage : les index actuels (sans `default_pipeline`) restent incomplets tant que `make blog-setup-rerank-text` (backfill) n'a pas peuplé l'intégralité du champ. Caveat historique : la **toute première** inférence après (re)déploiement (chargement/JIT du modèle) dépassait 30 s et échouait une fois ; les requêtes suivantes passent (cf. [[rerank-fr-client-timeout]]).
 - Rerankers Elasticsearch sur TEI (2026-11-29) : **livré** — `rerank-fr` **et** `rerank-en` sont des endpoints externes `hugging_face` → `tei-rerank` (`infer-host:8091`, `BAAI/bge-reranker-v2-m3`, GPU laumou), cible `make crawl-setup-rerank` (remplace `crawl-setup-rerank-fr` ; `rerank-en` sort de `crawl-setup-semantic`). Le nœud ML d'Elasticsearch, CPU seulement, mettait ≈10 s pour une fenêtre de 30 ; TEI ≈100 ms, top 10 identique. L'EN passe de `.rerank-v1` à bge-reranker-v2-m3 (même modèle que OS/Solr). Les déploiements ML `.rerank-v1` et `baai__bge-reranker-v2-m3` sont arrêtés (budget ML libéré) ; le modèle Eland reste importé. Détail : `docs/search-proxy-ecarts-moteurs.md` §12. Les timings FR ci-dessus (15–17 s, ≈3 s) sont historiques.
 - **Stack IA réduite à llama.cpp** (2026-11-30) : **livré (code + stack)** — ollama et vLLM retirés de la stack (`ollama/` renommé `llamacpp/`, profil unique `llamacpp` avec tei-embed / tei-rerank / Open WebUI) et du RAG : `rag.py` ne gère plus que les serveurs llama.cpp (`LLAMACPP_SERVERS`, ou à défaut un serveur « Défaut (env) » dérivé de `LLM_BASE_URL`) et les API distantes ; `OLLAMA_SERVERS`, `VLLM_SERVERS` et le dimensionnement `num_ctx` disparaissent. Les entrées antérieures qui citent Ollama/vLLM décrivent l'état d'alors. Détail : `llamacpp/README.md`, journal (`docs/journal-etude-comparative.md`, 2026-11-30).
 - Jambe sémantique des retrievers parents (2026-11-30, lot 7 de `search_proxy`) : **livré** — `semantic_rerank`, `hybrid`, `hybrid_rerank` passent de la requête `semantic` à `knn` (`k` explicite = fenêtre de rerank ou RRF, filtres dans `knn.filter`) via `BaseSemanticSearch._semantic_leg` ; la requête `semantic` limitait le kNN au `size` de la requête (reranker et RRF privés de candidats). Sparse (ELSER) : `semantic` conservée. Aussi : clé de filtre `section` (`url_path_dir1`), paramètre `window` des retrievers de rerank, réponse vide au lieu du 400 Elasticsearch « [rank] requires [size] greater than [0] », rendu des facettes et du debug partagé avec `/compare` (`_search_shared.*.html`). Détail : `docs/search-proxy-ecarts-moteurs.md` §20-21.
-- Infra : **livré** — `docker-compose.yml` services `search_api` (FastAPI, 8001) + `search_ui` (Flask proxy, 5001) ; index templates `blog-en`/`blog-fr` (`elasticsearch/index-templates/`) + composants (`elasticsearch/components/blog-*`) ; 4 endpoints d'inférence (`elasticsearch/inference-endpoints/{elser-en,e5-multi,rerank-en,rerank-fr}.json`) installés via `make blog-setup` (`elasticsearch/scripts/setup-blog-stack.sh`), déployés à `num_threads=4` chacun (budget ML 16/16, après arrêt du défaut inutilisé `.elser-2-elasticsearch` et de l'orphelin `baai__bge-reranker-v2-m3`) ; le reranker FR est ré-importé via le service `eland` avec `--max-model-input-length 512 --clear-previous` (plus de `--start`, qui créait un déploiement orphelin) ; cibles `blog-setup-templates`, `blog-setup-rerank-fr`, `blog-setup-inference`, `blog-status`, `blog-reset`, `blog-reset-inference`. Le pipeline `rerank-text` est posé par l'**étape 4** du même script (`PUT _ingest/pipeline/rerank-text`), donc `make blog-setup-templates` est la commande **canonique** qui installe d'un coup le composant `blog-settings` (câblage `default_pipeline`) **et** le pipeline. Exécutée et vérifiée sur le cluster au 2026-05-25 : pipeline présent + `default_pipeline == "rerank-text"` résolu dans le template `*-blog-en` (`POST _index_template/_simulate_index/x-blog-en`).
+- Infra : **livré** — `docker-compose.yml` : services `search_api` (FastAPI, 8001) et `search_ui` (Flask, 5001). Côté Elasticsearch : templates et composants `crawl-*` (§5), endpoints d'inférence `elasticsearch/inference-endpoints/` (§4) et pipeline `rerank-text`, installés par `make crawl-setup-semantic`, `make crawl-setup-rerank` et `make crawl-setup-bge-m3` ; contrôle par `make crawl-status` et `make crawl-diagnosis`. Détail : `elasticsearch/README.md`. Les cibles et artefacts `blog-*` d'origine ont été remplacés le 2026-06-14 (entrée « Rationalisation »).
 - Dates FR au post-process (2026-05-26) : **livré** — `shared/post_process/crawler_post_process.py` normalise désormais les dates littérales **françaises** (`"14 mars 2025"`, `"14 août 2024"`, `"1er janvier 2025"`) en `YYYY-MM-DD`. Cause racine : `%B` (strptime) est *locale-dépendant* et le conteneur `python:3.12-slim` tourne en locale C → seuls les mois **anglais** étaient reconnus, les dates FR retombaient à `null`. Fix **stdlib pur, sans locale ni modif Docker** : table `FRENCH_MONTHS` (variantes accentuées + ASCII) + helper `parse_french_date` (regex `\w` Unicode, ordinal `1er`, validation via `datetime(...)`), branché en **fallback** (Step 3) après les chemins numériques/anglais → aucune régression (vérifié : `14 mars 2025→2025-03-14`, `06 August 2024→2024-08-06`, `2023-02-01`, `01/02/2023` inchangés). Impacte la qualité de la facette **histogramme par années** sur le corpus FR.
-- Indexation : **livré** — indexation directe par langue via `make index INPUT=<dir> INDEX=blog-{en|fr}` (pas de pipeline d'embedding/langue — `semantic_text` inline ; un pipeline minimal `rerank-text` en `default_pipeline` dérive `rerank_text` à l'index, cf. §5) ; sanity-check `themes/semantic_search/scripts/normalize_blog_input.py`.
-- API : **livré** — `themes/semantic_search/rest_api/rest_api.py` (`POST /api/search`, `/api/health`) + `search_router.py` (dispatch via `NlpSemanticSearchFactory`, détection langue `auto` via `lang_ident_model_1` en mode legacy `_ml/trained_models/.../_infer`). Client Elasticsearch construit avec `request_timeout=60` (`_build_es_client()`) — lève le plafond client de 10 s (nécessaire mais pas suffisant seul pour le rerank). Les 8 combos (`bm25`/`semantic`/`hybrid`/`bm25_rerank` × EN/FR) répondent 200 avec hits ; modes rapides < 500 ms, rerank EN ≈ 6,5 s, rerank FR ≈ 15–17 s (cf. [[rerank-fr-client-timeout]]).
-- UI : **livré** — `themes/semantic_search/web/search_bp.py` (Flask blueprint proxy `/api/search-proxy` + `/api/facets-proxy` → FastAPI) + template `web/templates/index.html` (comparaison de modes côte-à-côte).
+- Indexation : **livré** — `make index INPUT=<dir> INDEX=<index>` dans un index `crawl-semantic-{en,fr}-<source>` ou `crawl-semantic-m3-{en,fr}-<source>` (§5) : embeddings calculés à l'indexation par `semantic_text`, `rerank_text` dérivé par le `default_pipeline` `rerank-text` ; contrôle des fichiers d'entrée : `themes/semantic_search/scripts/normalize_blog_input.py`.
+- API : **livré** — `themes/semantic_search/rest_api/rest_api.py` + `search_router.py` (dispatch via `NlpSemanticSearchFactory`) : `POST /api/search`, `/api/facets`, `/api/rag`, `/api/mark-semantic`, `GET /api/indices`, `/api/rag/default-prompt`, `/api/rag/servers`, `/api/rag/models`, `/api/health` ; plus les routes `/api/proxy/*` de l'outil multi-moteurs (`proxy_router.py`). Détection de langue `auto` par `lang_ident_model_1` (appel legacy `_ml/trained_models/.../_infer`). Client Elasticsearch à `request_timeout=60`. Contrat : `rest_api/API_DOCUMENTATION.md`.
+- UI : **livré** — `themes/semantic_search/web/search_bp.py` (Flask, proxys vers `search_api`) ; page `/elasticsearch` (`web/templates/index.html` : 5 modes côte à côte, facettes, debug, RAG par colonne). La page de comparaison multi-moteurs `/` (`compare.html`) partage avec elle les blocs `_rag_*`, `_search_shared.*` et `_query_history.*`.
 - Historique des requêtes (2026-12-02) : **livré** — bouton « + » à droite du champ de requête et suggestions filtrables au focus, communs à `/elasticsearch` et à la page de comparaison `/`, fichier `data/search-history.txt`. Référence : `docs/specs-search-multi-backend.md` §4.10.
 - Facettes UI (2026-05-26) : **livré** — l'ancien panneau « Optional filters » (4 inputs saisie libre) est remplacé par une navigation à **facettes multi-select** : `author` et `url_host` = cases à cocher avec compteurs (aggregations `terms`), `publication_date` = **histogramme par années** (barres cliquables, `date_histogram` `calendar_interval=year`). Le contrat `SearchFilters` change (multi-valeurs) : `author: List[str]`, `url_host: List[str]`, `years: List[int]` (remplace `publication_date_from/to`). `_build_filters` réécrit en `terms` + plage OR par années, factorisé via `_filter_clauses_by_facet` (réutilisé pour exclure une facette donnée). Nouvel endpoint **`POST /api/facets`** (`search_router.py` + `facets.py`) **query-scoped** : compteurs calculés sur le `multi_match` lexical de la requête, indépendamment du mode ; **multi-select faceté correct** (l'agg de chaque facette applique les filtres des AUTRES facettes mais pas le sien). Déclenchement **manuel** : cocher/cliquer met à jour la sélection, c'est **Search** qui relance les 4 modes ET recalcule les facettes (`runFacets` en parallèle des appels modes dans le `Promise.all`). Les valeurs sélectionnées absentes des buckets (count 0) restent épinglées/cochées. Aucune réindexation (champs déjà mappés `keyword`/`date`).
 - Mode **debug** UI (2026-05-26) : **livré** — case 🔧 debug (off par défaut) qui passe `debug=true` au backend (`SearchRequest.debug`). Le router peuple `SearchResponse.debug` (`{lang, index, steps[]}`) ; chaque retriever construit `self.debug_steps` via `BaseSemanticSearch._make_step` (label, body `_search` exact, `es_took_ms`, total, top 10 hits). Décomposition **réelle** des pipelines multi-étapes, gated `debug=true` (aucun appel Elasticsearch en plus sinon) : `bm25`/`semantic` = 1 step `final` (réutilise la réponse) ; `bm25_rerank` = BM25 isolé (top `rerank_window(size)`) + rerank `final` (+1 requête) ; `hybrid` = BM25 isolé + semantic isolé + RRF `final` (+2 requêtes) ; `lang=auto` ajoute un 1er step `Language detection`. Front : `<details class="debug">` sous chaque colonne (étapes, JSON des requêtes échappé via `escapeHtml`, top hits des sous-requêtes pour comparer les classements). Vérifié API+UI au 2026-05-26 (4 modes EN, `bm25_rerank` FR → `inference_id=rerank-fr`, `auto`, `debug=false` → `debug=null`).
@@ -58,20 +76,20 @@ Démontrer 4 stratégies de recherche sur un corpus d'articles de blog Elastic b
 - Mode `semantic_rerank` et page `/compare` (2026-11-29, `feat_multi_engine`) : **livré** — retriever `semantic_rerank.py` (`text_similarity_reranker` autour de la requête `semantic`, même `rerank_text` / `rerank_window(size)`) enregistré dans la factory, utilisé par l'adaptateur Elasticsearch de `search_proxy` ; le `Mode` de `/api/search` ne l'expose pas (page `/` inchangée : 5 modes). Options et rendu RAG de `index.html` extraits dans des partials partagés avec la page multi-moteurs `/compare` (`_rag_options.html`, `_rag_shared.css.html`, `_rag_shared.js.html`), rendu de la page `/` identique ; lien vers `/compare` dans l'en-tête. Détails : `docs/specs-search-multi-backend.md` §4.3.
 
 ### Reste à faire
-- ~~**`default_pipeline` absent des index live**~~ → **RÉSOLU (2026-05-26)**. Constat : au 2026-05-26 NI `elastic-search-labs-blog-en` NI `-fr` n'avaient `index.default_pipeline=rerank-text` (le composant `blog-settings` n'avait jamais été appliqué aux index existants), donc la dérivation auto de `rerank_text` à l'ingest n'était PAS effective et toute ré-indexation re-cassait `bm25_rerank`. **Fix appliqué** : `PUT <index>/_settings {"index.default_pipeline":"rerank-text"}` sur les deux index (HTTP 200, vérifié). Désormais une ré-indexation dérive `rerank_text` automatiquement, même si `make index` ne passe pas `--pipeline`. Reste cosmétique : ce câblage vit en runtime sur les index ; pour qu'un index **recréé** l'hérite, il faut que `blog-settings` (composant) le porte effectivement.
-- ~~Backfill `rerank_text` sur le corpus ACTUEL~~ → **FAIT (2026-05-26)**. EN était déjà complet (422/422). **FR backfillé** ce jour : `_update_by_query?conflicts=proceed&pipeline=rerank-text` sur `elastic-search-labs-blog-fr` → **122/122 docs** mis à jour, 0 échec, **1,88 s** (le coût `_update_by_query` redouté valait pour l'EN/ELSER ; en FR/e5 sur 122 docs réels — pas 1291, qui est le compte Lucene chunks inclus — c'est négligeable). **Cause du bug corrigé** : `bm25_rerank` FR renvoyait 0 résultat car le `text_similarity_reranker` (champ `rerank_text`) **écarte les docs sans ce champ** et le FR était à 0/122. Vérifié post-fix : stage 2 renvoie des hits pertinents (total 107 sur « recherche vectorielle »). Endpoint `rerank-fr` lui-même OK (testé : 2.92 vs -11.03). Cf. [[rerank-fr-client-timeout]], [[followups-out-of-scope]] §8.
-- Lisser le **cold-start** du reranker FR : la première inférence après (re)déploiement de `rerank-fr` dépasse 30 s (chargement/JIT du modèle) et échoue une fois avant que les requêtes ne passent. Piste : requête de préchauffage (warmup) à la fin de `make blog-setup-rerank-fr`. Caveat documenté, non bloquant. Cf. [[rerank-fr-client-timeout]].
-- Migrer `_detect_lang` vers l'Inference API moderne (`POST /_inference/text_classification/lang-ident`) au lieu de l'appel legacy `_ml/trained_models/lang_ident_model_1/_infer` ; brancher `lang-ident.json` dans `setup-blog-stack.sh` (cf. [[followups-out-of-scope]] §3).
-- Évaluation quantitative (nDCG, recall) avec un set de jugements — déclaré hors v1 dans §10, à reclasser quand jugé prioritaire.
+- Migrer `_detect_lang` vers l'Inference API moderne (`POST /_inference/text_classification/lang-ident`) au lieu de l'appel legacy `_ml/trained_models/lang_ident_model_1/_infer`. `elasticsearch/inference-endpoints/lang-ident.json` existe mais n'est installé par aucun script : le brancher dans `setup-semantic-stack.sh`. Différé (cf. [[followups-out-of-scope]] §3).
+- Évaluation quantitative (nDCG, rappel) : traitée par l'outil multi-moteurs, lot 5 ([`specs-search-multi-backend.md`](specs-search-multi-backend.md) §4.6).
 
 ### Prochaine étape
-- Migrer `_detect_lang` vers l'Inference API moderne (`POST /_inference/text_classification/lang-ident`) ; brancher `lang-ident.json` dans `setup-blog-stack.sh` (cf. [[followups-out-of-scope]] §3).
+- Aucune sur le prototype seul : les travaux en cours portent sur l'outil multi-moteurs (lots 5 et 8, [`specs-search-multi-backend.md`](specs-search-multi-backend.md) §4.6 et §4.7).
 
 ## 2. Données
 
 ### Source
 
-Articles de blog Elastic au format JSON (crawl existant). Exemple de document :
+Sortie JSON du crawler (`crawler/`), post-traitée par `make crawl-post-process`
+(`shared/post_process/crawler_post_process.py`, qui normalise notamment les
+dates, françaises comprises). Corpus indexés au 2026-12-02 : blog Elastic FR,
+franceinfo FR, RFI EN (index au §5). Exemple de document :
 
 ```json
 {
@@ -92,194 +110,219 @@ Articles de blog Elastic au format JSON (crawl existant). Exemple de document :
 
 ### Champs utilisés
 
-- **Recherche full-text** : `title`, `body`, `meta_description`, `headings`
-- **Recherche sémantique** : `body` (chunking automatique par `semantic_text`)
-- **Métadonnées (filtres + affichage)** : `url`, `url_host`, `publication_date`, `author`
-- **Ignorés** : `links`, `url_port`, `url_scheme`, `url_path_dir*`, `last_crawled_at`
+- **Recherche plein texte** : `title`, `meta_description`, `headings`, `body`
+- **Recherche sémantique** : `body`, copié dans `body_semantic` (`semantic_text`, découpage automatique)
+- **Rerank** : `rerank_text` (`title` + `". "` + `meta_description`, dérivé à l'indexation)
+- **Métadonnées (filtres et affichage)** : `url`, `url_host`, `publication_date`, `author` ; `url_path_dir1` sert au filtre `section` de l'outil multi-moteurs
+- **Non utilisés par la recherche** : `links`, `url_port`, `url_scheme`, autres `url_path_dir*`, `last_crawled_at`
 
 ### Langue
 
-Chaque répertoire source ne contient que des documents d'une seule langue et
-l'index cible est déjà typé par langue. L'indexation se fait donc **directement**
-dans `blog-en` ou `blog-fr` (`make index INPUT=<dir> INDEX=blog-{en|fr}`), **sans
-détection de langue à l'ingest**. Le modèle natif Elasticsearch `lang_ident_model_1` n'est
-utilisé qu'à la **requête** pour router la recherche (voir §6 de l'API).
+Chaque source ne contient qu'une langue et l'index cible porte la langue dans
+son nom (`-en-` / `-fr-`). L'indexation se fait donc **directement** dans
+l'index de la langue, **sans détection de langue à l'indexation**. À la
+requête, l'UI fixe la langue et l'index ; `lang=auto` (API directe seulement)
+appelle `lang_ident_model_1`.
 
-## 3. Fonctionnalités — 4 modes de recherche
+## 3. Fonctionnalités — 5 modes de recherche
 
-| Mode            | Description                                          | Couvert FR | Couvert EN |
-|-----------------|------------------------------------------------------|------------|------------|
-| `bm25`          | Lexical pur, multi_match sur title/body/headings     | ✓          | ✓          |
-| `bm25_rerank`   | BM25 puis rerank cross-encoder                       | ✓ (voir §6)| ✓          |
-| `semantic`      | Sémantique seule via `semantic_text`                 | ✓ (E5)     | ✓ (ELSER)  |
-| `hybrid`        | RRF : BM25 + semantic                                | ✓          | ✓          |
+Tous les modes sont disponibles en FR et en EN.
 
-### API attendue
+| Mode            | Description |
+|-----------------|-------------|
+| `bm25`          | Lexical : `multi_match` sur `title^3`, `meta_description^2`, `headings^2`, `body` |
+| `bm25_rerank`   | BM25 puis cross-encoder sur `rerank_text`, fenêtre `rerank_window(size) = min(100, max(20, 3 × size))` |
+| `semantic`      | Requête `semantic` sur `body_semantic` |
+| `hybrid`        | RRF : BM25 + jambe sémantique, fenêtre `max(50, size)`, `rank_constant=60` |
+| `hybrid_rerank` | RRF puis cross-encoder sur `rerank_text`, pool RRF `max(50, fenêtre de rerank)` |
 
-Entrée : `query`, `lang` (auto/en/fr), `mode`, `size`, `filters` (facultatif : `author`, `publication_date` range, `url_host`).
+Sur les index denses (e5, bge-m3), la jambe sémantique des modes `hybrid` et
+`hybrid_rerank` est une requête `knn` à `k` explicite, pour fournir toute la
+fenêtre de candidats (écarts §20). Le factory contient aussi `semantic_rerank`
+(sémantique puis cross-encoder) et le choix du texte reranké (`title_meta`,
+`firstp`, `maxp`), utilisés seulement par l'outil multi-moteurs
+([`specs-search-multi-backend.md`](specs-search-multi-backend.md) §4.8) ; la
+page `/elasticsearch` reste sur `rerank_text`.
 
-Sortie : liste de hits `{id, title, url, snippet, score, publication_date, author}`.
+### API
 
-## 4. Choix techniques retenus (modèles 100% natifs Elastic)
+Entrée de `POST /api/search` : `query`, `lang` (`auto`/`en`/`fr`), `mode`,
+`size`, `index` (doit correspondre à un pattern de `CRAWL_INDEX_{EN,FR}`, sinon
+400), `filters` (facultatif : `author`, `url_host`, `years`), `debug`.
+
+Sortie : hits `{id, title, url, snippet, score, publication_date, author,
+semantic_snippets, rerank_score}`, plus `debug` si demandé.
+
+Contrat complet, avec `/api/facets`, `/api/rag` et `/api/indices` :
+[`themes/semantic_search/rest_api/API_DOCUMENTATION.md`](../themes/semantic_search/rest_api/API_DOCUMENTATION.md).
+
+## 4. Choix techniques retenus
 
 ### Modèles
 
-- **EN sémantique** : ELSER v2 — sparse embeddings
-- **FR sémantique** : multilingual-E5-small (`.multilingual-e5-small`) — dense embeddings
-- **EN rerank** : Elastic Rerank (`.rerank-v1`)
-- **FR rerank** : voir §6 (limitation)
-- **Détection langue (à la requête uniquement)** : `lang_ident_model_1`
+| Usage | Modèle | Endpoint | Hébergement |
+|---|---|---|---|
+| Sémantique EN (`crawl-semantic-en-*`) | ELSER v2 (sparse) | `elser-en` | nœud ML d'Elasticsearch |
+| Sémantique FR (`crawl-semantic-fr-*`) | multilingual-E5-small (dense, 384) | `e5-multi` | nœud ML d'Elasticsearch |
+| Sémantique EN et FR (`crawl-semantic-m3-*`) | BAAI/bge-m3 (dense, 1024) | `bge-m3` (service `openai`) | TEI `tei-embed`, `infer-host:8090` |
+| Rerank EN et FR | BAAI/bge-reranker-v2-m3 | `rerank-en`, `rerank-fr` (service `hugging_face`) | TEI `tei-rerank`, `infer-host:8091` |
+| Détection de langue (requête) | `lang_ident_model_1` | appel legacy `_infer` | nœud ML d'Elasticsearch |
 
-### Inference endpoints à créer
+Le prototype visait au départ des modèles 100 % natifs Elastic (ELSER, e5,
+Elastic Rerank). Deux modèles sont sortis du cluster : un reranker multilingue
+était nécessaire pour le français (§6), et le nœud ML d'Elasticsearch, sans
+GPU, mettait ≈ 10 s à reranker une fenêtre de 30 contre ≈ 100 ms sur TEI
+([écarts §12](search-proxy-ecarts-moteurs.md#12-rerank--latence-delasticsearch)).
+bge-m3 est aussi le modèle commun aux trois moteurs de l'outil multi-moteurs.
 
-```
-PUT _inference/sparse_embedding/elser-en
-PUT _inference/text_embedding/e5-multi          (model .multilingual-e5-small)
-PUT _inference/rerank/rerank-en                 (model .rerank-v1)
-```
+### Endpoints d'inférence
 
-Tous avec `num_allocations: 1`, `num_threads: 2` (mono-node dev multi-cœur). Pour modifier ces valeurs, éditer les JSON dans `elasticsearch/inference-endpoints/`. `make blog-setup-templates` détecte les endpoints existants et appelle `_update` ; un bump de `num_threads` peut nécessiter `make blog-reset-inference` puis re-setup (limitation de l'API `_update`).
+Définis dans `elasticsearch/inference-endpoints/` et installés par :
 
-> Note Elasticsearch 9.4 : les modèles ELSER, E5 multilingue et Elastic Rerank sont fournis nativement et téléchargés à la demande lors du `PUT _inference/...`. Aucune importation Eland nécessaire.
+- `make crawl-setup-semantic` : `elser-en`, `e5-multi` (`num_allocations: 1`, `num_threads: 2`) ;
+- `make crawl-setup-rerank` : `rerank-en`, `rerank-fr` ;
+- `make crawl-setup-bge-m3` : `bge-m3`, puis les templates `crawl-*-semantic-m3`.
+
+`num_threads` ne se modifie pas en place (`_inference/_update`) : passer par
+`make crawl-reset-inference` puis refaire le setup. `make crawl-diagnosis`
+vérifie que les endpoints requis par les index de `CRAWL_INDEX_{EN,FR}`
+existent.
 
 ## 5. Architecture indices
 
-### `blog-en`
+| Pattern d'index | Template | `body_semantic` | Analyseur |
+|---|---|---|---|
+| `crawl-semantic-en-*` | `crawl-en-semantic-template` | `elser-en` | `english` |
+| `crawl-semantic-fr-*` | `crawl-fr-semantic-template` | `e5-multi` | `french` |
+| `crawl-semantic-m3-en-*` | `crawl-en-semantic-m3-template` | `bge-m3` (`bbq_hnsw`) | `english` |
+| `crawl-semantic-m3-fr-*` | `crawl-fr-semantic-m3-template` | `bge-m3` (`bbq_hnsw`) | `french` |
 
-- `title` : `text`, analyzer `english`, sous-champ `.kw` keyword
-- `body` : `text`, analyzer `english`, `copy_to: body_semantic`
-- `body_semantic` : `semantic_text`, `inference_id: elser-en`
-- `rerank_text` : `text`, analyzer `english` (FR : `french`) — dérivé de `title` + `". "` + `meta_description`, **dérivé à l'index via le pipeline `rerank-text`** (`index.default_pipeline`, cf. §5 « Indexation ») ; la cible `make blog-setup-rerank-text` = **backfill des index antérieurs** (sans `default_pipeline`). Utilisé par `bm25_rerank`. Pas de `copy_to` : le `text_similarity_reranker` lit le texte à reranker depuis le `_source`, où un champ alimenté par `copy_to` n'est pas stocké.
-- `meta_description` : `text`, analyzer `english`
-- `headings` : `text`, analyzer `english`
+Les templates assemblent les composants `crawler-settings`,
+`crawler-mappings-{en,fr}` et `crawler-mappings-semantic[-m3]-{en,fr}`, et
+posent `index.default_pipeline=rerank-text`. Les patterns `crawl-{en,fr}-*`
+(minimal) et `crawl-ner-{en,fr}-*` existent aussi, hors recherche sémantique
+(`elasticsearch/README.md`). Index présents au 2026-12-02 :
+`crawl-semantic-m3-fr-elastic-blog-fr`, `crawl-semantic-fr-franceinfo-fr`,
+`crawl-semantic-m3-fr-franceinfo-fr-2026-11`, `crawl-semantic-m3-en-rfi-en-2026-11`.
+
+### Champs
+
+- `title` : `text` (analyseur de la langue), sous-champ `.kw` keyword
+- `body` : `text`, `copy_to: body_semantic`
+- `body_semantic` : `semantic_text` (endpoint selon le pattern, tableau ci-dessus)
+- `rerank_text` : `text` — `title` + `". "` + `meta_description`, dérivé par le pipeline `rerank-text`. Pas de `copy_to` : le `text_similarity_reranker` lit le texte dans le `_source`, où un champ alimenté par `copy_to` n'est pas stocké.
+- `meta_description`, `headings` : `text`
 - `url`, `url_host` : `keyword`
 - `publication_date` : `date`
 - `author` : `keyword` (multi-valeur)
 - `last_crawled_at` : `date`
 
-### `blog-fr`
+Les index du corpus de référence de l'outil multi-moteurs ont en plus
+`rerank_firstp` (texte reranké FirstP), ajouté par l'ingestion de
+`search_proxy` ([`specs-search-multi-backend.md`](specs-search-multi-backend.md) §4.8).
 
-Identique mais analyzer `french` et `inference_id: e5-multi`.
+### Indexation
 
-### Indexation directe par langue
+`make index INPUT=<dir> INDEX=<index>` indexe un corpus mono-langue dans
+l'index choisi.
 
-Chaque corpus mono-langue est indexé directement dans `blog-en` ou `blog-fr`
-via `make index INPUT=<dir> INDEX=blog-{en|fr}`. Pas de pipeline d'ingest **pour
-les embeddings ou la détection de langue** (l'inférence est gérée inline par
-`semantic_text`) ; un seul **pipeline minimal `rerank-text`**, câblé en
-`index.default_pipeline` (composant `blog-settings`, partagé EN+FR), dérive
-`rerank_text` à l'index — coût d'inférence nul (texte simple).
-
-- Les embeddings (ELSER / E5) sont générés automatiquement par le champ
-  `body_semantic` (`semantic_text`) au moment de l'indexation.
-- Les champs d'échafaudage du crawler (`links`, `url_port`, `url_scheme`,
-  `url_path_dir*`, …) ne sont pas indexés grâce à `"dynamic": false` dans le
-  mapping commun ; ils restent disponibles dans `_source`.
-- Le champ `rerank_text` (consommé par `bm25_rerank`) est **dérivé à l'index**
-  par le pipeline `rerank-text` (`default_pipeline` : `title` + `". "` +
-  `meta_description`, processor `script` Painless en contexte ingest). Un
-  `make index` le peuple donc **en une seule passe**, sans 2ᵉ inférence et sans
-  étape post-index oubliable. Ordre : `make blog-setup` (installe le pipeline
-  **avant** tout index) → `make index …`. Le `default_pipeline` ne s'applique
-  qu'aux index **créés après** la mise à jour du template ; pour rétro-remplir
-  un corpus déjà indexé, lancer **`make blog-setup-rerank-text`** (PUT `_mapping`
-  + `_update_by_query?pipeline=rerank-text` — re-déclenche l'inférence
-  `semantic_text`, réservé au one-shot).
+- Les embeddings sont calculés par `body_semantic` (`semantic_text`) à
+  l'indexation ; pas de pipeline d'embedding ni de détection de langue.
+- Le pipeline `rerank-text` (processor `script`, sans inférence) dérive
+  `rerank_text` en une seule passe. Ordre : `make crawl-setup-semantic` (et
+  `make crawl-setup-bge-m3` pour les index m3) **avant** `make index`.
+- Pour un index créé avant ce câblage : `make crawl-backfill-rerank-text`
+  (`_update_by_query`, qui relance l'inférence `semantic_text` : à réserver
+  à un rattrapage ponctuel).
+- Les champs d'échafaudage du crawler ne sont pas indexés (`"dynamic": false`)
+  mais restent dans `_source`.
 
 ## 6. Limitations connues à documenter
 
 ### Rerank FR
 
-Elastic Rerank est entraîné principalement anglais. Le mode `bm25_rerank` côté FR
-a donc retenu l'**option B** (ci-dessous) ; l'option A reste le repli documenté.
-
-- **B (retenue, livrée)** : importer `BAAI/bge-reranker-v2-m3` via Eland (sort du
-  périmètre "tout natif Elastic"). **Contrainte CPU** : ce modèle est long-contexte
-  (`max_sequence_length` par défaut = 8192) ; sur les `body` d'articles entiers il
-  prend ≈ 6–12 s/doc en CPU, ce qui dépasse la limite serveur Elasticsearch de 30 s pour une
-  fenêtre utile. Mitigation appliquée : ré-import avec `--max-model-input-length 512`
-  (≈ 1,5 s/doc), `num_threads=4` et `RERANK_WINDOW=10` → ≈ 15–17 s à chaud.
-- **A (repli)** : désactiver `bm25_rerank` côté FR, l'UI/API renvoie une erreur ou
-  grise le mode. À réactiver si la latence/cold-start redevient bloquante.
+Elastic Rerank (`.rerank-v1`) est entraîné surtout en anglais. Le français a
+donc pris `BAAI/bge-reranker-v2-m3`, d'abord importé par Eland sur le nœud ML :
+modèle long contexte (8192 tokens), ≈ 6 à 12 s par document sur les `body`
+entiers en CPU. Ré-import à 512 tokens, puis rerank sur le champ court
+`rerank_text`, l'ont ramené sous la limite de 30 s. Depuis le 2026-11-29, EN et
+FR utilisent ce même modèle servi par TEI (≈ 100 ms) : la limite n'a plus cours
+(détail dans « Avancement » et
+[écarts §12](search-proxy-ecarts-moteurs.md#12-rerank--latence-delasticsearch)).
 
 ### Asymétrie ELSER (sparse) vs E5 (dense)
 
-Les scores et la qualité ne sont pas strictement comparables entre `blog-en` et `blog-fr`. À mentionner dans toute analyse de résultats.
+Les scores et la qualité ne sont pas strictement comparables entre
+`crawl-semantic-en-*` (ELSER) et `crawl-semantic-fr-*` (e5). À mentionner dans
+toute analyse de résultats. Les index `crawl-semantic-m3-*` utilisent bge-m3
+dans les deux langues.
 
 ### E5-small
 
-Modèle léger choisi pour le mono-node. Qualité FR correcte mais perfectible — montée vers `.multilingual-e5-large` envisageable si RAM dispo.
+Modèle léger choisi pour le mono-nœud. Qualité FR correcte mais perfectible ;
+bge-m3 (index m3) est l'alternative en service.
 
 ## 7. Impact cluster mono-node (tous rôles : master/data/ingest/ml)
 
 ### Pré-requis matériel minimal (dev)
 
 - **RAM machine** : 16 Go (24 Go recommandé)
-- **CPU** : 4 cores minimum (8 recommandé, l'ingest ELSER est CPU-bound)
-- **Disque** : 10 Go libres
-- **GPU** : non requis
+- **CPU** : 4 cœurs minimum (8 recommandé, l'indexation ELSER est limitée par le CPU)
+- **Disque** : 10 Go libres pour le blog seul ; les corpus de presse en demandent bien plus
+- **GPU** : non requis par Elasticsearch ; TEI (bge-m3, reranker) tourne sur un hôte GPU séparé
 
 ### Allocation suggérée
 
 - Heap JVM Elasticsearch : 4 Go (`-Xms4g -Xmx4g`)
-- ML node memory : laisser Elasticsearch gérer, prévoir 6 Go disponibles hors heap
+- ML node memory : laisser Elasticsearch gérer, prévoir 3 Go disponibles hors heap
 - OS + cache disque : reste
 
-### Modèles en RAM simultanément
+### Modèles en RAM simultanément (nœud ML)
 
 - ELSER v2 : ~2 Go
 - multilingual-E5-small : ~500 Mo
-- Elastic Rerank : ~500 Mo
 - lang_ident : négligeable (~10 Mo)
-- **Total ML : ~3 Go**
+- **Total ML : ~2,5 Go** (bge-m3 et le reranker sont hors du cluster)
+
+Budget de processeurs ML : la somme des `num_threads` des déploiements doit
+tenir dans les 16 processeurs alloués au nœud.
 
 ### Licence
 
-Le déploiement de modèles ML requiert une **licence Trial, Platinum ou Enterprise**. Activer la trial 30 jours en dev :
-
-```
-POST /_license/start_trial?acknowledge=true
-```
+Le déploiement de modèles ML requiert une **licence Trial, Platinum ou
+Enterprise**. En dev : trial 30 jours (`POST /_license/start_trial?acknowledge=true`) ;
+réinitialisation à l'expiration :
+[`memo-elasticsearch-licence-reset.md`](memo-elasticsearch-licence-reset.md).
 
 ### Performance attendue
 
-- Ingest : 50–150 ms/doc en CPU (ELSER), goulot principal
-- Pour 1000 articles : 10–30 min d'ingest
-- Query BM25 : < 20 ms
-- Query semantic : 50–150 ms (inférence query incluse)
-- Query hybrid : 80–200 ms
-- Query bm25_rerank (`rank_window_size=min(100, max(20, size×3))` — 30 au défaut `size=10`, 100 au plafond, champ court `rerank_text`, CPU) : **mesuré** EN ≈ 0,3 s, FR ≈ 0,3 s à chaud pour 20 docs, la fenêtre max 100 restant largement sous 30 s ; cold-start FR ≈ 5 s à la **première** inférence après (re)déploiement du reranker — largement sous la limite serveur 30 s (cf. §6). Avant le passage au champ court (rerank du `body` entier, fenêtre 10) : EN ≈ 6,5 s, FR ≈ 15–17 s à chaud.
+- Indexation : 50–150 ms/doc en CPU (ELSER), goulot principal
+- Requête BM25 : < 20 ms
+- Requête semantic : 50–150 ms (inférence de la requête incluse)
+- Requête hybrid : 80–200 ms
+- Rerank (TEI, champ court `rerank_text`) : ≈ 100 ms pour une fenêtre de 30
 
 ### Risques mono-node
 
-- Pas de tolérance panne (acceptable en dev).
-- Contention si ingest + query en parallèle → désactiver l'ingest pendant les démos.
-- Circuit breakers ML peuvent se déclencher si plusieurs modèles requis en burst → surveiller `_cat/ml/trained_models` et `_nodes/stats/ml`.
+- Pas de tolérance aux pannes (acceptable en dev).
+- Contention si indexation et requêtes en parallèle : éviter l'indexation pendant les démos.
+- Les circuit breakers ML peuvent se déclencher si plusieurs modèles sont sollicités en rafale : surveiller `_cat/ml/trained_models` et `_nodes/stats/ml`.
 
-## 8. Stack applicative attendue
+## 8. Stack applicative
 
-Pas imposée, à proposer par Claude Code. Suggestion minimale :
+- **Elasticsearch** 9.4.1 (`docker.elastic.co/elasticsearch/elasticsearch:${ES_VERSION}`) + Kibana, `docker-compose.yml`
+- **Backend** : `search_api` (FastAPI, port 8001), `themes/semantic_search/rest_api/`
+- **Frontend** : `search_ui` (Flask, port 5001), `themes/semantic_search/web/` — page `/elasticsearch`
+- **Indexation** : `make index` (`shared/indexer/`), crawl et post-traitement par les cibles `crawl-*`
+- **Inférence externe** : stack `llamacpp/` (TEI `tei-embed` et `tei-rerank`, llama.cpp pour le RAG)
+- Démarrage : `make up-dev-search` ; voir le [README](../README.md)
 
-- **Elasticsearch** : 9.4.1 (image officielle `docker.elastic.co/elasticsearch/elasticsearch:9.4.1`)
-- **Backend** : Python (FastAPI) ou Node — proxy vers Elasticsearch, expose `/search?q=...&mode=...&lang=...`
-- **Frontend** : page HTML/JS simple avec sélecteur de mode et affichage côte-à-côte (comparaison de modes) — optionnel
-- **Loader** : script d'ingestion des JSON via `_bulk` directement dans `blog-en` / `blog-fr` (pas de pipeline)
+## 9. Hors périmètre
 
-## 9. Livrables attendus
-
-1. `docker-compose.yml` : Elasticsearch 9.4.1 mono-node (+ Kibana optionnel).
-2. Script setup : activation trial, déploiement modèles, création endpoints, ingest pipeline, mappings.
-3. Script loader : ingestion d'un répertoire de JSON (un fichier par article ou NDJSON).
-4. Backend exposant l'API de recherche unifiée (un endpoint, paramètre `mode`).
-5. (Optionnel) UI minimale de comparaison.
-6. README : démarrage, activation trial, exemples curl pour chaque mode, commandes de vérification (status des modèles, count par index, latence).
-
-## 10. Hors périmètre (v1)
-
-- Recherche produits, similarité, reranking FR avancé.
-- Personnalisation, signaux business.
-- Évaluation quantitative (nDCG, recall) — à ajouter en v2 avec un set de jugements.
-- Tolérance de panne, scaling, sécurité production.
+- Recherche produits, similarité, personnalisation, signaux business.
+- Tolérance aux pannes, scaling, sécurité de production.
+- L'évaluation quantitative, hors périmètre v1, est reprise par l'outil
+  multi-moteurs (lot 5, [`specs-search-multi-backend.md`](specs-search-multi-backend.md) §4.6).
 
 ## Annexe — Snippets de requêtes par mode
 
@@ -291,7 +334,7 @@ Pas imposée, à proposer par Claude Code. Suggestion minimale :
       "query": {
         "multi_match": {
           "query": "<q>",
-          "fields": ["title^3", "headings^2", "body"],
+          "fields": ["title^3", "meta_description^2", "headings^2", "body"],
           "type": "best_fields"
         }
       }
@@ -327,16 +370,17 @@ Pas imposée, à proposer par Claude Code. Suggestion minimale :
 }
 ```
 
-### hybrid (RRF)
+### hybrid (RRF, index dense)
 ```json
 {
   "retriever": {
     "rrf": {
       "retrievers": [
         { "standard": { "query": { "multi_match": {
-            "query": "<q>", "fields": ["title^3", "headings^2", "body"]}}}},
-        { "standard": { "query": {
-            "semantic": { "field": "body_semantic", "query": "<q>" }}}}
+            "query": "<q>", "fields": ["title^3", "meta_description^2", "headings^2", "body"]}}}},
+        { "standard": { "query": { "knn": {
+            "field": "body_semantic", "k": 50,
+            "query_vector_builder": { "text_embedding": { "model_text": "<q>" }}}}}}
       ],
       "rank_window_size": 50,
       "rank_constant": 60
@@ -344,3 +388,5 @@ Pas imposée, à proposer par Claude Code. Suggestion minimale :
   }
 }
 ```
+
+Sur un index sparse (ELSER), la jambe sémantique reste la requête `semantic`.
