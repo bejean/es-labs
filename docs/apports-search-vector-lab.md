@@ -55,6 +55,32 @@
   avec deux scores différents dus à un ex æquo BM25 (Coulommiers et Langres, 5,0032) ordonné autrement dans
   sa jambe lexicale. La page [Fusion mode](https://docs.opensearch.org/latest/vector-search/ai-search/hybrid-search/fusion-mode/)
   porte la mention « Introduced 3.10 », sans mention expérimentale (relevé le 2026-12-02).
+- **Vérification du 2026-12-03** (3 700 documents, « fromage à pâte molle ») :
+  - **Syntaxe RRF du mode fusion** : la documentation demande `rrf` à la fois dans `normalization` (avec
+    `parameters.rank_constant`) et dans `combination`. La forme courte, `combination: { technique: rrf,
+    rank_constant: 60 }` seule (normalisation `min_max` par défaut), donne exactement les mêmes scores sur
+    les 15 premiers documents, et les mêmes nDCG@10 sur les 50 requêtes : les deux formes sont équivalentes.
+  - **Écart RRF Elasticsearch / OpenSearch** (nDCG@10 0,797 contre 0,805) : les jambes lexicale et kNN,
+    lancées seules, rendent les 50 mêmes documents dans le même ordre dans les deux moteurs. Seul un
+    ex æquo BM25 (documents 33208 et 32893, rangs 25 et 26) est rangé autrement dans la jambe lexicale de
+    la requête `hybrid` : score RRF 0,022864 (rangs 26 et 29) au lieu de 0,023001 (rangs 25 et 29). Des
+    ex æquo de ce type suffisent à expliquer 0,008 de nDCG@10 sur 50 requêtes. **Impact pour es-labs** :
+    un écart de RRF entre ces deux moteurs n'indique pas une différence de jambe ; vérifier les ex æquo
+    avant de l'attribuer à l'analyse ou au kNN.
+  - **Reproductibilité** : sur quatre mesures successives, le RRF d'Elasticsearch varie de 0,797 à 0,799
+    et celui d'OpenSearch de 0,804 à 0,805 ; le linéaire reste à 0,816. Une mesure lancée juste après
+    l'indexation a donné 0,810 en linéaire dans les deux moteurs, puis 0,816 aux mesures suivantes (cause
+    non établie : segments non fusionnés, ou vecteurs de requête calculés à nouveau sur GPU). **Impact pour
+    es-labs** : ne pas conclure sur un écart inférieur à 0,01 d'une seule mesure ; répéter la mesure, et ne
+    pas la lancer juste après l'indexation.
+  - **Mode fusion, limites documentées** (3.10, page « Fusion mode ») : activé par défaut, désactivable par
+    le réglage de cluster `plugins.neural_search.hybrid.fusion.enabled` ; tous les nœuds en 3.10 ou plus ;
+    `window_size` 100 par défaut ; pas de `lower_bounds`/`upper_bounds`, de `scroll`, de `terminate_after`,
+    d'`indices_boost`, ni de recherche inter-clusters ; tri autre que `_score`, agrégations, surlignage et
+    `collapse` avec `inner_hits` relancent les sous-requêtes (coût). Nouveautés utilisables par l'adaptateur
+    OpenSearch : requête `hybrid` imbriquée dans un `bool` ou un `dis_max`, paramètre `filter` propre,
+    `rescore` sur la fenêtre fusionnée, `"fusion": "pipeline"` pour reprendre la configuration d'une
+    pipeline existante.
 
 ### Elasticsearch : fenêtre par défaut du `rrf` (→ §8, confirmation)
 
